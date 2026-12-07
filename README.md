@@ -1,2 +1,26 @@
-# lanshu-ashare-radar
-澜枢 · A股全市场波段研究专刊与实时趋势盯盘系统 (Lanshu Quantitative Monograph — Claude Fable Editorial Edition)
+# 澜枢 · A股全市场波段研究专刊与实时趋势盯盘系统
+*Lanshu Quantitative Monograph — Full-Market Wave Cartography, W-Bottom Geometry & Empirical Backtest (Claude Fable Editorial Edition)*
+
+在线访问地址（GitHub Pages）：**https://dropnowofficial.github.io/lanshu-ashare-radar/**
+
+## 核心设计理念与量化架构
+
+1. **典藏纸本编辑美学（Claude Fable × FT Weekend Monograph）**
+   - 采用手工棉纸底色（`#F5F1E7`）与象牙羊皮纸（`#FCFBF7`）双层材质肌理，支持一键切换「典藏纸本 / 夜读墨本」及「红涨绿跌 / 绿涨红跌」极性。
+   - 严格克制于朱砂（`#BD4B2A`）、青瓷（`#1E634B`）、古赭（`#945F0D`）三原矿物功能色，配合 `Instrument Serif` + 中文古典宋体标题及 `JetBrains Mono` 等宽对齐数字。
+2. **不限板块全市场 19 个申万一级行业 · 34 只代表样本实证（2026-04-15 至 2026-12-07）**
+   - 完整纳入双边 `0.30%` 交易摩擦（买入 `0.125%` + 卖出 `0.175%`）、`±10% / ±20%` 涨跌停限制、`T+1` 锁仓约束与样本外参数冻结验证（OOS：`2026-09-07` 至 `2026-12-07`），零未来函数（`t` 日收盘触发、`t+1` 日开盘撮合）。
+   - 全程保留市值退市样本 `*ST卓然 (688121)`、高标一字跌停样本 `九阳股份 (002242)`、6 天 5 板亏损减持风险样本 `格尔软件 (603232)` 与亏损地产样本 `万科A (000002)`，杜绝幸存者偏差。
+   - 半年周期四等分组合净值：**Rule A 真波段买点 `+3.74%`**（最大回撤 `-8.95%`，最差单笔 `-6.56%`）对比同期 **上证综指 `-11.84%`**（超额 `+15.58` 个百分点）、**Rule B 下跌中继 `-23.22%`**、**Rule C 脉冲追高 `-25.61%`**。
+3. **全交互盯盘与推演模块**
+   - **盘中情景推演游标尺**：`-5.0%` 至 `+5.0%` 实时联动上证 `MA10 (3,598.70)` 断路器、W 底右脚几何位置与全部 34 股 `Rule A / B / C` 信号。
+   - **§ 01 趋势与 W 底几何制图室**：高分屏 `<canvas>` K 线 / 墨韵面积图、均线簇、黄金右脚支撑带（`3,505–3,565`）、左脚证伪线（`3,455.04`）与逐笔买卖锚点。
+   - **§ 02 十九行业三十四股波段总账与六维量化裁定书**：行内 65 日矢量微缩走势图、4 日信号演进条与六重门控逐项核验。
+   - **§ 03 零未来函数分层回测画布与 22 笔逐笔扣费总账**。
+   - **§ 04 李大霄四风向标辩证复盘、`12-02 vs 12-07` 实盘对账单与 12 月解禁风控历**。
+   - 支持 CSV / JSON 收盘快照导入、JSON 导出、简报复制与任意 A 股代码六维门控实时自检。
+
+## 本地运行与 GitHub Pages 开启说明
+
+1. **GitHub Pages 在线托管**：进入仓库 `Settings → Pages → Build and deployment`，将 `Source` 设为 `Deploy from a branch`，选择 `main` 分支与 `/ (root)` 目录保存，1 分钟内即可在 `https://dropnowofficial.github.io/lanshu-ashare-radar/` 访问。
+2. **本地零依赖运行**：克隆仓库后直接在浏览器打开 `index.html`，或执行 `python3 -m http.server 8080`。
