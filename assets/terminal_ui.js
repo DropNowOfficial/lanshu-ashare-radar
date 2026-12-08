@@ -217,7 +217,7 @@ e.textAlign="right",e.fillText(String(t),g-5,n+3)})),t(u.rsi6,0,100,o.cInd,1.05)
 ;n=Math.max(n,Math.abs(u.dif[t]),Math.abs(u.dea[t]),Math.abs(u.macd[t]))}n*=1.15;const s=M+13+.5*(I-17);e.strokeStyle=o.cRule,e.beginPath(),e.moveTo(g,s),e.lineTo(g+x,s),e.stroke();for(let t=0;t<i.length;t++){
 const a=u.macd[p+t],i=J(t),l=Math.abs(a)/n*((I-17)/2);e.fillStyle=a>=0?o.cUp:o.cDown,e.fillRect(i-1.1,a>=0?s-l:s,2.2,Math.max(1,l))}t(u.dif,-n,n,o.cInk,1.1),t(u.dea,-n,n,o.cOch,1.1),
 ne=`MACD(12,26,9)  DIF:${l(u.dif[A],2)}  DEA:${l(u.dea[A],2)}  MACD:${l(u.macd[A],2)}`}else if("kdj"===s.subInd)[80,50,20].forEach((t=>{const n=M+13+(1-(t+10)/120)*(I-17);e.save(),e.strokeStyle=o.cRule,e.setLineDash([2,2]),e.beginPath(),
-moveTo(g,n),e.lineTo(g+x,n),e.stroke(),e.restore(),e.fillStyle=o.cMuted,e.textAlign="right",e.fillText(String(t),g-5,n+3)})),t(u.kdjK,-10,110,o.cInk,1.1),t(u.kdjD,-10,110,o.cOch,1.1),t(u.kdjJ,-10,110,o.cCin,1.15),
+e.moveTo(g,n),e.lineTo(g+x,n),e.stroke(),e.restore(),e.fillStyle=o.cMuted,e.textAlign="right",e.fillText(String(t),g-5,n+3)})),t(u.kdjK,-10,110,o.cInk,1.1),t(u.kdjD,-10,110,o.cOch,1.1),t(u.kdjJ,-10,110,o.cCin,1.15),
 ne=`KDJ(9,3,3)  K:${l(u.kdjK[A],1)}  D:${l(u.kdjD[A],1)}  J:${l(u.kdjJ[A],1)}`;else if("bias"===s.subInd){let n=-10,s=12;for(let e=0;e<i.length;e++){const t=p+e;n=Math.min(n,u.bias6[t],u.bias20[t]),s=Math.max(s,u.bias6[t],u.bias20[t])}
 n-=1.5,s+=1.5,[0,8].forEach((t=>{if(t<n||t>s)return;const a=M+13+(1-(t-n)/(s-n))*(I-17);e.save(),e.strokeStyle=8===t?o.cCin:o.cRuleS,e.setLineDash([3,2]),e.beginPath(),e.moveTo(g,a),e.lineTo(g+x,a),e.stroke(),e.restore(),
 e.fillStyle=8===t?o.cCin:o.cMuted,e.textAlign="right",e.fillText(t+"%",g-5,a+3)})),t(u.bias6,n,s,o.cInd,1.1),t(u.bias12,n,s,o.cOch,1.1),t(u.bias20,n,s,o.cCin,1.25),
