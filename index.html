@@ -1,641 +1,344 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-theme="paper" data-polarity="cn">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>澜枢 · A股全市场波段研究专刊与实时趋势盯盘系统 (Lanshu Monograph)</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/instrument-serif@5.0.8/index.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/instrument-serif@5.0.8/400-italic.css">
-<link rel="stylesheet" href="assets/fable.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>澜枢 · A股全市场波段实时盯盘终端</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/instrument-serif@5.0.8/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.0.16/400.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.0.16/600.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.0.16/400.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.0.16/600.css">
+  <link rel="stylesheet" href="assets/terminal.css">
 </head>
 <body>
-<svg class="paper-grain" xmlns="http://www.w3.org/2000/svg">
-<filter id="cotton-noise">
-<feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="3" stitchTiles="stitch"/>
-<feColorMatrix type="saturate" values="0"/>
-</filter>
-<rect width="100%" height="100%" filter="url(#cotton-noise)"/>
-</svg>
-<div class="page-shell">
-<div class="telemetry-bar">
-<div class="telemetry-left">
-<span class="live-indicator">
-<span class="pulse-dot" id="pollDot"></span>
-<span id="sessionState">沪深收盘 · 12-07 15:00</span>
-</span>
-<span class="sep-dot">·</span>
-<span class="num" id="clockCst">北京 --:--:--</span>
-<span class="sep-dot hide-sm">·</span>
-<span class="num hide-sm" id="clockEst">美东 --:--:--</span>
-<span class="sep-dot hide-sm">·</span>
-<span class="num hide-sm" id="feedBadge">19行业34股159日实盘序列</span>
+<div class="app-shell">
+  <!-- Top Market Tape -->
+  <header class="topbar">
+    <div class="brand-cluster">
+      <div class="brand-seal">枢</div>
+      <span class="brand-title">澜枢终端</span>
+      <button type="button" class="feed-pill" id="btnManualSync" title="点击立即刷新全市场实时行情">
+        <span class="live-dot pulse" id="feedDot"></span>
+        <span id="feedStatus">连接实时行情...</span>
+      </button>
+    </div>
+
+    <div class="index-tape" id="indexTape">
+      <div class="idx-chip active" data-idx="000001">
+        <span class="idx-name">上证</span>
+        <span class="idx-px num" id="idxPx_000001">3600.62</span>
+        <span class="idx-pct num down" id="idxPct_000001">-0.50%</span>
+      </div>
+      <div class="idx-chip" data-idx="399001">
+        <span class="idx-name">深成</span>
+        <span class="idx-px num" id="idxPx_399001">10599.24</span>
+        <span class="idx-pct num down" id="idxPct_399001">-0.95%</span>
+      </div>
+      <div class="idx-chip" data-idx="399006">
+        <span class="idx-name">创业板</span>
+        <span class="idx-px num" id="idxPx_399006">2301.07</span>
+        <span class="idx-pct num down" id="idxPct_399006">-2.25%</span>
+      </div>
+      <div class="idx-chip" data-idx="000300">
+        <span class="idx-name">沪深300</span>
+        <span class="idx-px num" id="idxPx_000300">3994.11</span>
+        <span class="idx-pct num down" id="idxPct_000300">-0.29%</span>
+      </div>
+    </div>
+
+    <div class="gate-badge yellow" id="topGateBadge">黄灯防守 · 仓位≤35% · MA10 +1.92</div>
+
+    <div class="top-controls">
+      <span class="clock-chip num" id="beijingClock">北京 --:--:--</span>
+      <select class="ctrl-select" id="pollRateSelect" aria-label="行情刷新频率">
+        <option value="3000">3s 刷新</option>
+        <option value="5000" selected>5s 刷新</option>
+        <option value="10000">10s 刷新</option>
+        <option value="0">暂停轮询</option>
+      </select>
+      <button type="button" class="ctrl-btn coach-toggle" id="btnCoachToggle" title="开启或关闭李大霄Avatar指标与功能伴读"><span class="coach-dot"></span>李大霄讲解</button>
+      <button type="button" class="ctrl-btn" id="btnPolarity">红涨绿跌</button>
+      <button type="button" class="ctrl-btn" id="btnTheme">夜读墨本</button>
+    </div>
+  </header>
+
+  <!-- Mobile Pane Switcher -->
+  <nav class="mobile-nav" id="mobileNav">
+    <button type="button" class="active" data-mob="paneCenter">图表盯盘</button>
+    <button type="button" class="active-none" data-mob="paneLeft">自选池(34)</button>
+    <button type="button" class="active-none" data-mob="paneRight">盘口与门控</button>
+  </nav>
+
+  <!-- 3-Pane Trading Cockpit -->
+  <main class="workspace">
+    <!-- Left Rail: Live Watchlist + Add Any A-Share -->
+    <aside class="pane" id="paneLeft">
+      <div class="rail-head">
+        <div class="add-row">
+          <input type="text" class="input-box num" id="inpAddCode" placeholder="输入6位A股代码自动接入 (如 601138)" maxlength="8">
+          <button type="button" class="ctrl-btn primary" id="btnAddStock">接入</button>
+        </div>
+        <input type="text" class="input-box" id="inpFilterSearch" placeholder="过滤代码 / 名称 / 申万行业...">
+        <div class="filter-pills" id="wlFilterPills">
+          <button type="button" class="f-pill active" data-f="all">全部 <span id="cAll">34</span></button>
+          <button type="button" class="f-pill" data-f="trig">买点 <span id="cTrig">5</span></button>
+          <button type="button" class="f-pill" data-f="watch">观察 <span id="cWatch">9</span></button>
+          <button type="button" class="f-pill" data-f="trap">陷阱 <span id="cTrap">13</span></button>
+          <button type="button" class="f-pill" data-f="star">★ <span id="cStar">5</span></button>
+        </div>
+      </div>
+      <div class="watchlist-scroll" id="watchlistContainer"></div>
+    </aside>
+
+    <!-- Center Stage: Live Chart + Screener + Backtest + Stress Lab -->
+    <section class="pane mob-active" id="paneCenter">
+      <div class="center-tabs">
+        <div class="tab-group" id="centerTabs">
+          <button type="button" class="c-tab active" data-view="viewChart">行情图表</button>
+          <button type="button" class="c-tab" data-view="viewScreener">全市场扫描</button>
+          <button type="button" class="c-tab" data-view="viewBacktest">回测与样本外</button>
+          <button type="button" class="c-tab" data-view="viewStress">压力推演 &amp; 日历</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="ctrl-btn" id="btnBackSse">回看上证W底</button>
+          <button type="button" class="ctrl-btn" id="btnCopyBrief">复制简报</button>
+        </div>
+      </div>
+
+      <!-- View 1: Live Chart -->
+      <div class="view-panel active" id="viewChart">
+        <div class="chart-header">
+          <div class="ch-title-row">
+            <span class="ch-name" id="chName">上证综合指数 (000001)</span>
+            <span class="ch-px num" id="chPx">3,600.62</span>
+            <span class="ch-pct num down" id="chPct">-0.50%</span>
+            <span class="ch-meta num" id="chMeta">W底左脚 3455.04 · 颈线 3674.49</span>
+          </div>
+          <div class="ch-tools">
+            <div class="seg-group" id="chartModeGroup">
+              <button type="button" class="seg-btn active" data-cmode="kline">日K波段</button>
+              <button type="button" class="seg-btn" data-cmode="minute">实时分时</button>
+            </div>
+            <div class="seg-group" id="tfGroup">
+              <button type="button" class="seg-btn" data-tf="40">40D</button>
+              <button type="button" class="seg-btn active" data-tf="75">75D</button>
+              <button type="button" class="seg-btn" data-tf="120">全部</button>
+            </div>
+            <button type="button" class="tog-btn on" id="togMA">均线</button>
+            <button type="button" class="tog-btn on" id="togAnchor">W底/止损</button>
+            <button type="button" class="tog-btn on" id="togVol">成交量</button>
+          </div>
+        </div>
+        <div class="ohlc-strip num" id="ohlcStrip">
+          <span>日期 <strong id="hDate">--</strong></span>
+          <span>开 <strong id="hOpen">--</strong></span>
+          <span>高 <strong id="hHigh">--</strong></span>
+          <span>低 <strong id="hLow">--</strong></span>
+          <span>收 <strong id="hClose">--</strong></span>
+          <span>MA5 <strong id="hMa5">--</strong></span>
+          <span class="cinnabar">MA20 <strong id="hMa20">--</strong></span>
+          <span class="celadon"><span id="hSlowLbl">MA60</span> <strong id="hMaSlow">--</strong></span>
+        </div>
+        <div class="canvas-stage" id="chartStage">
+          <canvas id="mainCanvas"></canvas>
+          <div class="chart-tip num" id="mainTip"></div>
+        </div>
+        <div class="alert-dock">
+          <div class="dock-head">
+            <span>实时定量信号与异动流（点击跳转查验）</span>
+            <span class="num muted" id="lastTickTime">最近同步：核验基线</span>
+          </div>
+          <div class="alert-list" id="alertList"></div>
+        </div>
+      </div>
+
+      <!-- View 2: Full Market Screener -->
+      <div class="view-panel" id="viewScreener">
+        <div class="scroll-view">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+            <strong style="font-size:13px;">全市场跨 19 申万一级行业波段扫描矩阵（实时联动行情重算）</strong>
+            <div style="display:flex;gap:6px;">
+              <select class="ctrl-select" id="scrIndustry"><option value="ALL">全部行业</option></select>
+              <select class="ctrl-select" id="scrSort">
+                <option value="priority">按信号优先级</option>
+                <option value="ret1_desc">当日涨幅降序</option>
+                <option value="bias_asc">低乖离优先</option>
+                <option value="rs_desc">20日超额 RS20</option>
+                <option value="div_desc">股息率降序</option>
+              </select>
+            </div>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>标的 / 行业</th>
+                <th class="r">现价</th>
+                <th class="r">涨跌幅</th>
+                <th class="r">Bias20</th>
+                <th class="r">3日回撤</th>
+                <th class="r">RS20</th>
+                <th class="r">PE / 股息</th>
+                <th>实时信号判定</th>
+              </tr>
+            </thead>
+            <tbody id="screenerBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- View 3: Backtest & OOS -->
+      <div class="view-panel" id="viewBacktest">
+        <div class="scroll-view">
+          <div class="split-2">
+            <div class="sub-card">
+              <div class="sec-title"><span>34 股零未来函数净值曲线（09-07 冻结样本外）</span><span class="num celadon">Rule A +3.74% vs 上证 -11.84%</span></div>
+              <div class="eq-box"><canvas id="equityCanvas"></canvas></div>
+            </div>
+            <div class="sub-card">
+              <div class="sec-title"><span>分层回测核心指标（双边成本 0.30% · T+1）</span></div>
+              <table class="data-table">
+                <thead><tr><th>策略分段</th><th class="r">笔数</th><th class="r">胜率</th><th class="r">最差单笔</th><th class="r">组合(MDD)</th></tr></thead>
+                <tbody id="btSummaryBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="sub-card">
+            <div class="sec-title"><span>Rule A 22 笔实盘撮合交割明细（点击跳转图表看买卖点）</span></div>
+            <table class="data-table">
+              <thead><tr><th>标的</th><th>信号日</th><th>开盘入场</th><th>卖出日</th><th class="r">天数</th><th class="r">净收益</th><th>退出原因</th></tr></thead>
+              <tbody id="tradesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- View 4: Stress Simulator & Risk Calendar -->
+      <div class="view-panel" id="viewStress">
+        <div class="scroll-view">
+          <div class="sub-card" style="margin-bottom:12px;">
+            <div class="sec-title"><span>大盘 W 底压力推演器（拖动模拟上证涨跌，实时联动全池门控）</span><span class="num cinnabar" id="stressReadout">偏离 0.0% · 上证 3,600.62</span></div>
+            <div class="stress-bar">
+              <input type="range" id="stressSlider" min="-5.5" max="4.5" step="0.1" value="0">
+              <button type="button" class="ctrl-btn" data-sh="-4.2">破左脚 3449</button>
+              <button type="button" class="ctrl-btn" data-sh="-1.5">探右脚 3546</button>
+              <button type="button" class="ctrl-btn primary" data-sh="0">实盘基线</button>
+              <button type="button" class="ctrl-btn" data-sh="2.1">破颈线 3676</button>
+            </div>
+            <div id="stressAdvice" style="font-size:12px;color:var(--ink-2);line-height:1.55;"></div>
+          </div>
+          <div class="split-2">
+            <div class="sub-card">
+              <div class="sec-title"><span>12 月政策、调仓与高危解禁风控日历</span></div>
+              <div id="riskCalContainer" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
+            </div>
+            <div class="sub-card">
+              <div class="sec-title"><span>12-02 预测复盘审计（验证成立 vs 失效修正）</span></div>
+              <div id="truthAuditContainer" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Rail: Live 5-Level Order Book + Trade Execution + 6 Gates -->
+    <aside class="pane" id="paneRight">
+      <div class="right-scroll">
+        <div class="card-sec">
+          <div class="sec-title">
+            <span id="rStockTitle">中国移动 (600941)</span>
+            <span class="num muted" id="rBookStatus">五档盘口</span>
+          </div>
+          <div class="book-grid num" id="orderBookBox"></div>
+        </div>
+
+        <div class="card-sec">
+          <div class="sec-title"><span>实时盘口快照</span><span class="num muted" id="rBoardTag">主板(10%)</span></div>
+          <div class="kv-grid num" id="kvSnapshot"></div>
+        </div>
+
+        <div class="card-sec">
+          <div class="sec-title"><span>波段执行指令与止损纪律</span></div>
+          <div class="exec-box" id="execBoxCard">
+            <div class="exec-verdict">
+              <span id="rVerdictLabel">Rule A 新触发</span>
+              <span class="num" id="rGateScore">6/6 通过</span>
+            </div>
+            <div id="rTrigText" style="color:var(--ink-2);"></div>
+            <div class="stop-strip num">
+              <span>参考硬止损：<strong class="cinnabar" id="rStopPx">102.69</strong></span>
+              <span>距现价：<strong id="rStopDist">-2.48%</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-sec">
+          <div class="sec-title"><span>六维量化门控实时核验</span></div>
+          <div class="gate-list" id="gateList"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
 </div>
-<div class="telemetry-right">
-<button type="button" class="util-btn" id="btnLivePoll" title="尝试拉取公开行情接口">
-<span id="pollBtnLabel">实时轮询: 待命</span>
+
+
+<!-- Li Daxiao Avatar Interactive Teaching Coach -->
+<button type="button" class="coach-fab" id="coachFab" title="开启李大霄Avatar功能与指标伴读">
+  <span class="coach-fab-badge">霄</span>
+  <span>开启李大霄指标伴读</span>
 </button>
-<button type="button" class="util-btn" id="btnImportOpen">导入行情</button>
-<button type="button" class="util-btn" id="btnExportJson">导出快照</button>
-<button type="button" class="util-btn" id="btnCopyBrief">复制简报</button>
-<button type="button" class="util-btn accent-ink" id="btnOpenCustom">＋ 个股诊断</button>
-<span class="sep-dot">|</span>
-<button type="button" class="util-btn" id="btnPolarity"><span id="polarityLabel">红涨绿跌</span></button>
-<button type="button" class="util-btn" id="btnTheme"><span id="themeLabel">夜读墨本</span></button>
-</div>
-</div>
-<header class="masthead">
-<div class="masthead-grid">
-<div class="colophon-box">
-<span class="colophon-kicker">VOL. III · NO. 1207 · MONOGRAPH</span>
-覆盖 19 个申万一级行业 · 34 只代表样本<br>
-零未来函数 · 双边 0.30% 摩擦 · T+1 约束
-</div>
-<div class="masthead-center">
-<div class="brand-lockup">
-<svg class="brand-seal" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-<circle cx="20" cy="20" r="17.5" stroke="currentColor" stroke-width="1"/>
-<circle cx="20" cy="20" r="13.5" stroke="currentColor" stroke-width="0.6" stroke-dasharray="2 2"/>
-<line x1="20" y1="2.5" x2="20" y2="37.5" stroke="currentColor" stroke-width="0.6" stroke-opacity="0.45"/>
-<line x1="2.5" y1="20" x2="37.5" y2="20" stroke="currentColor" stroke-width="0.6" stroke-opacity="0.45"/>
-<polygon points="20,7 23.2,20 20,33 16.8,20" fill="none" stroke="#BD4B2A" stroke-width="1.15"/>
-<circle cx="20" cy="20" r="2.2" fill="#BD4B2A"/>
-</svg>
-<h1 class="masthead-title">澜枢 · A股波段研究专刊</h1>
-</div>
-<p class="masthead-sub">Lanshu Quantitative Monograph — Full-Market Wave Cartography, W-Bottom Geometry &amp; Empirical Backtest</p>
-</div>
-<div class="colophon-box right">
-<span class="colophon-kicker" id="ribGateText">大盘门控：临界黄灯防守</span>
-<span class="num" id="ribGateBuffer">距 MA10(3598.70) 缓冲 +1.92 点</span><br>
-纪律总仓位上限：<strong class="num" id="ribPosCap">≤ 25% – 35%</strong>
-</div>
-</div>
-</header>
-<nav class="chapter-nav" aria-label="专刊章节导览">
-<div class="chapter-nav-inner">
-<div class="chapter-links sliding-bar-host" id="chapLinksHost"><span class="sliding-ink-bar" id="chapInkBar"></span>
-<a href="#sec-hero" class="chap-btn active" data-chap="sec-hero"><span class="chap-num">§ 00</span>导言与推演游标</a>
-<a href="#sec-atelier" class="chap-btn" data-chap="sec-atelier"><span class="chap-num">§ 01</span>趋势与W底制图室</a>
-<a href="#sec-ledger" class="chap-btn" data-chap="sec-ledger"><span class="chap-num">§ 02</span>三十四股波段总账</a>
-<a href="#sec-backtest" class="chap-btn" data-chap="sec-backtest"><span class="chap-num">§ 03</span>零未来函数回测</a>
-<a href="#sec-dialectic" class="chap-btn" data-chap="sec-dialectic"><span class="chap-num">§ 04</span>辩证复盘与风控历</a>
-</div>
-<div class="nav-gate-pill" id="ribGateBox">
-<span>上证</span>
-<strong class="num" id="navSsePx">3,600.62</strong>
-<span class="num" id="navSsePct">-0.50%</span>
-<span class="sep-dot">|</span>
-<span>Rule A 达标 <strong class="num" id="navTrigCnt">5</strong>/34</span>
-</div>
-</div>
-</nav>
-<section class="hero-spread" id="sec-hero">
-<div class="hero-left">
-<div class="rubric-kicker">EDITORIAL THESIS · 二〇二六年十二月七日全市场重扫裁定</div>
-<h2 class="hero-headline">破二十日线而守十日线：W底右腿缩量下蹲期的克制与防守型右侧买点</h2>
-<p class="hero-prose">
-<span class="drop-cap">截</span>至 2026 年 12 月 7 日收盘，上证综指报 <strong class="num">3,600.62</strong> 点，微破 20 日均线（<span class="num">3,602.34</span> 点），仅凭 10 日均线（<span class="num">3,598.70</span> 点）维持 <strong class="num">+1.92</strong> 点的极薄黄灯缓冲；沪深成交额骤缩 <span class="num">4,489</span> 亿元至 <strong class="num">1.57 万亿元</strong>，创业板指三日重挫 <span class="num">-7.38%</span>。将扫描半径扩展至不限板块的 <strong>19 个申万一级行业、34 只代表股</strong>后，市场呈现出高度割裂的微观真相：以<strong>中国移动、中国石油、迈瑞医疗、美的集团</strong>为代表的低乖离高股息与医疗器械龙头在缩量回踩后率先走出右侧确认阳线；而脱离业绩的连板题材股（如 6 天 5 板但前三季净亏 <span class="num">8,055.72</span> 万元且处实控人减持窗口的<strong>格尔软件</strong>）正将情绪博傻推向流动性锁死边缘。
-</p>
-<div class="fable-vignette" aria-label="2026年5月至12月上证周期与W底等高线图谱">
-<div class="fable-vignette-caption">
-<span>FIG 0.1 · 半年周期地貌与 W 底等高线图谱 (05-14 峰值 4,258 → 12-07 右腿 3,600.62)</span>
-<span style="white-space:nowrap;color:var(--cinnabar);">● 游标实时联动</span>
-</div>
-<svg viewBox="0 0 680 100" width="100%" height="100" role="img" aria-label="半年调整与W底几何等高线插图">
-<path d="M 8 28 C 130 26, 220 60, 360 74 C 440 80, 520 58, 672 60" fill="none" stroke="var(--rule-hair)" stroke-width="0.9"/>
-<path d="M 8 42 C 140 40, 240 70, 380 83 C 455 87, 530 68, 672 70" fill="none" stroke="var(--rule-hair)" stroke-width="0.9"/>
-<rect x="510" y="60" width="128" height="19" fill="var(--celadon-soft)" stroke="var(--celadon)" stroke-width="0.7" stroke-dasharray="3 2"/>
-<text x="574" y="73" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--celadon)">右脚黄金盆地 3505–3565</text>
-<line x1="375" y1="84" x2="668" y2="84" stroke="var(--cinnabar)" stroke-width="0.9" stroke-dasharray="4 3"/>
-<text x="556" y="95" text-anchor="middle" font-size="8.8" font-family="monospace" fill="var(--cinnabar)">证伪红线 3,455.04 (破位失效)</text>
-<path d="M 18 18 C 95 22, 155 42, 225 48 C 295 54, 355 67, 412 84 C 438 84, 456 44, 478 44 C 500 44, 525 57, 548 57" fill="none" stroke="var(--ink-primary)" stroke-width="1.65"/>
-<path id="fableProjPath" d="M 548 57 Q 576 68, 602 52 T 658 26" fill="none" stroke="var(--celadon)" stroke-width="1.3" stroke-dasharray="3 3"/>
-<circle cx="18" cy="18" r="2.6" fill="var(--ink-primary)"/>
-<text x="26" y="13" font-size="9.5" font-family="monospace" fill="var(--ink-muted)">05-14 峰值 4,258</text>
-<circle cx="412" cy="84" r="3" fill="var(--bg-vellum)" stroke="var(--cinnabar)" stroke-width="1.4"/>
-<text x="404" y="95" text-anchor="end" font-size="9.2" font-weight="600" font-family="monospace" fill="var(--ink-primary)">L1 3,455.04</text>
-<circle cx="478" cy="44" r="3" fill="var(--bg-vellum)" stroke="var(--ink-primary)" stroke-width="1.4"/>
-<text x="478" y="34" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--ink-primary)">N 颈线 3,674.49</text>
-<circle id="fableLiveBead" cx="548" cy="57" r="4.2" fill="var(--cinnabar)"/>
-<text id="fableLiveLabel" x="548" y="48" text-anchor="middle" font-size="9.6" font-weight="600" font-family="monospace" fill="var(--cinnabar)">12-07 · 3,600.62</text>
-</svg>
-</div>
-<div class="index-strip">
-<div class="index-cell">
-<div class="idx-name"><span>上证综指</span><span class="num">000001</span></div>
-<div class="idx-px" id="ribSsePx">3,600.62</div>
-<div class="idx-delta">
-<span id="ribSsePct" class="down-ink">-0.50%</span>
-<span class="muted-ink">3日 -1.83%</span>
-</div>
-<div class="idx-sub">MA10 3598.7 · MA20 3602.3</div>
-</div>
-<div class="index-cell">
-<div class="idx-name"><span>深证成指</span><span class="num">399001</span></div>
-<div class="idx-px" id="ribSzsePx">10,599.24</div>
-<div class="idx-delta">
-<span id="ribSzsePct" class="down-ink">-0.95%</span>
-<span class="muted-ink">3日 -4.19%</span>
-</div>
-<div class="idx-sub">两市主力净流出 245.8亿</div>
-</div>
-<div class="index-cell">
-<div class="idx-name"><span>创业板指</span><span class="num">399006</span></div>
-<div class="idx-px" id="ribCybPx">2,301.07</div>
-<div class="idx-delta">
-<span id="ribCybPct" class="down-ink">-2.25%</span>
-<span class="muted-ink">3日 -7.38%</span>
-</div>
-<div class="idx-sub">受制下行 MA20 2371.2</div>
-</div>
-<div class="index-cell">
-<div class="idx-name"><span>沪深300</span><span class="num">000300</span></div>
-<div class="idx-px" id="ribCsiPx">3,994.11</div>
-<div class="idx-delta">
-<span id="ribCsiPct" class="down-ink">-0.29%</span>
-<span class="muted-ink">3日 -2.01%</span>
-</div>
-<div class="idx-sub">12-11 调样涉 1.72万亿</div>
-</div>
-</div>
-<div class="vernier-panel">
-<div class="vernier-head">
-<div class="vernier-title">
-<span>盘中情景推演游标尺</span>
-<span class="muted-ink" style="font-family:var(--font-mono);font-size:0.72rem;font-weight:400;">联动重算大盘断路器与34股信号</span>
-</div>
-<div class="vernier-readout" id="simReadout">推演偏离 0.0% · 模拟上证 3,600.62</div>
-</div>
-<div class="vernier-ruler-wrap">
-<div class="vernier-ticks">
-<span>-5.0% (3421 破左脚)</span>
-<span>-2.5% (3511 右脚带)</span>
-<span>0.0% (3600.6 基线)</span>
-<span>+2.5% (3691 越颈线)</span>
-<span>+5.0% (3781 进攻)</span>
-</div>
-<input type="range" class="vernier-slider" id="simSlider" min="-5.0" max="5.0" step="0.1" value="0.0" aria-label="盘中指数涨跌推演百分比">
-</div>
-<div class="vernier-presets">
-<button type="button" class="preset-stop" data-shock="-4.3">击穿左脚证伪 (-4.3% · 3446)</button>
-<button type="button" class="preset-stop" data-shock="-1.8">回踩黄金右脚带 (-1.8% · 3536)</button>
-<button type="button" class="preset-stop" data-shock="-0.5">跌破MA10断路 (-0.5% · 3583)</button>
-<button type="button" class="preset-stop active" data-shock="0.0" id="btnResetSim">实盘基线 (0.0% · 3600.6)</button>
-<button type="button" class="preset-stop" data-shock="2.3">放量越过颈线 (+2.3% · 3683)</button>
-</div>
-<div class="vernier-advice" id="simActionAdvice">
-当前基线（3,600.62 点）：指数处于 MA10（3,598.70）上方 +1.92 点黄灯缓冲带。总仓位严控 25%–35% 以内，仅保留或小仓试错低乖离 Rule A 标的，跌破 3,598.70 点无条件触发新开仓断路器。
-</div>
-</div>
-</div>
-<aside class="vellum-folio" aria-label="今日波段裁定书"><span class="folio-tr-bl" aria-hidden="true"></span>
-<div class="folio-header">
-<h3 class="folio-title">今日波段裁定书</h3>
-<span class="folio-stamp stamp-ochre" id="folioRegimeStamp">黄灯防守 · 仓位 ≤35%</span>
-</div>
-<div style="margin-bottom:8px;">
-<div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:0.71rem;color:var(--ink-muted);margin-bottom:4px;">
-<span>左脚证伪 3,455.04</span>
-<span>黄金右脚 3,505–3,565</span>
-<span>颈线 3,674.49</span>
-</div>
-<svg id="verdictGaugeSvg" viewBox="0 0 380 54" width="100%" height="54" role="img" aria-label="上证指数W底几何位置游标尺">
-<rect x="10" y="20" width="360" height="10" fill="var(--bg-recess)" stroke="var(--rule-hair)" stroke-width="1"/>
-<rect x="110" y="20" width="80" height="10" fill="var(--celadon-soft)" stroke="var(--celadon)" stroke-width="0.8"/>
-<line x1="43.4" y1="14" x2="43.4" y2="36" stroke="var(--cinnabar)" stroke-width="1.4" stroke-dasharray="2 2"/>
-<text x="43.4" y="48" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--cinnabar)">L1 3455</text>
-<line x1="234.9" y1="15" x2="234.9" y2="35" stroke="var(--ochre)" stroke-width="1.2"/>
-<text x="220" y="48" text-anchor="end" font-size="9" font-family="monospace" fill="var(--ochre)">MA10 3598.7</text>
-<line x1="336.0" y1="14" x2="336.0" y2="36" stroke="var(--ink-muted)" stroke-width="1.3"/>
-<text x="336.0" y="48" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--ink-muted)">N 3674</text>
-<g id="gaugeNeedleGroup" transform="translate(237.5, 0)">
-<polygon points="0,19 -5,10 5,10" fill="var(--cinnabar)"/>
-<line x1="0" y1="18" x2="0" y2="33" stroke="var(--cinnabar)" stroke-width="2"/>
-</g>
-</svg>
-</div>
-<div class="breadth-triad">
-<div>
-<span class="b-lbl">沪深成交额</span>
-<span class="b-val" id="ribTurnPx">1.57万亿元</span>
-<span class="muted-ink num" id="ribTurnDelta" style="display:block;font-size:0.7rem;">-4,489亿元</span>
-</div>
-<div>
-<span class="b-lbl">涨跌家数比</span>
-<span class="b-val"><span class="up-ink">1534</span> : <span class="down-ink">3555</span></span>
-<span class="muted-ink num" style="display:block;font-size:0.7rem;">跌多涨少缩量</span>
-</div>
-<div>
-<span class="b-lbl">涨跌停 / 炸板</span>
-<span class="b-val"><span class="up-ink">53</span> : <span class="down-ink">49</span></span>
-<span class="ochre-ink num" style="display:block;font-size:0.7rem;">炸板率 32.91%</span>
-</div>
-</div>
-<div class="flow-strip">
-<span><strong style="color:var(--celadon);">主力净流入：</strong>食饮 / 医药 (五粮液 +7.05亿)</span>
-<span><strong style="color:var(--cinnabar);">净流出：</strong>电子 -94.2亿 / 通信 -60.2亿</span>
-</div>
-<div class="folio-subhead">
-<span>右侧买点达标 (Rule A)</span>
-<span class="num" id="folioRuleACount">5 / 34 只 · 点击查验</span>
-</div>
-<ul class="verdict-list" id="folioRuleAList"></ul>
-<div class="folio-subhead" style="margin-top:14px;">
-<span>当日实时拦截陷阱 (Rule C)</span>
-<span class="num" id="folioRuleCCount">3 只 · 严禁追高抄底</span>
-</div>
-<ul class="verdict-list" id="folioRuleCList"></ul>
+
+<aside class="coach-card" id="coachCard" aria-label="李大霄Avatar辅助教学面板">
+  <div class="coach-top">
+    <div class="coach-mode-tabs" id="coachModeTabs">
+      <button type="button" class="active" data-cm="tour">8步巡讲</button>
+      <button type="button" data-cm="dict">指标点读</button>
+      <button type="button" data-cm="stock">当前诊股</button>
+    </div>
+    <div class="coach-actions">
+      <button type="button" class="coach-mini-btn" id="btnCoachVoice" title="开启中文语音播报">🔈 语音</button>
+      <button type="button" class="coach-mini-btn" id="btnCoachClose" title="关闭教学伴读">✕ 关闭</button>
+    </div>
+  </div>
+  <div class="coach-body-wrap">
+    <div class="coach-avatar-col">
+      <div id="coachAvatarSlot"></div>
+      <span class="coach-name-tag">李大霄伴读</span>
+      <div class="coach-wave" id="coachWave"><span></span><span></span><span></span></div>
+    </div>
+    <div class="coach-text-col">
+      <div class="coach-step-badge num" id="coachBadge">第 1/8 课</div>
+      <div class="coach-title" id="coachTitle">大盘门控与 W 底双脚坐标</div>
+      <div class="coach-desc" id="coachBody"></div>
+    </div>
+  </div>
+  <div class="coach-foot">
+    <div class="coach-tour-nav" id="coachTourNav">
+      <button type="button" class="ctrl-btn" id="btnCoachPrev">← 上一课</button>
+      <span class="num muted" style="font-size:11px;" id="coachStepIndicator">1 / 8</span>
+      <button type="button" class="ctrl-btn primary" id="btnCoachNext">下一课 →</button>
+    </div>
+    <div class="coach-dict-chips" id="coachDictChips">
+      <button type="button" class="active" data-dk="wbottom">W底与制度底</button>
+      <button type="button" data-dk="rules">Rule A/B/C</button>
+      <button type="button" data-dk="bias20">Bias20乖离</button>
+      <button type="button" data-dk="rs20">RS20超额</button>
+      <button type="button" data-dk="orderbook">五档盘口</button>
+      <button type="button" data-dk="vwap">分时VWAP</button>
+      <button type="button" data-dk="stoploss">双轨硬止损</button>
+    </div>
+  </div>
 </aside>
-</section>
-<section class="chapter-section" id="sec-atelier">
-<div class="chapter-head">
-<div class="chapter-numeral">§ 01</div>
-<h2 class="chapter-title">趋势与 W 底几何制图室</h2>
-<p class="chapter-deck">支持上证 80 日 W 底几何坐标与全部 34 只跨行业样本 K 线、均线簇、回测买卖锚点及盘中游标联动（快捷键 ↑/↓ 切股，W 开关几何带）。</p>
-</div>
-<div class="atelier-sheet">
-<div class="atelier-toolbar">
-<div class="quick-tickers" id="quickTickerBar">
-<button type="button" class="ticker-tab active" data-code="000001">上证 W底全景</button>
-<button type="button" class="ticker-tab" data-code="600941">中国移动 · 新触发</button>
-<button type="button" class="ticker-tab" data-code="300760">迈瑞医疗 · 浮盈</button>
-<button type="button" class="ticker-tab" data-code="000333">美的集团 · Rule A</button>
-<button type="button" class="ticker-tab" data-code="601857">中国石油 · 风向</button>
-<button type="button" class="ticker-tab" data-code="688981">中芯国际 · 待阳线</button>
-<button type="button" class="ticker-tab" data-code="600519">贵州茅台 · 抱团</button>
-<button type="button" class="ticker-tab" data-code="603232">格尔软件 · 陷阱C</button>
-<select id="atelierSelect" class="editorial-select" aria-label="切换全部34只标的与上证指数"></select>
-</div>
-<div class="atelier-controls">
-<div class="seg-group" role="group" aria-label="时间窗口">
-<button type="button" class="seg-btn" data-tf="25">近25日</button>
-<button type="button" class="seg-btn" data-tf="45">近45日</button>
-<button type="button" class="seg-btn active" data-tf="80">全窗口</button>
-</div>
-<div class="seg-group" role="group" aria-label="图表形态">
-<button type="button" class="seg-btn active" data-style="candle">古典K线</button>
-<button type="button" class="seg-btn" data-style="area">墨韵面积线</button>
-</div>
-<button type="button" class="toggle-chip on" id="btnToggleMA">均线簇</button>
-<button type="button" class="toggle-chip on" id="btnToggleW">W底/买点带</button>
-<button type="button" class="toggle-chip on" id="btnToggleVol">量能柱</button>
-<span class="kbd-hint hide-sm" title="键盘快捷操作">↑↓ 切股 · W 几何 · / 搜索</span>
-</div>
-</div>
-<div class="atelier-hud" id="chartHud">
-<div class="hud-title-group">
-<h3 class="hud-inst-name" id="chartTitle">上证综合指数 (000001.SH)</h3>
-<span class="hud-big-px" id="chartPriceBig">3,600.62</span>
-<span class="hud-big-pct down-ink" id="chartPctBig">-0.50%</span>
-<span class="folio-stamp stamp-ochre" id="chartRegimeTag">W底右腿缩量下蹲 · 守MA10(+1.92)</span>
-</div>
-<div class="hud-ohlc">
-<span>日期 <strong id="hudDate">2026-12-07</strong></span>
-<span>开 <strong id="hudOpen">3606.14</strong></span>
-<span>高 <strong id="hudHigh">3622.40</strong></span>
-<span>低 <strong id="hudLow">3578.00</strong></span>
-<span>收 <strong id="hudClose">3600.62</strong></span>
-<span>MA5 <strong id="hudMa5">3640.86</strong></span>
-<span style="color:var(--cinnabar);">MA20 <strong id="hudMa20">3602.34</strong></span>
-<span style="color:var(--celadon);"><span id="hudSlowLabel">MA60</span> <strong id="hudMaSlow">3724.98</strong></span>
-</div>
-</div>
-<div class="canvas-stage">
-<canvas id="klineCanvas"></canvas>
-<div class="canvas-tooltip" id="klineTooltip"></div>
-</div>
-<div class="atelier-footnote">
-<span id="chartFootnote">几何标注：左脚 L1 (2026-11-26, 3455.04) → 颈线 N (11-30, 3674.49, 成交2.35万亿) → 右腿回踩 (12-07最低3578.00/收盘3600.62，回吐反弹幅度44.0%)。</span>
-<span class="num">移动鼠标或手指悬停画布可逐日检视 OHLC 与均线乖离</span>
-</div>
-</div>
-<div class="w-stepper">
-<div class="w-step" id="wSeg1">
-<div class="w-step-head"><span class="serif" style="font-style:italic;color:var(--celadon);">Stage I</span><span class="up-ink" style="color:var(--celadon);">✓ 已确立</span></div>
-<div class="w-step-title">左脚探明 · 3,455.04</div>
-<div class="w-step-desc">2026-11-26 盘中探底 3,455.04 点（收盘 3,476.88 点），完成 5 月 4,258 点以来半年缩量出清。</div>
-</div>
-<div class="w-step" id="wSeg2">
-<div class="w-step-head"><span class="serif" style="font-style:italic;color:var(--celadon);">Stage II</span><span style="color:var(--celadon);">✓ 已确立</span></div>
-<div class="w-step-title">颈线脉冲 · 3,674.49</div>
-<div class="w-step-desc">11-30 两融保证金降至 80% 首日放量至 2.35 万亿元，单波反抽 +219.45 点确立 W 底颈线上沿。</div>
-</div>
-<div class="w-step current" id="wStep3Box">
-<div class="w-step-head"><span class="serif" style="font-style:italic;color:var(--cinnabar);">Stage III</span><span class="ochre-ink" id="wStep3Badge">● 当前阶段</span></div>
-<div class="w-step-title">右腿缩量回踩 · <span class="num" id="wRetracePct">回吐 44.0%</span></div>
-<div class="w-step-desc" id="wStep3Sub">12-07 盘中探 3,578.00 / 收 3,600.62，两市缩至 1.57 万亿元；黄金右脚支撑带位于 3,505–3,565 点。</div>
-</div>
-<div class="w-step" id="wStep4Box">
-<div class="w-step-head"><span class="serif" style="font-style:italic;color:var(--ink-muted);">Stage IV</span><span class="muted-ink" id="wStep4Badge">○ 待确认</span></div>
-<div class="w-step-title">右脚放量跟进 · <span class="num" id="wTurnReadout">需 ≥1.90万亿</span></div>
-<div class="w-step-desc" id="wStep4Sub">需右脚在 3,480 上方企稳且日成交重返 1.90 万亿收复 MA20(3,602+)；若收盘破 3,455.04 则 W 底彻底证伪。</div>
-</div>
-</div>
-</section>
-<section class="chapter-section" id="sec-ledger">
-<div class="chapter-head">
-<div class="chapter-numeral">§ 02</div>
-<h2 class="chapter-title">全市场十九行业三十四股波段总账</h2>
-<p class="chapter-deck">不限行业板块全覆盖扫描，严格区分真波段右侧买点（Rule A）、右侧观察池、均线修复股与下跌中继/高乖离陷阱（Rule B/C），保留退市与跌停反幸存者样本。</p>
-</div>
-<div class="ledger-layout">
-<div class="ledger-main">
-<div class="filter-tabs sliding-bar-host" id="filterTabsHost" role="tablist" aria-label="波段状态分类筛选"><span class="sliding-ink-bar" id="ledgerInkBar"></span>
-<button type="button" class="f-tab active" data-filter="all">全部样本<span class="f-count" id="cntAll">34</span></button>
-<button type="button" class="f-tab" data-filter="trig">真波段买点<span class="f-count" id="cntTrig">5</span></button>
-<button type="button" class="f-tab" data-filter="watch">右侧多头观察<span class="f-count" id="cntWatch">9</span></button>
-<button type="button" class="f-tab" data-filter="repair">均线结构修复<span class="f-count" id="cntRepair">5</span></button>
-<button type="button" class="f-tab" data-filter="trap">陷阱与左侧回避<span class="f-count" id="cntTrap">13</span></button>
-<button type="button" class="f-tab" data-filter="freeze">解禁冻结/退市<span class="f-count" id="cntFreeze">2</span></button>
-<button type="button" class="f-tab" data-filter="star">★ 自选收藏<span class="f-count" id="cntStar">0</span></button>
-</div>
-<div class="ledger-controls">
-<div class="search-wrap">
-<input type="text" id="searchStock" placeholder="按 / 搜索代码、名称、申万行业或状态（如：600941 / 医药 / 陷阱）" aria-label="搜索股票">
-</div>
-<select id="sectorFilter" class="editorial-select" aria-label="按申万一级行业筛选">
-<option value="ALL">全部 19 个申万一级行业</option>
-</select>
-<select id="sortStock" class="editorial-select" aria-label="排序方式">
-<option value="priority">排序：波段裁定优先级</option>
-<option value="ret1_desc">排序：12-07 单日涨幅 ↓</option>
-<option value="chg3_desc">排序：3日累计涨幅 ↓</option>
-<option value="bias_asc">排序：Bias20 低乖离优先 ↑</option>
-<option value="rs_desc">排序：RS20 超额强弱 ↓</option>
-<option value="div_desc">排序：股息率由高到低 ↓</option>
-</select>
-</div>
-<div class="table-scroll">
-<table class="monograph-table" aria-label="全市场34股波段状态跟踪表">
-<thead>
-<tr>
-<th style="width:28px;">★</th>
-<th>标的 / 申万行业</th>
-<th class="hide-sm" style="width:106px;">65日轨迹与MA20</th>
-<th class="num-col">12-07收盘 / 单日</th>
-<th class="num-col hide-sm">3日累计</th>
-<th class="num-col">Bias20 / 3日回撤</th>
-<th class="num-col hide-sm">RS20 / 股息</th>
-<th>量化裁定状态</th>
-</tr>
-</thead>
-<tbody id="watchlistBody"></tbody>
-</table>
-</div>
-</div>
-<aside class="dossier-sticky" id="inspectorCard" aria-label="个股六维量化裁定书">
-<div class="vellum-folio"><span class="folio-tr-bl" aria-hidden="true"></span>
-<div class="dossier-top">
-<div>
-<h3 class="dossier-name" id="inspName">中国移动 (600941)</h3>
-<div class="dossier-meta">
-<span id="inspBoard">通信-电信运营商 · 主板±10%</span> ·
-<span id="inspPe">PE 17.98x · 股息 4.47%</span>
-</div>
-</div>
-<div class="dossier-quote">
-<div class="dossier-px" id="inspPx">105.30</div>
-<div class="num" style="font-size:0.77rem;" id="inspBias">Bias20 +0.48%</div>
-</div>
-</div>
-<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0 6px;font-size:0.75rem;">
-<span class="muted-ink num" id="inspMas">MA5 103.97 · MA20 104.79 · MA50 101.79</span>
-<button type="button" class="util-btn accent-ink" id="btnProjectStock" style="padding:2px 6px;">投射至主图 ↑</button>
-</div>
-<div class="folio-subhead" style="margin:8px 0 6px;">
-<span>近4个交易日信号演进 (12-02 → 12-07)</span>
-<span class="num" id="inspGateScore">6 / 6 门控通过</span>
-</div>
-<div class="evo-strip" id="inspEvoStrip"></div>
-<div class="gates-list" id="inspGatesList">
-<div class="gate-row" id="G1"></div>
-<div class="gate-row" id="G2"></div>
-<div class="gate-row" id="G3"></div>
-<div class="gate-row" id="G4"></div>
-<div class="gate-row" id="G5"></div>
-<div class="gate-row" id="G6"></div>
-</div>
-<div class="dossier-rules">
-<div><strong>次日执行触发条件：</strong><span id="inspTrigRule"></span></div>
-<div><strong>证伪失效与硬止损线：</strong><span id="inspStopRule"></span>（参考硬止损价 <strong class="num" id="inspStopPx">--</strong>）</div>
-</div>
-<div class="dossier-note" id="inspAuditNote"></div>
-</div>
-</aside>
-</div>
-</section>
-<section class="chapter-section" id="sec-backtest">
-<div class="chapter-head">
-<div class="chapter-numeral">§ 03</div>
-<h2 class="chapter-title">零未来函数分层回测与样本外实证</h2>
-<p class="chapter-deck">基于 2026-04-15 至 12-07 共 159 个交易日完整序列（回测建仓期 06-03 至 12-07，t 日收盘信号 → t+1 日开盘成交，双边 0.30% 成本，4 等分仓位槽逐日盯市）。</p>
-</div>
-<div class="atelier-sheet" style="margin-bottom:28px;">
-<div class="atelier-toolbar" style="margin-bottom:12px;">
-<div class="seg-group" role="group" aria-label="回测样本层切换" id="btLayerTabs">
-<button type="button" class="seg-btn active" data-btlayer="ext34">全市场19行业34股扩展层 (n=22)</button>
-<button type="button" class="seg-btn" data-btlayer="base18">首期12行业18股基线层 (n=10)</button>
-<button type="button" class="seg-btn" data-btlayer="micro">交易所微观缩量层 VOL≤0.85 (n=3)</button>
-</div>
-<div class="legend-inline">
-<span class="leg-item"><span class="leg-line" style="background:var(--celadon);height:2.5px;"></span>Rule A 真波段 (+3.74%)</span>
-<span class="leg-item"><span class="leg-line" style="background:var(--ink-primary);border-top:1px dashed var(--ink-primary);"></span>上证基准 (-11.84%)</span>
-<span class="leg-item"><span class="leg-line" style="background:var(--ochre);"></span>Rule B 下跌中继 (-23.22%)</span>
-<span class="leg-item"><span class="leg-line" style="background:var(--cinnabar);"></span>Rule C 脉冲追高 (-25.61%)</span>
-</div>
-</div>
-<div class="bt-grid">
-<div>
-<div class="equity-stage">
-<canvas id="equityCanvas"></canvas>
-<div class="canvas-tooltip" id="equityTooltip"></div>
-</div>
-<div class="atelier-footnote">
-<span>浅色底纹区为<strong>参数完全冻结的样本外区间 OOS（2026-09-07 至 12-07）</strong>：大盘单边下跌 -8.44%（回撤 -12.04%），Rule A 虽经历 9 月中旬 3 笔假突破止损磨损，仍将样本外最大回撤锁死在 -4.67%，跑赢指数 +6.31 个百分点。</span>
-</div>
-</div>
-<div>
-<div class="table-scroll">
-<table class="monograph-table" id="btMetricsTable" aria-label="分层回测绩效对比表">
-<thead>
-<tr>
-<th>区间与信号</th>
-<th class="num-col">笔数</th>
-<th class="num-col">胜率</th>
-<th class="num-col">最差单笔</th>
-<th class="num-col">组合净值 / 回撤</th>
-</tr>
-</thead>
-<tbody id="btMetricsBody"></tbody>
-</table>
-</div>
-</div>
-</div>
-<div style="border-top:1px solid var(--rule-strong);padding-top:16px;">
-<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
-<div>
-<strong class="serif" style="font-size:1.08rem;">Rule A 真波段买点逐笔扣费核验总账（22 笔）</strong>
-<span class="muted-ink" style="font-size:0.77rem;margin-left:10px;">点击任意历史交易行可在上方制图室调阅该股走势与买卖标记</span>
-</div>
-<div class="seg-group" id="tradeFilterTabs">
-<button type="button" class="seg-btn active" data-tfilter="all">全部 22 笔</button>
-<button type="button" class="seg-btn" data-tfilter="oos">样本外 OOS (7)</button>
-<button type="button" class="seg-btn" data-tfilter="win">盈利交易 (11)</button>
-<button type="button" class="seg-btn" data-tfilter="loss">止损与滞涨 (11)</button>
-</div>
-</div>
-<div class="table-scroll" style="max-height:310px;overflow-y:auto;">
-<table class="monograph-table" aria-label="Rule A 22笔历史交易明细">
-<thead>
-<tr>
-<th>标的 / 行业</th>
-<th>信号日 (t收盘)</th>
-<th>买入日 (t+1开)</th>
-<th>卖出日 (开盘)</th>
-<th class="num-col">天数</th>
-<th class="num-col">买入 / 卖出价</th>
-<th class="num-col">扣费净收益</th>
-<th class="num-col">持仓回撤</th>
-<th>离场触发规则</th>
-</tr>
-</thead>
-<tbody id="tradesLedgerBody"></tbody>
-</table>
-</div>
-</div>
-</div>
-</section>
-<section class="chapter-section" id="sec-dialectic">
-<div class="chapter-head">
-<div class="chapter-numeral">§ 04</div>
-<h2 class="chapter-title">李大霄四风向标辩证复盘与十二月风控历</h2>
-<p class="chapter-deck">交叉核验《李大霄投资战略.pdf》原文、12-07 政治局会议与财政部/人社部第 117 号令社保新规全文，并对 12-02 首期判断做逐项真伪对账。</p>
-</div>
-<div class="barometer-grid">
-<article class="baro-col">
-<svg class="baro-emblem" viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="11.5" stroke="currentColor" stroke-width="1"/><path d="M8 17.5 L14 8.5 L20 17.5 Z" stroke="#BD4B2A" stroke-width="1"/><line x1="7" y1="20.5" x2="21" y2="20.5" stroke="currentColor" stroke-width="1"/></svg>
-<div class="baro-roman"><span>Barometer I</span><span class="num" style="font-style:normal;font-size:0.72rem;color:var(--celadon);">制度底成立</span></div>
-<h3 class="baro-title">社保基金 117 号令落地</h3>
-<p class="baro-body">12-07 财政部、人社部公布第 117 号令（<strong>2027-01-01 施行</strong>），明确将宽基 ETF、股票指数投资、公募 REITs 与股指期权套保纳入境内投资范围，股票类上限维持 <strong>40%</strong>。属中期耐心资本增量制度保障，但非次日逼空发令枪。(<a href="https://m.21jingji.com/article/20261207/herald/7e20717584f2e9a218cc34e7fe706d5e.html" target="_blank" rel="noopener">21财经全文</a>)</p>
-</article>
-<article class="baro-col">
-<svg class="baro-emblem" viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect x="3.5" y="5.5" width="21" height="17" stroke="currentColor" stroke-width="1"/><path d="M6 17 C10 11, 13 19, 17 13 C19 10, 21 12, 22.5 9.5" stroke="#1E634B" stroke-width="1.2"/></svg>
-<div class="baro-roman"><span>Barometer II</span><span class="num" style="font-style:normal;font-size:0.72rem;color:var(--celadon);">托底有效</span></div>
-<h3 class="baro-title">政治局“稳市机制”与 ETF</h3>
-<p class="baro-body">12-07 政治局会议明确 2027 年实施更加积极有效财政与适度宽松货币政策，提出<strong>“完善资本市场稳市机制”</strong>；配合 10 月以来股票型 ETF 逾 <strong>2,000 亿元</strong>净流入，封锁了系统性流动性危机空间。(<a href="https://www.wenweipo.com/a/202612/07/AP6b167aade4b028ec0197233a.html" target="_blank" rel="noopener">香港文汇报</a>)</p>
-</article>
-<article class="baro-col" id="cardPetro">
-<svg class="baro-emblem" viewBox="0 0 28 28" fill="none" aria-hidden="true"><polygon points="14,3.5 23.5,14 14,24.5 4.5,14" stroke="currentColor" stroke-width="1"/><circle cx="14" cy="14" r="3.2" stroke="#BD4B2A" stroke-width="1.1"/></svg>
-<div class="baro-roman"><span>Barometer III</span><span class="num" style="font-style:normal;font-size:0.72rem;color:var(--celadon);">Rule A 同步触发</span></div>
-<h3 class="baro-title">中国石油均线多头印证</h3>
-<p class="baro-body">对照《李大霄投资战略》第 23 页“中石油大盘风向标”章节：<strong>中国石油 (601857)</strong> 于 12-07 逆势涨 +1.61% 报 <strong>12.66 元</strong>，站稳 MA5(12.58) &gt; MA20(12.46) &gt; MA50(12.43) 并触发本研究 Rule A 右侧买点，验证低估值央企红利底部扎实。</p>
-</article>
-<article class="baro-col">
-<svg class="baro-emblem" viewBox="0 0 28 28" fill="none" aria-hidden="true"><line x1="14" y1="4" x2="14" y2="20" stroke="currentColor" stroke-width="1"/><circle cx="14" cy="20" r="3.5" stroke="#945F0D" stroke-width="1.1"/><path d="M7 9.5 C11 7, 17 7, 21 9.5" stroke="currentColor" stroke-width="1"/></svg>
-<div class="baro-roman"><span>Barometer IV</span><span class="num" style="font-style:normal;font-size:0.72rem;color:var(--ochre);">防高估五类股</span></div>
-<h3 class="baro-title">1.00% 回购再贷款与利差</h3>
-<p class="baro-body">回购增持再贷款利率降至 <strong>1.00%</strong>（四大行签约超 6,000 亿元），红利股息率（4%–6.7%）较 10 年期国债（1.55%）具备 <strong>250–500bps</strong> 利差保护；但高估题材股（如 PE 715 倍拓维、亏损连板格尔）不在社保庇护范围内。</p>
-</article>
-</div>
-<div class="caveat-plate">
-<strong>文献内证纠偏（引自用户附件《李大霄投资战略.pdf》第 21 页 2.1.4 节及第五章历史复盘）：</strong>
-李大霄本人在书中明确界定，社保基金建仓遵循的是<strong>低位区域配置而非某一个精确时点</strong>；其第五章收录的多次判底历史亦显示，2015 年 8 月 2,850 点“婴儿底”提出后指数仍下探至 2,638 点（再跌 -7.4%），2022 年 2,863 点“双底”后仍在 2024 年初探至 2,635 点。因此，将“底部区域 + 等待 W 型走势”转化为实盘操作时，<strong>决不能在右腿缩量下蹲途中盲目满仓抄底高贝塔小票</strong>，而必须严守 3,505–3,565 右脚支撑观察与 3,455.04 左脚硬止损证伪线。
-</div>
-<div class="dual-broadsheet">
-<div>
-<div class="sub-broad-head">
-<h3 class="sub-broad-title">12-02 首期判断 vs 12-07 实盘对账单</h3>
-<div class="seg-group" id="auditFilterTabs">
-<button type="button" class="seg-btn active" data-afilter="all">全部 (11)</button>
-<button type="button" class="seg-btn" data-afilter="valid">判断正确 (6)</button>
-<button type="button" class="seg-btn" data-afilter="invalid">已不成立/偏差 (5)</button>
-</div>
-</div>
-<div id="auditLedgerList"></div>
-</div>
-<div>
-<div class="sub-broad-head">
-<h3 class="sub-broad-title">十二月政策、解禁洪峰与量化风控历</h3>
-<span class="num muted-ink" style="font-size:0.74rem;">全口径解禁 4,364.17 亿元</span>
-</div>
-<div id="riskCalendarList"></div>
-</div>
-</div>
-</section>
-<footer class="colophon-footer">
-<div style="max-width:760px;">
-<strong>研究空间与实证溯源：</strong>本专刊全部日线序列（2026-04-15 至 2026-12-07 共 159 个交易日）、分层回测净值与公司财报公告均与 Google Drive 空间「A股波段交易研究」内的《全市场波段回测与买点研究》及《A股全市场波段选股与买点跟踪表》逐项对齐。仅供量化波段规则验证与风险识别参考，不构成任何投资建议。
-</div>
-<div class="num" style="text-align:right;">
-LANSHU QUANTITATIVE MONOGRAPH · EDITION II<br>
-<button type="button" class="util-btn accent-ink" id="btnRestoreBase" style="padding:2px 0;">恢复 2026-12-07 核验基线数据</button>
-</div>
-</footer>
-</div>
-<div class="modal-backdrop" id="modalCustom" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
-<div class="modal-sheet">
-<div class="folio-header">
-<h3 class="folio-title" id="customModalTitle">任意 A 股六维波段买点与陷阱诊断器</h3>
-<button type="button" class="util-btn" id="btnCloseCustom">关闭 ✕</button>
-</div>
-<p style="font-size:0.81rem;color:var(--ink-secondary);margin:0 0 10px;line-height:1.6;">
-输入任意 A 股当日收盘与均线参数（或点击下方实盘典型预设），按同一套零未来函数六重门控与 Rule B/C 陷阱矩阵诊断，并可一键追加至总账跟踪表：
-</p>
-<div class="vernier-presets" style="margin-bottom:12px;">
-<button type="button" class="preset-stop" data-cpreset="600941">预设：中国移动 右侧新触发</button>
-<button type="button" class="preset-stop" data-cpreset="688981">预设：中芯国际 回踩待阳线</button>
-<button type="button" class="preset-stop" data-cpreset="603232">预设：格尔软件 6天5板陷阱</button>
-<button type="button" class="preset-stop" data-cpreset="688795">预设：摩尔线程 12-07解禁日</button>
-</div>
-<div class="form-grid">
-<div class="form-field"><label for="inpCode">股票代码</label><input id="inpCode" type="text" value="688795"></div>
-<div class="form-field"><label for="inpName">股票名称</label><input id="inpName" type="text" value="摩尔线程"></div>
-<div class="form-field"><label for="inpSector">申万行业</label><input id="inpSector" type="text" value="电子-GPU芯片"></div>
-<div class="form-field"><label for="inpClose">最新收盘价(元)</label><input id="inpClose" type="number" step="0.01" value="285.05"></div>
-<div class="form-field"><label for="inpRet1">当日涨跌幅(%)</label><input id="inpRet1" type="number" step="0.01" value="4.58"></div>
-<div class="form-field"><label for="inpMa5">MA5 (5日线)</label><input id="inpMa5" type="number" step="0.01" value="294.60"></div>
-<div class="form-field"><label for="inpMa20">MA20 (20日线)</label><input id="inpMa20" type="number" step="0.01" value="301.20"></div>
-<div class="form-field"><label for="inpMa50">MA50 (50日线)</label><input id="inpMa50" type="number" step="0.01" value="296.50"></div>
-<div class="form-field"><label for="inpHigh20">近20日最高价</label><input id="inpHigh20" type="number" step="0.01" value="322.99"></div>
-<div class="form-field"><label for="inpRs20">RS20 相对上证(%)</label><input id="inpRs20" type="number" step="0.01" value="-4.80"></div>
-<div class="form-field"><label for="inpPe">动态市盈率 PE</label><input id="inpPe" type="number" step="0.01" value="-48.5"></div>
-<div class="form-field">
-<label for="inpUnlock">10日内大额解禁/ST</label>
-<select id="inpUnlock">
-<option value="yes" selected>是 (解禁>10%或ST)</option>
-<option value="no">否 (无解禁/非ST)</option>
-</select>
-</div>
-</div>
-<div style="display:flex;gap:10px;flex-wrap:wrap;">
-<button type="button" class="primary-ink-btn" id="btnRunDiag">立即执行六重门控诊断</button>
-<button type="button" class="preset-stop" id="btnAppendCustom">追加/更新至当前波段总账</button>
-</div>
-<div id="customDiagResult" class="dossier-rules" style="margin-top:16px;"></div>
-</div>
-</div>
-<div class="modal-backdrop" id="modalImport" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
-<div class="modal-sheet">
-<div class="folio-header">
-<h3 class="folio-title" id="importModalTitle">导入最新收盘快照 (CSV 或 JSON)</h3>
-<button type="button" class="util-btn" id="btnCloseImport">关闭 ✕</button>
-</div>
-<p style="font-size:0.81rem;color:var(--ink-secondary);margin:0 0 10px;line-height:1.6;">
-粘贴 CSV 行（格式：<code class="num">代码,最新收盘价,当日涨跌幅%</code>，例如 <code class="num">688981,130.60,2.61</code>）或导出的 JSON 快照，系统将实时重算均线偏离与六维门控状态：
-</p>
-<textarea id="importTextarea" rows="6" style="width:100%;background:var(--bg-paper);border:1px solid var(--rule-strong);padding:10px;font-family:var(--font-mono);font-size:0.8rem;" placeholder="688981,130.60,2.61&#10;000400,26.38,1.46"></textarea>
-<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px;">
-<button type="button" class="primary-ink-btn" id="btnApplyImport">应用并重算信号</button>
-</div>
-</div>
-</div>
-<div class="toast-banner" id="toastBox" role="status" aria-live="polite"><span id="toastMsg"></span></div>
+
+<div class="toast" id="toastEl"></div>
+
 <script src="data/radar_meta_a.js"></script>
 <script src="data/radar_meta_b.js"></script>
 <script src="data/radar_bars_1.js"></script>
 <script src="data/radar_bars_2.js"></script>
 <script src="data/radar_bars_3.js"></script>
-<script src="assets/app_core.js"></script>
-<script src="assets/app_ui.js"></script>
+<script src="assets/feed_engine.js"></script>
+<script src="assets/terminal_ui.js"></script>
+<script src="assets/coach_daxiao.js"></script>
 </body>
 </html>
