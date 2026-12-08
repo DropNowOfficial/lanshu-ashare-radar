@@ -97,6 +97,7 @@
     }
   };
 
+  // High-risk easily confused ticker-code pairs (prevents tracking wrong company on manual code import)
   const CODE_DISAMBIGUATION = {
     "603607": {
       code: "603607", name: "京华激光", sw_industry: "轻工制造", sector: "轻工制造-防伪激光包装", board: "主板(±10%)",
@@ -138,6 +139,7 @@
     const c = LEGACY_CODE_REDIRECTS[raw] ? LEGACY_CODE_REDIRECTS[raw].targetCode : raw;
     if (c === "000001" || c === "000300") return "sh" + c;
     if (c === "399001" || c === "399006") return "sz" + c;
+    // Check BSE 920xxx / 8xxxxx / 4xxxxx BEFORE generic 9-prefix SH B-shares!
     if (/^(92|8|4)/.test(c)) return "bj" + c;
     if (/^(6|900|5)/.test(c)) return "sh" + c;
     return "sz" + c;
@@ -174,6 +176,7 @@
     return { byCode, byName, normalizeName };
   }
 
+  // Validates manual stock input to prevent code/name collisions and auto-redirect legacy BSE codes
   function validateAndResolveStockInput(rawInput, watchlist) {
     const raw = String(rawInput || "").trim();
     if (!raw) return { ok: false, error: "请输入 6 位 A 股代码或证券简称（如 000877、920593、京华激光）。" };
@@ -196,11 +199,13 @@
       resolvedCode = red.targetCode;
     }
 
+    // Check if namePart explicitly matches another known A-share ticker
     let nameMatchedCode = null;
     if (normName.length >= 2) {
       if (dir.byName[normName]) {
         nameMatchedCode = dir.byName[normName];
       } else {
+        // Substring check against known canonical names (>=3 chars or exact non-ambiguous)
         const keys = Object.keys(dir.byName);
         for (let i = 0; i < keys.length; i++) {
           if (keys[i].length >= 3 && (normName.includes(keys[i]) || keys[i].includes(normName))) {
@@ -211,6 +216,7 @@
       }
     }
 
+    // Hard block if user entered BOTH a 6-digit code and a stock name that belong to DIFFERENT companies!
     if (resolvedCode && nameMatchedCode && resolvedCode !== nameMatchedCode) {
       const codeOwner = dir.byCode[resolvedCode] ? dir.byCode[resolvedCode].name : "其他证券";
       const nameOwnerCode = nameMatchedCode;
@@ -290,6 +296,9 @@
     });
   }
 
+  // Updated for 2026-07-06 Shanghai & Shenzhen Stock Exchange Trading Rules:
+  // Main Board ST/*ST daily price limit unified with Main Board regular stocks at ±10% (e.g., ST天山 000877 = ±10%);
+  // ChiNext (300/301) & STAR (688/689) = ±20%; BSE (920/8xx/4xx) = ±30%.
   function calcBoardLimits(code, name, prevClose) {
     if (!prevClose || prevClose <= 0) return { limitUp: null, limitDown: null, ratioPct: null };
     const c = String(code || "").trim();
