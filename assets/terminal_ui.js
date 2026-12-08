@@ -362,7 +362,7 @@
     document.getElementById("rTrigText").textContent = msg;
 
     document.getElementById("gateList").innerHTML = s.gates.map((g) => `
-      <div class="gate-row">
+      <div class="gate-row" data-gid="${g.id}" style="cursor:pointer;" title="开启讲解时点击查看该门控教学">
         <span><strong style="color:${g.pass ? "var(--celadon)" : "var(--cinnabar)"};margin-right:5px;">${g.pass ? "✓" : "✕"}</strong>${g.name}</span>
         <span class="num" style="color:${g.pass ? "var(--ink-2)" : "var(--cinnabar)"};">${g.val}</span>
       </div>
@@ -873,7 +873,17 @@
       }).catch(() => {});
     }
     renderAll();
+    stockListeners.forEach((fn) => { try { fn(state.selectedStock); } catch (e) {} });
   }
+
+  const stockListeners = [];
+  window.LanShuApp = {
+    getState: () => state,
+    getSim: () => computeUniverse(),
+    switchView,
+    jumpTo,
+    onStockSelect: (fn) => { if (typeof fn === "function") stockListeners.push(fn); }
+  };
 
   function switchView(viewId) {
     state.activeView = viewId;
