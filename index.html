@@ -57,6 +57,7 @@
         <option value="10000">10s 刷新</option>
         <option value="0">暂停轮询</option>
       </select>
+      <button type="button" class="ctrl-btn coach-toggle" id="btnCoachToggle" title="开启或关闭李大霄Avatar指标与功能伴读"><span class="coach-dot"></span>李大霄讲解</button>
       <button type="button" class="ctrl-btn" id="btnPolarity">红涨绿跌</button>
       <button type="button" class="ctrl-btn" id="btnTheme">夜读墨本</button>
     </div>
@@ -65,8 +66,8 @@
   <!-- Mobile Pane Switcher -->
   <nav class="mobile-nav" id="mobileNav">
     <button type="button" class="active" data-mob="paneCenter">图表盯盘</button>
-    <button type="button" data-mob="paneLeft">自选池(34)</button>
-    <button type="button" data-mob="paneRight">盘口与门控</button>
+    <button type="button" class="active-none" data-mob="paneLeft">自选池(34)</button>
+    <button type="button" class="active-none" data-mob="paneRight">盘口与门控</button>
   </nav>
 
   <!-- 3-Pane Trading Cockpit -->
@@ -258,7 +259,7 @@
 
         <div class="card-sec">
           <div class="sec-title"><span>波段执行指令与止损纪律</span></div>
-          <div class="exec-box">
+          <div class="exec-box" id="execBoxCard">
             <div class="exec-verdict">
               <span id="rVerdictLabel">Rule A 新触发</span>
               <span class="num" id="rGateScore">6/6 通过</span>
@@ -280,6 +281,55 @@
   </main>
 </div>
 
+
+<!-- Li Daxiao Avatar Interactive Teaching Coach -->
+<button type="button" class="coach-fab" id="coachFab" title="开启李大霄Avatar功能与指标伴读">
+  <span class="coach-fab-badge">霄</span>
+  <span>开启李大霄指标伴读</span>
+</button>
+
+<aside class="coach-card" id="coachCard" aria-label="李大霄Avatar辅助教学面板">
+  <div class="coach-top">
+    <div class="coach-mode-tabs" id="coachModeTabs">
+      <button type="button" class="active" data-cm="tour">8步巡讲</button>
+      <button type="button" data-cm="dict">指标点读</button>
+      <button type="button" data-cm="stock">当前诊股</button>
+    </div>
+    <div class="coach-actions">
+      <button type="button" class="coach-mini-btn" id="btnCoachVoice" title="开启中文语音播报">🔈 语音</button>
+      <button type="button" class="coach-mini-btn" id="btnCoachClose" title="关闭教学伴读">✕ 关闭</button>
+    </div>
+  </div>
+  <div class="coach-body-wrap">
+    <div class="coach-avatar-col">
+      <div id="coachAvatarSlot"></div>
+      <span class="coach-name-tag">李大霄伴读</span>
+      <div class="coach-wave" id="coachWave"><span></span><span></span><span></span></div>
+    </div>
+    <div class="coach-text-col">
+      <div class="coach-step-badge num" id="coachBadge">第 1/8 课</div>
+      <div class="coach-title" id="coachTitle">大盘门控与 W 底双脚坐标</div>
+      <div class="coach-desc" id="coachBody"></div>
+    </div>
+  </div>
+  <div class="coach-foot">
+    <div class="coach-tour-nav" id="coachTourNav">
+      <button type="button" class="ctrl-btn" id="btnCoachPrev">← 上一课</button>
+      <span class="num muted" style="font-size:11px;" id="coachStepIndicator">1 / 8</span>
+      <button type="button" class="ctrl-btn primary" id="btnCoachNext">下一课 →</button>
+    </div>
+    <div class="coach-dict-chips" id="coachDictChips">
+      <button type="button" class="active" data-dk="wbottom">W底与制度底</button>
+      <button type="button" data-dk="rules">Rule A/B/C</button>
+      <button type="button" data-dk="bias20">Bias20乖离</button>
+      <button type="button" data-dk="rs20">RS20超额</button>
+      <button type="button" data-dk="orderbook">五档盘口</button>
+      <button type="button" data-dk="vwap">分时VWAP</button>
+      <button type="button" data-dk="stoploss">双轨硬止损</button>
+    </div>
+  </div>
+</aside>
+
 <div class="toast" id="toastEl"></div>
 
 <script src="data/radar_meta_a.js"></script>
@@ -289,5 +339,6 @@
 <script src="data/radar_bars_3.js"></script>
 <script src="assets/feed_engine.js"></script>
 <script src="assets/terminal_ui.js"></script>
+<script src="assets/coach_daxiao.js"></script>
 </body>
 </html>
