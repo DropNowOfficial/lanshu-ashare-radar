@@ -258,104 +258,121 @@
 
   function injectScript(url, charset, timeoutMs) {
     return new Promise((resolve, reject) => {
-      if (typeof document === "undefined" || !document.head) {
+      if (typeof document === "undefined") {
         reject(new Error("no_dom"));
         return;
       }
       const s = document.createElement("script");
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          cleanup();
-          reject(new Error("timeout"));
-        }
-      }, timeoutMs || 4500);
-      function cleanup() {
-        clearTimeout(timer);
-        if (s.parentNode) s.parentNode.removeChild(s);
-      }
-      s.src = url;
-      if (charset) s.charset = charset;
       s.async = true;
-      s.onload = () => {
-        if (!settled) {
-          settled = true;
-          cleanup();
-          resolve();
+      if (charset) s.charset = charset;
+      let done = false;
+      const cleanup = () => {
+        if (s.parentNode) {
+          try { s.parentNode.removeChild(s); } catch (e) {}
         }
+      };
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        cleanup();
+        reject(new Error("timeout"));
+      }, timeoutMs || 3800);
+
+      s.onload = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve();
       };
       s.onerror = () => {
-        if (!settled) {
-          settled = true;
-          cleanup();
-          reject(new Error("script_error"));
-        }
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        cleanup();
+        reject(new Error("network_error"));
       };
-      document.head.appendChild(s);
+      s.src = url;
+      (document.head || document.documentElement).appendChild(s);
     });
   }
 
-  // Updated for 2026-07-06 Shanghai & Shenzhen Stock Exchange Trading Rules:
-  // Main Board ST/*ST daily price limit unified with Main Board regular stocks at ±10% (e.g., ST天山 000877 = ±10%);
-  // ChiNext (300/301) & STAR (688/689) = ±20%; BSE (920/8xx/4xx) = ±30%.
+  // Updated for 2026-07-06 Shanghai/Shenzhen Main-Board ST 10% limit reform (exact integer-cent half-up)
   function calcBoardLimits(code, name, prevClose) {
-    if (!prevClose || prevClose <= 0) return { limitUp: null, limitDown: null, ratioPct: null };
+    if (!prevClose || prevClose <= 0) return { limitUp: null, limitDown: null, ratioPct: null, limitPct: null };
     const c = String(code || "").trim();
     const isIdx = ["000001", "399001", "399006", "000300"].includes(c);
-    if (isIdx) return { limitUp: null, limitDown: null, ratioPct: null };
+    if (isIdx) return { limitUp: null, limitDown: null, ratioPct: null, limitPct: null };
     const is30 = /^(92|8|4)/.test(c);
-    const is20 = /^(300|301|688|689)/.test(c);
+    const is20 = /^(300|301|302|688|689)/.test(c);
     const ratioPct = is30 ? 30 : (is20 ? 20 : 10);
     const prevCents = Math.round(prevClose * 100);
     const roundHalfUpCents = (val) => Math.floor(val + 0.5 + 1e-9) / 100;
     return {
       limitUp: +roundHalfUpCents((prevCents * (100 + ratioPct)) / 100).toFixed(2),
       limitDown: +roundHalfUpCents((prevCents * (100 - ratioPct)) / 100).toFixed(2),
-      ratioPct
+      ratioPct,
+      limitPct: ratioPct
     };
   }
 
-  function parseRecentTicks(rawTickStr, prevClose) {
-    if (!rawTickStr || typeof rawTickStr !== "string") return [];
-    const parts = rawTickStr.split("|").filter(Boolean);
+  function parseRecentTicks(rawField29, prevClose) {
+    if (!rawField29 || typeof rawField29 !== "string") return [];
+    const chunks = rawField29.split("|").filter(Boolean);
     const out = [];
-    for (let i = 0; i < parts.length && out.length < 10; i++) {
-      const seg = parts[i].split("/");
-      if (seg.length < 4) continue;
-      const t = seg[0];
-      const px = parseFloat(seg[1]);
-      const vol = parseInt(seg[2], 10) || 0;
-      const side = seg[3];
-      if (!Number.isFinite(px) || px <= 0) continue;
-      out.push({
-        t,
-        px: +px.toFixed(2),
-        vol,
-        side: side === "B" ? "B" : (side === "S" ? "S" : "M"),
-        vsPrev: prevClose > 0 ? +(px - prevClose).toFixed(2) : 0
-      });
-    }
-    return out;
+    chunks.forEach((seg) => {
+      const p = seg.split("/");
+      if (p.length >= 4) {
+        const px = parseFloat(p[1]);
+        const vol = parseInt(p[2], 10);
+        const side = p[3] === "B" ? "B" : (p[3] === "S" ? "S" : "M");
+        const amt = p.length >= 5 && parseFloat(p[4]) > 0 ? parseFloat(p[4]) : (Number.isFinite(px) && Number.isFinite(vol) ? px * vol * 100 : 0);
+        if (Number.isFinite(px) && px > 0 && Number.isFinite(vol) && vol >= 0) {
+          out.push({
+            t: p[0],
+            px: +px.toFixed(2),
+            vol,
+            side,
+            amountYuan: Math.round(amt),
+            isBlock: amt >= 200000,
+            chgFromPrev: prevClose > 0 ? +(px - prevClose).toFixed(2) : 0
+          });
+        }
+      }
+    });
+    return out.slice(0, 14);
   }
 
-  function parseTencentQuote(sym, raw) {
-    if (!raw || typeof raw !== "string") return null;
-    const f = raw.split("~");
-    if (f.length < 40) return null;
-    const code = f[2] || sym.slice(2);
-    const name = f[1] || "";
-    const price = parseFloat(f[3]) || 0;
-    const prevClose = parseFloat(f[4]) || 0;
-    const open = parseFloat(f[5]) || 0;
+  function parseExchangeTimestamp(raw30) {
+    const clean = String(raw30 || "").replace(/\D/g, "");
+    if (clean.length >= 14) {
+      const n = Number(clean.slice(0, 14));
+      return Number.isFinite(n) ? n : 0;
+    }
+    return 0;
+  }
+
+  function parseTencentQuote(sym, rawStr, providerLabel) {
+    if (!rawStr || typeof rawStr !== "string" || rawStr.length < 20) return null;
+    const f = rawStr.split("~");
+    if (f.length < 35) return null;
+    const name = (f[1] || "").trim();
+    const code = (f[2] || sym.slice(2)).trim();
+    const price = parseFloat(f[3]);
+    const prevClose = parseFloat(f[4]);
+    const open = parseFloat(f[5]);
     const vol = parseFloat(f[6]) || 0;
-    const outerVol = parseFloat(f[7]) || 0;
-    const innerVol = parseFloat(f[8]) || 0;
-    const high = parseFloat(f[33]) || price;
-    const low = parseFloat(f[34]) || price;
+    const outerRaw = f[7] !== undefined && f[7] !== "" ? parseFloat(f[7]) : NaN;
+    const innerRaw = f[8] !== undefined && f[8] !== "" ? parseFloat(f[8]) : NaN;
     const chg = parseFloat(f[31]);
     const pct = parseFloat(f[32]);
-    const amountWan = parseFloat(f[37]) || 0;
+    const high = parseFloat(f[33]);
+    const low = parseFloat(f[34]);
+    const amountFrom35 = f[35] && f[35].includes("/") ? parseFloat(f[35].split("/")[2]) / 10000 : NaN;
+    const amountWanRaw = parseFloat(f[37]);
+    const amountWan = Number.isFinite(amountWanRaw) && amountWanRaw > 0
+      ? amountWanRaw
+      : (Number.isFinite(amountFrom35) ? amountFrom35 : 0);
     const turnover = parseFloat(f[38]);
     const pe = parseFloat(f[39]);
     const amplitude = parseFloat(f[43]);
@@ -364,6 +381,7 @@
     const volRatio = parseFloat(f[49]);
     const avgPxRaw = parseFloat(f[51]);
     const timeRaw = f[30] || "";
+    const exchangeTs = parseExchangeTimestamp(timeRaw);
 
     const bids = [];
     const asks = [];
@@ -375,24 +393,32 @@
       const bVol = parseInt(f[10 + i * 2], 10) || 0;
       const aPx = parseFloat(f[19 + i * 2]) || 0;
       const aVol = parseInt(f[20 + i * 2], 10) || 0;
-      if (bPx > 0 || aPx > 0) hasRealBook = true;
+      if ((bPx > 0 && bVol > 0) || (aPx > 0 && aVol > 0)) hasRealBook = true;
       bids.push({ px: bPx, vol: bVol });
       asks.push({ px: aPx, vol: aVol });
       sumBid += bVol;
       sumAsk += aVol;
     }
 
-    if (price <= 0 && prevClose <= 0) return null;
-    const effPrice = price > 0 ? price : prevClose;
-    const effPct = Number.isFinite(pct) ? pct : (prevClose > 0 ? ((effPrice / prevClose) - 1) * 100 : 0);
+    if ((!Number.isFinite(price) || price <= 0) && (!Number.isFinite(prevClose) || prevClose <= 0)) return null;
+    const isPreOpen = vol <= 0 && (!Number.isFinite(open) || open <= 0);
+    const effPrice = (Number.isFinite(price) && price > 0) ? price : prevClose;
+    const effPct = isPreOpen
+      ? 0
+      : (Number.isFinite(pct) ? pct : (prevClose > 0 ? ((effPrice / prevClose) - 1) * 100 : 0));
     const isIdx = ["000001", "399001", "399006", "000300"].includes(code);
 
-    let avgPx = effPrice;
-    if (!isIdx && Number.isFinite(avgPxRaw) && avgPxRaw > 0) {
-      avgPx = avgPxRaw;
-    } else if (!isIdx && vol > 0 && amountWan > 0) {
-      const calcAvg = (amountWan * 10000) / (vol * 100);
-      if (calcAvg >= low * 0.95 && calcAvg <= high * 1.05) avgPx = calcAvg;
+    // G-L1-05: Strict anti-hallucination VWAP/OHLC rule — never substitute effPrice when pre-open or non-L1 without turnover
+    let avgPx = null;
+    if (!isIdx && !isPreOpen && vol > 0) {
+      if (Number.isFinite(avgPxRaw) && avgPxRaw > 0) {
+        avgPx = +avgPxRaw.toFixed(2);
+      } else if (amountWan > 0) {
+        const calcAvg = (amountWan * 10000) / (vol * 100);
+        if (Number.isFinite(calcAvg) && calcAvg > 0 && (!Number.isFinite(low) || low <= 0 || (calcAvg >= low * 0.92 && calcAvg <= high * 1.08))) {
+          avgPx = +calcAvg.toFixed(2);
+        }
+      }
     }
 
     const lims = calcBoardLimits(code, name, prevClose);
@@ -404,38 +430,175 @@
     const committeeRatio = (hasRealBook && totalBook > 0) ? +(((sumBid - sumAsk) / totalBook) * 100).toFixed(2) : null;
     const ticks = parseRecentTicks(f[29] || "", prevClose);
 
+    const outerVol = (!isIdx && !isPreOpen && Number.isFinite(outerRaw) && outerRaw >= 0) ? Math.round(outerRaw) : null;
+    const innerVol = (!isIdx && !isPreOpen && Number.isFinite(innerRaw) && innerRaw >= 0) ? Math.round(innerRaw) : null;
+
+    let cleanAmp = null;
+    if (!isPreOpen && Number.isFinite(amplitude) && amplitude >= 0) {
+      cleanAmp = +amplitude.toFixed(2);
+    } else if (!isPreOpen && prevClose > 0 && Number.isFinite(high) && high > 0 && Number.isFinite(low) && low > 0) {
+      cleanAmp = +(((high - low) / prevClose) * 100).toFixed(2);
+    }
+
     return {
       sym,
       code,
       name,
       price: +effPrice.toFixed(2),
-      prevClose: +prevClose.toFixed(2),
-      open: +(open > 0 ? open : effPrice).toFixed(2),
-      high: +(high > 0 ? high : effPrice).toFixed(2),
-      low: +(low > 0 ? low : effPrice).toFixed(2),
-      avgPx: +avgPx.toFixed(2),
-      chg: Number.isFinite(chg) ? +chg.toFixed(2) : +(effPrice - prevClose).toFixed(2),
+      prevClose: +(Number.isFinite(prevClose) ? prevClose : effPrice).toFixed(2),
+      open: (!isPreOpen && Number.isFinite(open) && open > 0) ? +open.toFixed(2) : null,
+      high: (!isPreOpen && Number.isFinite(high) && high > 0) ? +high.toFixed(2) : null,
+      low: (!isPreOpen && Number.isFinite(low) && low > 0) ? +low.toFixed(2) : null,
+      avgPx,
+      chg: isPreOpen ? 0 : (Number.isFinite(chg) ? +chg.toFixed(2) : +(effPrice - prevClose).toFixed(2)),
       pct: +effPct.toFixed(2),
-      amplitude: Number.isFinite(amplitude) ? +amplitude.toFixed(2) : (prevClose > 0 ? +(((high - low) / prevClose) * 100).toFixed(2) : 0),
-      vol,
+      amplitude: cleanAmp,
+      vol: Math.max(0, Math.round(vol)),
       outerVol,
       innerVol,
-      volRatio: (Number.isFinite(volRatio) && volRatio > 0) ? +volRatio.toFixed(2) : null,
-      amountYi: +(amountWan / 10000).toFixed(2),
-      turnover: Number.isFinite(turnover) ? +turnover.toFixed(2) : null,
+      volRatio: (!isPreOpen && Number.isFinite(volRatio) && volRatio > 0) ? +volRatio.toFixed(2) : null,
+      amountYi: amountWan > 0 ? +(amountWan / 10000).toFixed(2) : (vol === 0 ? 0 : null),
+      amountWan: amountWan > 0 ? +amountWan.toFixed(2) : 0,
+      turnover: (!isPreOpen && Number.isFinite(turnover) && turnover >= 0) ? +turnover.toFixed(2) : null,
       pe: Number.isFinite(pe) ? +pe.toFixed(2) : null,
       limitUp,
       limitDown,
       committeeDiff,
       committeeRatio,
       timeRaw,
+      exchangeTs,
+      isPreOpen,
       bids: hasRealBook ? bids : [],
       asks: hasRealBook ? asks : [],
       hasLiveL1: hasRealBook,
       ticks,
       isSeed: false,
-      source: "腾讯实时L1"
+      source: providerLabel || "腾讯实时L1"
     };
+  }
+
+  // Monotonic anti-regression guard: prevents out-of-order responses from rolling back exchange time or cumulative volume
+  function shouldAcceptQuote(prevQ, nextQ) {
+    if (!nextQ) return false;
+    if (!prevQ || prevQ.isSeed) return true;
+    if (nextQ.isSeed) return false;
+    const prevTs = Number(prevQ.exchangeTs) || 0;
+    const nextTs = Number(nextQ.exchangeTs) || 0;
+    if (prevTs > 0 && nextTs > 0) {
+      const prevDay = Math.floor(prevTs / 1000000);
+      const nextDay = Math.floor(nextTs / 1000000);
+      if (nextDay < prevDay) return false;
+      if (nextDay > prevDay) return true;
+      if (nextTs < prevTs) return false;
+    }
+    const prevVol = Number(prevQ.vol) || 0;
+    const nextVol = Number(nextQ.vol) || 0;
+    if (prevVol > 0 && nextVol > 0 && nextVol < prevVol) {
+      return false;
+    }
+    return true;
+  }
+
+  // Synthesize real incremental L1 tick delta between consecutive 1s snapshots when cumulative volume advances
+  function synthesizeIncrementalTick(prevQ, nextQ) {
+    if (!prevQ || !nextQ || prevQ.isSeed || nextQ.isSeed) return null;
+    const prevTs = Number(prevQ.exchangeTs) || 0;
+    const nextTs = Number(nextQ.exchangeTs) || 0;
+    if (prevTs > 0 && nextTs > 0 && Math.floor(prevTs / 1000000) !== Math.floor(nextTs / 1000000)) {
+      return null;
+    }
+    const prevVol = Number(prevQ.vol) || 0;
+    const nextVol = Number(nextQ.vol) || 0;
+    const volDelta = Math.round(nextVol - prevVol);
+    if (volDelta <= 0 || volDelta > 5000000) return null;
+
+    let side = "M";
+    if (Number.isFinite(prevQ.outerVol) && Number.isFinite(nextQ.outerVol) && Number.isFinite(prevQ.innerVol) && Number.isFinite(nextQ.innerVol)) {
+      const dOuter = Math.max(0, nextQ.outerVol - prevQ.outerVol);
+      const dInner = Math.max(0, nextQ.innerVol - prevQ.innerVol);
+      if (dOuter > dInner) side = "B";
+      else if (dInner > dOuter) side = "S";
+    }
+    if (side === "M") {
+      const bid1 = prevQ.bids && prevQ.bids[0] ? prevQ.bids[0].px : 0;
+      const ask1 = prevQ.asks && prevQ.asks[0] ? prevQ.asks[0].px : 0;
+      if (ask1 > 0 && nextQ.price >= ask1) side = "B";
+      else if (bid1 > 0 && nextQ.price <= bid1) side = "S";
+      else if (nextQ.price > prevQ.price) side = "B";
+      else if (nextQ.price < prevQ.price) side = "S";
+    }
+
+    let hhmmss = "";
+    const cleanTs = String(nextQ.timeRaw || "").replace(/\D/g, "");
+    if (cleanTs.length >= 14) {
+      hhmmss = `${cleanTs.slice(8, 10)}:${cleanTs.slice(10, 12)}:${cleanTs.slice(12, 14)}`;
+    } else {
+      hhmmss = new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        hour12: false,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      }).format(new Date());
+    }
+
+    const amountYuan = Math.round(volDelta * 100 * nextQ.price);
+    return {
+      t: hhmmss,
+      px: +nextQ.price.toFixed(2),
+      vol: volDelta,
+      side,
+      amountYuan,
+      isBlock: amountYuan >= 200000,
+      chgFromPrev: nextQ.prevClose > 0 ? +(nextQ.price - nextQ.prevClose).toFixed(2) : 0,
+      syntheticDelta: true
+    };
+  }
+
+  let edge404Until = 0;
+
+  async function tryFetchEdgeQuotes(codes) {
+    if (typeof window === "undefined" || typeof fetch !== "function") throw new Error("no_fetch");
+    const proto = window.location && window.location.protocol ? window.location.protocol : "";
+    if (proto !== "https:" && proto !== "http:") throw new Error("non_http_origin");
+    const host = (window.location && window.location.hostname) || "";
+    const isEdgeHost = host.endsWith(".pages.dev") || host.endsWith(".workers.dev") || host.includes("lanshu");
+    if (!isEdgeHost) {
+      edge404Until = Date.now() + 3600000;
+      throw new Error("non_edge_host");
+    }
+    if (Date.now() < edge404Until) throw new Error("edge_circuit_open");
+
+    const syms = Array.from(new Set(codes.map(toTxSym)));
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 1700) : null;
+    const edgeEndpoint = window.location.origin + "/api/quotes?list=" + encodeURIComponent(syms.join(",")) + "&_=" + Date.now();
+    try {
+      const resp = await fetch(edgeEndpoint, {
+        method: "GET",
+        signal: ctrl ? ctrl.signal : undefined,
+        headers: { "Accept": "application/json" }
+      });
+      if (timer) clearTimeout(timer);
+      if (resp.status === 404 || resp.status === 405) {
+        edge404Until = Date.now() + 60000;
+        throw new Error("edge_404");
+      }
+      if (!resp.ok) throw new Error("edge_http_" + resp.status);
+      const data = await resp.json();
+      const lines = data && data.lines && typeof data.lines === "object" ? data.lines : null;
+      if (!lines) throw new Error("edge_bad_payload");
+      const out = {};
+      Object.keys(lines).forEach((sym) => {
+        const parsed = parseTencentQuote(sym, lines[sym], "边缘极速L1");
+        if (parsed) out[parsed.code] = parsed;
+      });
+      if (Object.keys(out).length === 0) throw new Error("edge_empty");
+      return out;
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
+    }
   }
 
   async function fetchBatchTencent(codes) {
@@ -444,16 +607,19 @@
     for (let i = 0; i < syms.length; i += 28) chunks.push(syms.slice(i, i + 28));
     const results = {};
     const stamp = Date.now();
-    for (let c = 0; c < chunks.length; c++) {
-      const part = chunks[c];
+    await Promise.all(chunks.map(async (part, c) => {
       const url = `https://qt.gtimg.cn/q=${part.join(",")}?_=${stamp}_${c}`;
-      await injectScript(url, "gbk", 4500);
+      await injectScript(url, "gbk", 3200);
       part.forEach((sym) => {
         const key = "v_" + sym;
-        const parsed = parseTencentQuote(sym, typeof window !== "undefined" ? window[key] : null);
+        const rawVal = typeof window !== "undefined" ? window[key] : null;
+        if (typeof window !== "undefined" && key in window) {
+          try { delete window[key]; } catch (e) { window[key] = undefined; }
+        }
+        const parsed = parseTencentQuote(sym, rawVal, "腾讯实时L1");
         if (parsed) results[parsed.code] = parsed;
       });
-    }
+    }));
     if (Object.keys(results).length === 0) throw new Error("empty_tencent");
     return results;
   }
@@ -468,18 +634,21 @@
         return;
       }
       let done = false;
+      const cleanupCb = () => {
+        try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+      };
       const timer = setTimeout(() => {
         if (!done) {
           done = true;
-          delete window[cbName];
+          cleanupCb();
           reject(new Error("em_timeout"));
         }
-      }, 4500);
+      }, 3600);
       window[cbName] = function (resp) {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        delete window[cbName];
+        cleanupCb();
         const out = {};
         const diff = resp && resp.data && Array.isArray(resp.data.diff) ? resp.data.diff : [];
         diff.forEach((item) => {
@@ -492,32 +661,38 @@
           const lims = calcBoardLimits(code, item.f14 || "", effPrev);
           const vol = parseFloat(item.f5) || 0;
           const amt = parseFloat(item.f6) || 0;
+          const openRaw = parseFloat(item.f17);
+          const highRaw = parseFloat(item.f15);
+          const lowRaw = parseFloat(item.f16);
+          const isPreOpen = vol <= 0 && (!Number.isFinite(openRaw) || openRaw <= 0);
           const isIdx = ["000001", "399001", "399006", "000300"].includes(code);
-          const avgPx = (!isIdx && vol > 0 && amt > 0) ? +(amt / (vol * 100)).toFixed(2) : +eff.toFixed(2);
+          const avgPx = (!isIdx && !isPreOpen && vol > 0 && amt > 0) ? +(amt / (vol * 100)).toFixed(2) : null;
           out[code] = {
             sym: toTxSym(code),
             code,
             name: item.f14 || code,
             price: +eff.toFixed(2),
             prevClose: +effPrev.toFixed(2),
-            open: +(Number.isFinite(parseFloat(item.f17)) ? parseFloat(item.f17) : eff).toFixed(2),
-            high: +(Number.isFinite(parseFloat(item.f15)) ? parseFloat(item.f15) : eff).toFixed(2),
-            low: +(Number.isFinite(parseFloat(item.f16)) ? parseFloat(item.f16) : eff).toFixed(2),
+            open: (!isPreOpen && Number.isFinite(openRaw) && openRaw > 0) ? +openRaw.toFixed(2) : null,
+            high: (!isPreOpen && Number.isFinite(highRaw) && highRaw > 0) ? +highRaw.toFixed(2) : null,
+            low: (!isPreOpen && Number.isFinite(lowRaw) && lowRaw > 0) ? +lowRaw.toFixed(2) : null,
             avgPx,
-            chg: Number.isFinite(parseFloat(item.f4)) ? +parseFloat(item.f4).toFixed(2) : +(eff - effPrev).toFixed(2),
-            pct: Number.isFinite(parseFloat(item.f3)) ? +parseFloat(item.f3).toFixed(2) : 0,
-            amplitude: Number.isFinite(parseFloat(item.f7)) ? +parseFloat(item.f7).toFixed(2) : 0,
-            vol,
-            outerVol: 0,
-            innerVol: 0,
-            volRatio: Number.isFinite(parseFloat(item.f10)) ? +parseFloat(item.f10).toFixed(2) : null,
-            amountYi: +(amt / 1e8).toFixed(2),
-            turnover: Number.isFinite(parseFloat(item.f8)) ? +parseFloat(item.f8).toFixed(2) : null,
+            chg: isPreOpen ? 0 : (Number.isFinite(parseFloat(item.f4)) ? +parseFloat(item.f4).toFixed(2) : +(eff - effPrev).toFixed(2)),
+            pct: isPreOpen ? 0 : (Number.isFinite(parseFloat(item.f3)) ? +parseFloat(item.f3).toFixed(2) : 0),
+            amplitude: (!isPreOpen && Number.isFinite(parseFloat(item.f7))) ? +parseFloat(item.f7).toFixed(2) : null,
+            vol: Math.max(0, Math.round(vol)),
+            outerVol: null,
+            innerVol: null,
+            volRatio: (!isPreOpen && Number.isFinite(parseFloat(item.f10)) && parseFloat(item.f10) > 0) ? +parseFloat(item.f10).toFixed(2) : null,
+            amountYi: amt > 0 ? +(amt / 1e8).toFixed(2) : (vol === 0 ? 0 : null),
+            turnover: (!isPreOpen && Number.isFinite(parseFloat(item.f8))) ? +parseFloat(item.f8).toFixed(2) : null,
             pe: Number.isFinite(parseFloat(item.f9)) ? +parseFloat(item.f9).toFixed(2) : null,
             limitUp: lims.limitUp,
             limitDown: lims.limitDown,
             committeeDiff: null,
             committeeRatio: null,
+            exchangeTs: 0,
+            isPreOpen,
             bids: [],
             asks: [],
             hasLiveL1: false,
@@ -529,11 +704,11 @@
         if (Object.keys(out).length === 0) reject(new Error("empty_em"));
         else resolve(out);
       };
-      injectScript(url, "utf-8", 4500).catch((err) => {
+      injectScript(url, "utf-8", 3600).catch((err) => {
         if (!done) {
           done = true;
           clearTimeout(timer);
-          delete window[cbName];
+          cleanupCb();
           reject(err);
         }
       });
@@ -541,26 +716,240 @@
   }
 
   async function fetchBatchQuotes(codes) {
+    const t0 = Date.now();
     try {
-      const data = await fetchBatchTencent(codes);
-      return { ok: true, provider: "腾讯实时L1主通道", quotes: data };
-    } catch (e1) {
+      const edgeData = await tryFetchEdgeQuotes(codes);
+      return { ok: true, provider: "边缘极速L1通道", rttMs: Math.max(1, Date.now() - t0), quotes: edgeData };
+    } catch (_e0) {
       try {
-        const data = await fetchBatchEastmoney(codes);
-        return { ok: true, provider: "东财实时备通道", quotes: data };
-      } catch (e2) {
-        return { ok: false, provider: "2026-12-08 收盘核验快照", quotes: {} };
+        const data = await fetchBatchTencent(codes);
+        return { ok: true, provider: "腾讯实时L1主通道", rttMs: Math.max(1, Date.now() - t0), quotes: data };
+      } catch (_e1) {
+        try {
+          const data = await fetchBatchEastmoney(codes);
+          return { ok: true, provider: "东财实时备通道", rttMs: Math.max(1, Date.now() - t0), quotes: data };
+        } catch (_e2) {
+          return { ok: false, provider: "2026-12-08 收盘核验快照", rttMs: Math.max(1, Date.now() - t0), quotes: {} };
+        }
       }
     }
+  }
+
+  // Real Tencent detail tick fetcher (fills #tickDetailBox immediately on stock selection when online)
+  async function fetchRecentTicksTencent(code, prevClose) {
+    const c = String(code || "").trim();
+    if (["000001", "399001", "399006", "000300", "688121"].includes(c)) return [];
+    const sym = toTxSym(c);
+    const varKey = "v_detail_data_" + sym;
+    const url = `https://stock.gtimg.cn/data/index.php?appn=detail&action=data&c=${sym}&p=0&_=${Date.now()}`;
+    await injectScript(url, "gbk", 3200);
+    const payload = typeof window !== "undefined" ? window[varKey] : null;
+    if (typeof window !== "undefined" && varKey in window) {
+      try { delete window[varKey]; } catch (e) { window[varKey] = undefined; }
+    }
+    const rawStr = Array.isArray(payload) && typeof payload[1] === "string" ? payload[1] : "";
+    if (!rawStr) return [];
+    const rows = rawStr.split("|").filter(Boolean);
+    const parsed = [];
+    rows.forEach((seg) => {
+      const p = seg.split("/");
+      // Format: index/HH:MM:SS/price/chg/volHands/amountYuan/B|S|M
+      if (p.length >= 7) {
+        const t = p[1];
+        const px = parseFloat(p[2]);
+        const vol = parseInt(p[4], 10);
+        const amt = parseFloat(p[5]) || (Number.isFinite(px) && Number.isFinite(vol) ? px * vol * 100 : 0);
+        const sideRaw = String(p[6] || "").trim().toUpperCase();
+        const side = sideRaw === "B" ? "B" : (sideRaw === "S" ? "S" : "M");
+        if (t && Number.isFinite(px) && px > 0 && Number.isFinite(vol) && vol >= 0) {
+          parsed.push({
+            t,
+            px: +px.toFixed(2),
+            vol,
+            side,
+            amountYuan: Math.round(amt),
+            isBlock: amt >= 200000,
+            chgFromPrev: prevClose > 0 ? +(px - prevClose).toFixed(2) : 0
+          });
+        }
+      }
+    });
+    return parsed.slice(-16).reverse();
+  }
+
+  // Single-Flight 1s High-Frequency Scheduler with Monotonic SeqId, Tab Visibility Throttle & Failure Backoff
+  function createSingleFlightQuoteScheduler(opts) {
+    const cfg = Object.assign({
+      defaultPollMs: 1000,
+      hiddenPollMs: 10000,
+      minGapMs: 140,
+      backoffStepsMs: [1000, 3000, 5000, 10000],
+      isHidden: () => (typeof document !== "undefined" && document.visibilityState === "hidden"),
+      fetchFn: null,
+      onResult: null,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (id) => clearTimeout(id),
+      now: () => Date.now()
+    }, opts || {});
+
+    let pollMs = Number.isFinite(cfg.defaultPollMs) ? cfg.defaultPollMs : 1000;
+    let timerId = null;
+    let inFlight = false;
+    let pendingImmediate = false;
+    let pendingManual = false;
+    let seqCounter = 0;
+    let appliedSeq = 0;
+    let generation = 0;
+    let consecutiveFailures = 0;
+    let stopped = false;
+
+    function cancelTimer() {
+      if (timerId !== null) {
+        cfg.clearTimer(timerId);
+        timerId = null;
+      }
+    }
+
+    function getEffectiveIntervalMs() {
+      if (pollMs <= 0 || stopped) return 0;
+      let base = cfg.isHidden() ? Math.max(pollMs, cfg.hiddenPollMs) : pollMs;
+      if (consecutiveFailures > 0) {
+        const stepIdx = Math.min(cfg.backoffStepsMs.length - 1, consecutiveFailures);
+        base = Math.max(base, cfg.backoffStepsMs[stepIdx]);
+      }
+      return base;
+    }
+
+    function scheduleNext(elapsedMs) {
+      cancelTimer();
+      const eff = getEffectiveIntervalMs();
+      if (eff <= 0 || inFlight) return;
+      const wait = Math.max(cfg.minGapMs, eff - Math.max(0, elapsedMs || 0));
+      timerId = cfg.setTimer(() => {
+        timerId = null;
+        runCycle(false);
+      }, wait);
+    }
+
+    async function runCycle(isManual) {
+      if (stopped && !isManual) return null;
+      if (inFlight) {
+        pendingImmediate = true;
+        if (isManual) pendingManual = true;
+        return null;
+      }
+      cancelTimer();
+      inFlight = true;
+      const myGen = generation;
+      const mySeq = ++seqCounter;
+      const tStart = cfg.now();
+      let res = null;
+      try {
+        res = cfg.fetchFn ? await cfg.fetchFn(Boolean(isManual), mySeq) : null;
+      } catch (err) {
+        res = { ok: false, error: String(err && err.message ? err.message : err), quotes: {} };
+      }
+      const elapsed = Math.max(0, cfg.now() - tStart);
+      inFlight = false;
+
+      const genValid = (myGen === generation) || isManual;
+      if (genValid && mySeq > appliedSeq) {
+        appliedSeq = mySeq;
+        if (res && res.ok) {
+          consecutiveFailures = 0;
+        } else {
+          consecutiveFailures = Math.min(10, consecutiveFailures + 1);
+        }
+        if (typeof cfg.onResult === "function") {
+          cfg.onResult(res, {
+            seqId: mySeq,
+            isManual: Boolean(isManual),
+            elapsedMs: elapsed,
+            consecutiveFailures,
+            backoffActive: consecutiveFailures > 0 && pollMs > 0,
+            effectivePollMs: getEffectiveIntervalMs()
+          });
+        }
+      }
+
+      if (pendingImmediate) {
+        const nextManual = pendingManual;
+        pendingImmediate = false;
+        pendingManual = false;
+        if (!stopped || nextManual) {
+          return runCycle(nextManual);
+        }
+      } else if (!stopped && pollMs > 0) {
+        scheduleNext(elapsed);
+      }
+      return res;
+    }
+
+    return {
+      start(runImmediately) {
+        stopped = false;
+        if (runImmediately !== false) {
+          runCycle(false);
+        } else {
+          scheduleNext(0);
+        }
+      },
+      stop() {
+        stopped = true;
+        generation++;
+        pendingImmediate = false;
+        pendingManual = false;
+        cancelTimer();
+      },
+      setPollMs(nextMs) {
+        const parsed = parseInt(nextMs, 10);
+        pollMs = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+        generation++;
+        consecutiveFailures = 0;
+        cancelTimer();
+        if (pollMs <= 0) {
+          stopped = true;
+          pendingImmediate = false;
+        } else {
+          stopped = false;
+          scheduleNext(0);
+        }
+      },
+      triggerNow(isManual) {
+        consecutiveFailures = 0;
+        return runCycle(Boolean(isManual));
+      },
+      onVisibilityChange() {
+        if (pollMs <= 0 || stopped) return;
+        cancelTimer();
+        if (!cfg.isHidden()) {
+          runCycle(false);
+        } else {
+          scheduleNext(0);
+        }
+      },
+      getStats() {
+        return {
+          pollMs,
+          inFlight,
+          seqCounter,
+          appliedSeq,
+          consecutiveFailures,
+          effectivePollMs: getEffectiveIntervalMs()
+        };
+      }
+    };
   }
 
   async function fetchIntradayMinute(code) {
     const sym = toTxSym(code);
     const varName = "__txMin_" + sym + "_" + Date.now();
     const url = `https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${sym}&_var=${varName}`;
-    await injectScript(url, "utf-8", 4500);
+    await injectScript(url, "utf-8", 4000);
     const payload = typeof window !== "undefined" ? window[varName] : null;
-    if (typeof window !== "undefined") delete window[varName];
+    if (typeof window !== "undefined" && varName in window) {
+      try { delete window[varName]; } catch (e) { window[varName] = undefined; }
+    }
     const node = payload && payload.data && payload.data[sym];
     const arr = node && node.data && Array.isArray(node.data.data) ? node.data.data : [];
     const rawDate = String((node && node.data && node.data.date) || "");
@@ -569,8 +958,8 @@
     const prevClose = qt && qt[4] ? parseFloat(qt[4]) : 0;
     let cumVol = 0;
     let cumAmt = 0;
-    let lastPx = prevClose;
     const pts = [];
+    let lastPx = prevClose;
     arr.forEach((line, idx) => {
       const p = String(line).trim().split(/\s+/);
       if (p.length < 2) return;
@@ -601,9 +990,11 @@
     const varName = "__txDay_" + sym + "_" + Date.now();
     const n = count || 120;
     const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},day,,,${n},qfq&_var=${varName}`;
-    await injectScript(url, "utf-8", 5000);
+    await injectScript(url, "utf-8", 4500);
     const payload = typeof window !== "undefined" ? window[varName] : null;
-    if (typeof window !== "undefined") delete window[varName];
+    if (typeof window !== "undefined" && varName in window) {
+      try { delete window[varName]; } catch (e) { window[varName] = undefined; }
+    }
     const node = payload && payload.data && payload.data[sym];
     const raw = (node && (node.qfqday || node.day)) || [];
     if (!Array.isArray(raw) || raw.length === 0) throw new Error("empty_kline");
@@ -655,12 +1046,20 @@
     validateAndResolveStockInput,
     injectScript,
     calcBoardLimits,
+    parseRecentTicks,
+    parseExchangeTimestamp,
     parseTencentQuote,
+    shouldAcceptQuote,
+    synthesizeIncrementalTick,
+    tryFetchEdgeQuotes,
     fetchBatchQuotes,
+    fetchRecentTicksTencent,
+    createSingleFlightQuoteScheduler,
     fetchIntradayMinute,
     fetchDailyKline
   };
 
   if (typeof window !== "undefined") window.LanShuFeed = exported;
+  if (typeof globalThis !== "undefined") globalThis.LanShuFeed = exported;
   if (typeof module !== "undefined" && module.exports) module.exports = exported;
 })();
