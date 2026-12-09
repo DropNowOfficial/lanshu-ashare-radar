@@ -917,7 +917,10 @@
           x.textContent = (y >= 0 ? "+" : "") + y.toFixed(2) + "%";
         }
         var w = document.getElementById("chMeta");
+        var pn = t.periodNotice,
+          keepNotice = (pn && pn.code === g.code && Date.now() - pn.at < 15e3) || (t.klineRejected && t.klineRejected[g.code]);
         w &&
+          !keepNotice &&
           t.activeCode === g.code &&
           (w.textContent =
             h.stateLabel + " · 低吸 " + h.buyLow.toFixed(2) + "~" + h.buyHigh.toFixed(2) + " · 止损 " + h.hardStop.toFixed(2));

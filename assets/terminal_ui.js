@@ -1244,7 +1244,9 @@
       (a.className = "ch-pct num " + m(n.pct)),
       (document.getElementById("chMeta").textContent = s.klineRejected[n.code]
         ? n.meta + " · 最新K线未通过身份/合理性校验已拒收，当前为本地快照"
-        : n.meta));
+        : s.periodNotice && s.periodNotice.code === n.code && Date.now() - s.periodNotice.at < 15e3
+          ? s.periodNotice.text
+          : n.meta));
     const o = t.parentElement.getBoundingClientRect(),
       i = window.devicePixelRatio || 1,
       u = Math.max(310, o.width),
@@ -3097,16 +3099,7 @@
         });
         const e = (e, t, n) => {
           if (!e || !e.length) return;
-          const s = t && t.vol > 0 ? 1.15 * t.vol : 18e4;
-          for (let t = 0; t < e.length; t++) {
-            const n = e[t];
-            if (!n.v || n.v <= 0) {
-              const e = Math.max(0.004, (n.h - n.l) / Math.max(1, n.c)),
-                a = Math.abs(n.c - n.o) / Math.max(1, n.c),
-                o = 0.55 + Math.min(2.1, 26 * e + 18 * a) + (t % 7) * 0.04;
-              n.v = Math.round(s * o);
-            }
-          }
+          // 缺成交量的 K 线保持缺失（量柱留空），不按振幅反推一个数出来（红线 3）
           if (t && e[e.length - 1].d < "2026-12-08")
             e.push({
               d: "2026-12-08",
@@ -3114,7 +3107,7 @@
               h: t.high,
               l: t.low,
               c: t.price,
-              v: t.vol || Math.round(0.9 * s),
+              v: t.vol > 0 ? t.vol : 0,
               ma5: null,
               ma10: null,
               ma20: null,
@@ -3136,9 +3129,7 @@
           Object.keys(n).forEach((e) => {
             const t = n[e];
             if (!t || !Array.isArray(t.pts) || t.pts.length < 2) return;
-            const a = s.liveQuotes[e],
-              o = a && a.vol > 0 ? a.vol : 6e4,
-              i = [];
+            const i = [];
             for (let e = 0; e < t.pts.length - 1; e++) {
               const [n, s] = t.pts[e],
                 [a, o] = t.pts[e + 1],
@@ -3157,19 +3148,13 @@
               t: l[0],
               px: +l[1].toFixed(2),
             });
-            let r = 0,
-              c = 0,
-              d = t.prevClose;
-            const m = o / Math.max(1, i.length),
-              u = i.map((e, n) => {
-                const s = n < 18 ? 1.85 : n > 115 && n < 130 ? 1.35 : 0.82,
-                  a = 1 + Math.min(2.2, (Math.abs(e.px - d) / Math.max(1, t.prevClose)) * 450),
-                  o = Math.max(12, Math.round(m * s * a));
-                ((r += o), (c += e.px * o));
-                const i = e.px > d ? 1 : e.px < d ? -1 : 0;
-                return ((d = e.px), { t: e.t, px: e.px, vwap: +(c / r).toFixed(2), vol: o, dir: i });
-              });
-            s.minuteCache[e] = { date: t.date, prevClose: t.prevClose, points: u, live: !1 };
+            // 快照只有价格采样：不反推逐分钟成交量，也不据此算均价线（红线 3）
+            let d = t.prevClose;
+            const u = i.map((e) => {
+              const n = e.px > d ? 1 : e.px < d ? -1 : 0;
+              return ((d = e.px), { t: e.t, px: e.px, vwap: null, vol: 0, dir: n });
+            });
+            s.minuteCache[e] = { date: t.date + " 收盘快照 · 仅价格", prevClose: t.prevClose, points: u, live: !1, noVolume: !0 };
           }));
       })(),
       U(),
@@ -3844,6 +3829,15 @@
         window.__LANSHU_SELECT_STOCK__ = function (code) {
           if (typeof H === "function") H(code);
         };
+        // 周期数据一律走带证券身份校验与跳变闸门的统一取数口（GC-01），失败如实回报
+        const periodFetch = (c, per, adj, cnt, cb) => {
+          const F = window.LanShuFeed;
+          if (!F || !F.fetchPeriodBars) return cb({ ok: !1, error: "feed_unavailable" });
+          F.fetchPeriodBars(c, per, adj, cnt).then(
+            (r) => cb(Object.assign({ ok: !0 }, r)),
+            (e) => cb({ ok: !1, error: String((e && e.message) || e) }),
+          );
+        };
         window.__LANSHU_ON_PERIOD_CHANGE__ = function (period, adj) {
           const code = s.activeCode || s.selectedStock || "300760";
           s.kPeriod = period || "day";
@@ -3854,49 +3848,13 @@
             document
               .querySelectorAll("#chartModeGroup .seg-btn")
               .forEach((b) => b.classList.toggle("active", "minute" === b.getAttribute("data-cmode")));
+            // 取不到真实五日分时就留白：不拿日线插值冒充分时（红线 3）
             const build5dOffline = () => {
-              const raw = (s.data.stock_bars[code] || s.data.sse_bars || []).slice(-5);
-              if (!raw.length) return;
-              const prevC = raw[0].o || raw[0].c,
-                pts = [];
-              let cumV = 0,
-                cumA = 0,
-                lastP = prevC;
-              raw.forEach((b) => {
-                const anchors = [
-                  b.o,
-                  +(0.5 * (b.o + b.l)).toFixed(2),
-                  b.l,
-                  +(0.5 * (b.l + b.h)).toFixed(2),
-                  b.h,
-                  +(0.5 * (b.h + b.c)).toFixed(2),
-                  b.c,
-                ];
-                for (let k = 0; k < 48; k++) {
-                  const pos = (k / 47) * (anchors.length - 1),
-                    i0 = Math.floor(pos),
-                    i1 = Math.min(anchors.length - 1, i0 + 1),
-                    fr = pos - i0;
-                  const px = +(anchors[i0] + (anchors[i1] - anchors[i0]) * fr).toFixed(2),
-                    vol = Math.max(10, Math.round((b.v || 50000) / 48));
-                  cumV += vol;
-                  cumA += px * vol;
-                  const dir = px > lastP ? 1 : px < lastP ? -1 : 0;
-                  lastP = px;
-                  pts.push({ t: `${b.d.slice(5)} ${k < 24 ? "上午" : "下午"}`, px, vwap: +(cumA / cumV).toFixed(2), vol, dir });
-                }
-              });
-              s.minuteCache[code] = {
-                date: `近5日分时 (${raw[0].d}~${raw[raw.length - 1].d})`,
-                prevClose: prevC,
-                points: pts,
-                live: !1,
-                synthetic: !0,
-              };
+              delete s.minuteCache[code];
               B(x());
             };
             if (window.MacroAuctionEngine) {
-              window.MacroAuctionEngine.fetchMultiPeriodBars(code, "5d", s.kAdj, 120, (res) => {
+              periodFetch(code, "5d", s.kAdj, 120, (res) => {
                 if (res && res.ok && Array.isArray(res.days) && res.days.length) {
                   const days = res.days.slice().reverse(),
                     pts = [];
@@ -3954,56 +3912,18 @@
             return;
           }
           if (window.MacroAuctionEngine) {
-            window.MacroAuctionEngine.fetchMultiPeriodBars(code, s.kPeriod, s.kAdj, 140, (res) => {
+            periodFetch(code, s.kPeriod, s.kAdj, 140, (res) => {
               if (res && res.ok && Array.isArray(res.bars) && res.bars.length) {
                 s.periodBarsCache[cKey] = res.bars;
                 B(x());
               } else if (/^(15m|30m|60m)$/.test(s.kPeriod)) {
-                const raw = (s.data.stock_bars[code] || s.data.sse_bars || []).slice(-20),
-                  perDay = "15m" === s.kPeriod ? 16 : "30m" === s.kPeriod ? 8 : 4,
-                  syn = [];
-                const slots15 = [
-                  "09:45",
-                  "10:00",
-                  "10:15",
-                  "10:30",
-                  "10:45",
-                  "11:00",
-                  "11:15",
-                  "11:30",
-                  "13:15",
-                  "13:30",
-                  "13:45",
-                  "14:00",
-                  "14:15",
-                  "14:30",
-                  "14:45",
-                  "15:00",
-                ];
-                const slots30 = ["10:00", "10:30", "11:00", "11:30", "13:30", "14:00", "14:30", "15:00"],
-                  slots60 = ["10:30", "11:30", "14:00", "15:00"];
-                const slots = "15m" === s.kPeriod ? slots15 : "30m" === s.kPeriod ? slots30 : slots60;
-                raw.forEach((b) => {
-                  const pts = [b.o, b.l, b.h, b.c];
-                  for (let k = 0; k < perDay; k++) {
-                    const t0 = (k / perDay) * (pts.length - 1),
-                      t1 = ((k + 1) / perDay) * (pts.length - 1);
-                    const interp = (pos) => {
-                      const i0 = Math.floor(pos),
-                        i1 = Math.min(pts.length - 1, i0 + 1);
-                      return +(pts[i0] + (pts[i1] - pts[i0]) * (pos - i0)).toFixed(2);
-                    };
-                    const oP = interp(t0),
-                      cP = interp(t1),
-                      hP = +Math.min(b.h, Math.max(oP, cP) + (b.h - b.l) * 0.15).toFixed(2),
-                      lP = +Math.max(b.l, Math.min(oP, cP) - (b.h - b.l) * 0.15).toFixed(2);
-                    syn.push({ d: `${b.d.slice(5)} ${slots[k]}`, o: oP, h: hP, l: lP, c: cP, v: Math.round((b.v || 40000) / perDay) });
-                  }
-                });
-                if (syn.length) {
-                  s.periodBarsCache[cKey] = syn;
-                  B(x());
-                }
+                // 分钟级周期取不到真实数据：切回日 K 并说明原因，不用日线拆出假的分钟 K（红线 3）
+                const failed = s.kPeriod;
+                s.kPeriod = "day";
+                s.kAdj = "qfq";
+                document.querySelectorAll("#periodGroup .seg-btn").forEach((b) => b.classList.toggle("active", "day" === b.getAttribute("data-period")));
+                s.periodNotice = { code: code, text: failed + " 周期的真实数据暂时取不到，已切回日K", at: Date.now() };
+                B(x());
               } else {
                 B(x());
               }
