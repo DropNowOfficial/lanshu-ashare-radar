@@ -1,757 +1,780 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-theme="paper" data-polarity="cn">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>澜枢 · A股全市场波段实时盯盘终端 v3.4（收束箱体波段 · 板块题材共振 · 中美官方情绪 · 开源量化因子实验室）</title>
-  <link rel="stylesheet" href="assets/terminal.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>观潮 · A股波段雷达 v4.0（日线/分时买卖点图层 · 持仓与排雷独立分台 · 东财级24细分板块 · 开源量化实验室）</title>
+<link rel="stylesheet" href="assets/terminal.css">
+<link rel="stylesheet" href="assets/guanchao_v400.css">
 </head>
 <body>
 <div class="app-shell" id="proShell">
-  <!-- Top Market Tape -->
-  <header class="topbar">
-    <div class="brand-cluster">
-      <div class="brand-seal">枢</div>
-      <span class="brand-title">澜枢终端 <small class="ver-tag num">v3.4</small></span>
-      <button type="button" class="feed-pill" id="btnManualSync" title="点击立即刷新全市场实时行情">
-        <span class="live-dot pulse" id="feedDot"></span>
-        <span id="feedStatus">连接实时行情...</span>
-      </button>
-    </div>
-
-    <div class="index-tape" id="indexTape">
-      <div class="idx-chip active" data-idx="000001">
-        <span class="idx-name">上证</span>
-        <span class="idx-px num" id="idxPx_000001">3639.59</span>
-        <span class="idx-pct num up" id="idxPct_000001">+1.08%</span>
-      </div>
-      <div class="idx-chip" data-idx="399001">
-        <span class="idx-name">深成</span>
-        <span class="idx-px num" id="idxPx_399001">10740.30</span>
-        <span class="idx-pct num up" id="idxPct_399001">+1.33%</span>
-      </div>
-      <div class="idx-chip" data-idx="399006">
-        <span class="idx-name">创业板</span>
-        <span class="idx-px num" id="idxPx_399006">2335.84</span>
-        <span class="idx-pct num up" id="idxPct_399006">+1.51%</span>
-      </div>
-      <div class="idx-chip" data-idx="000300">
-        <span class="idx-name">沪深300</span>
-        <span class="idx-px num" id="idxPx_000300">4013.84</span>
-        <span class="idx-pct num up" id="idxPct_000300">+0.49%</span>
-      </div>
-    </div>
-
-    <div class="gate-badge green" id="topGateBadge">右侧绿灯 · 仓位≤50% · MA20 +38.45</div>
-
-    <div class="top-controls">
-      <button type="button" class="ctrl-btn elder-toggle" id="btnElderMode" title="切换长辈关怀大字版（适配银河证券电脑端+同花顺老年阅读习惯）">👵 长辈关怀版</button>
-      <span class="clock-chip num" id="beijingClock">北京 --:--:--</span>
-      <select class="ctrl-select" id="pollRateSelect" aria-label="行情刷新频率">
-        <option value="1000" selected>1s 极速</option>
-        <option value="3000">3s 刷新</option>
-        <option value="5000">5s 刷新</option>
-        <option value="10000">10s 刷新</option>
-        <option value="0">暂停轮询</option>
-      </select>
-      <button type="button" class="ctrl-btn coach-toggle" id="btnCoachToggle" title="开启或关闭李大霄Avatar指标与功能伴读"><span class="coach-dot"></span>李大霄讲解</button>
-      <button type="button" class="ctrl-btn" id="btnPolarity">红涨绿跌</button>
-      <button type="button" class="ctrl-btn" id="btnTheme">夜读墨本</button>
-    </div>
-  </header>
-
-  <!-- Jin10 Real-Time Telegraph Strip -->
-  <div class="telegraph-strip" id="jin10TickerBar">
-    <span class="tele-badge num" id="jin10LiveBadge">金十·7×24电报</span>
-    <button type="button" class="tele-headline" id="jin10HeadlineBtn" title="点击打开金十市场快讯与因果分级研判台">
-      正在连接金十数据实时市场快讯...
-    </button>
-    <span class="tele-temp num" id="jin10TempBadge">情绪 68° · 偏多</span>
-    <button type="button" class="tele-mini-btn" id="btnRefreshNewsTop" title="立即刷新金十与新浪7×24市场快讯">刷新快讯</button>
-  </div>
-
-  <!-- Mobile Pane Switcher -->
-  <nav class="mobile-nav" id="mobileNav">
-    <button type="button" class="active" data-mob="paneCenter">图表与快讯</button>
-    <button type="button" class="data-mob-btn" data-mob="paneLeft" style="display:none;"></button>
-    <button type="button" data-mob="paneLeft">波段池(<span id="mobWlCount">50</span>)</button>
-    <button type="button" data-mob="paneRight">盘口与门控</button>
-  </nav>
-
-  <!-- 3-Pane Trading Cockpit -->
-  <main class="workspace">
-    <!-- Left Rail: Live Watchlist + Strict Code-Name Validator -->
-    <aside class="pane" id="paneLeft">
-      <div class="rail-head">
-        <div class="add-row">
-          <input type="text" class="input-box num" id="inpAddCode" placeholder="代码或简称校验接入(如000877/920593)" maxlength="28">
-          <button type="button" class="ctrl-btn primary" id="btnAddStock">接入</button>
-        </div>
-        <div class="code-guard-banner" id="codeGuardBanner" style="display:none;"></div>
-        <input type="text" class="input-box" id="inpFilterSearch" placeholder="过滤代码 / 名称 / 30申万行业...">
-        <div class="filter-pills" id="wlFilterPills">
-          <button type="button" class="f-pill active" data-f="all">全部 <span id="cAll">50</span></button>
-          <button type="button" class="f-pill" data-f="hold">持仓 <span id="cHold">2</span></button>
-          <button type="button" class="f-pill" data-f="trig">买点 <span id="cTrig">7</span></button>
-          <button type="button" class="f-pill" data-f="watch">观察 <span id="cWatch">12</span></button>
-          <button type="button" class="f-pill" data-f="repair">修复 <span id="cRepair">11</span></button>
-          <button type="button" class="f-pill" data-f="trap">陷阱 <span id="cTrap">18</span></button>
-          <button type="button" class="f-pill" data-f="star">★ <span id="cStar">6</span></button>
-        </div>
-      </div>
-      <div class="watchlist-scroll" id="watchlistContainer"></div>
-    </aside>
-    <div class="pane-resizer v-resizer" id="resizerLeft" title="左右拖拽调节左栏宽度（双击恢复默认宽度）" aria-label="左栏宽度分隔条"></div>
-
-    <!-- Center Stage -->
-    <section class="pane mob-active" id="paneCenter">
-      <div class="center-tabs">
-        <div class="tab-group" id="centerTabs">
-          <button type="button" class="c-tab active" data-view="viewChart">行情图表</button>
-          <button type="button" class="c-tab" data-view="viewThemes">板块题材 &amp; 波段提醒 <span class="tab-pill num">整手点位</span></button>
-          <button type="button" class="c-tab" data-view="viewQuantLab">量化因子 &amp; 相似K线</button>
-          <button type="button" class="c-tab" data-view="viewMacroAuction">外盘/情绪 &amp; 竞价大单</button>
-          <button type="button" class="c-tab" data-view="viewNews">金十快讯 &amp; 研判 <span class="tab-pill num" id="newsTabCount">LIVE</span></button>
-          <button type="button" class="c-tab" data-view="viewPortfolio">记忆持仓 &amp; 排雷 <span class="tab-pill num" id="portTabCount">2</span></button>
-          <button type="button" class="c-tab" data-view="viewScreener">全市场扫描(57)</button>
-          <button type="button" class="c-tab" data-view="viewBacktest">回测与样本外</button>
-          <button type="button" class="c-tab" data-view="viewStress">压力推演 &amp; 日历</button>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-          <button type="button" class="ctrl-btn" id="btnBackSse">回看上证W底</button>
-          <button type="button" class="ctrl-btn" id="btnCopyBrief">复制简报</button>
-        </div>
-      </div>
-
-      <!-- View 1: Eastmoney-Grade Live Crosshair Chart + Wilder RSI -->
-      <div class="view-panel active" id="viewChart">
-        <div class="chart-header">
-          <div class="ch-title-row">
-            <span class="ch-name" id="chName">迈瑞医疗 (300760)</span>
-            <span class="ch-px num" id="chPx">188.21</span>
-            <span class="ch-pct num down" id="chPct">-0.21%</span>
-            <span class="ch-meta num" id="chMeta">前序持仓守线 · Bias20 +3.5% · RSI14 63.8</span>
-          </div>
-          <div class="ch-tools">
-            <div class="seg-group" id="chartModeGroup">
-              <button type="button" class="seg-btn active" data-cmode="kline">日K波段</button>
-              <button type="button" class="seg-btn" data-cmode="minute">实时分时</button>
-            </div>
-            <div class="seg-group" id="tfGroup">
-              <button type="button" class="seg-btn" data-tf="40">40D</button>
-              <button type="button" class="seg-btn active" data-tf="75">75D</button>
-              <button type="button" class="seg-btn" data-tf="120">全部</button>
-            </div>
-            <button type="button" class="tog-btn on" id="togMA" title="显示 MA5 / MA10 / MA20 / MA50(60) 四条均线">四均线</button>
-            <button type="button" class="tog-btn on" id="togAnchor" title="显示多头回踩击球带与双轨硬止损线">击球/止损</button>
-            <button type="button" class="tog-btn on" id="togChip" title="显示右侧 CYQ 筹码峰分布与获利盘比例">筹码峰</button>
-            <button type="button" class="tog-btn on" id="togVol" title="显示成交量柱与 MA5/MA10 均量线">成交量</button>
-            <div class="seg-group v330-chart-ext" id="periodGroup" title="切换日K/周K/月K/15m/30m/60m与五日分时">
-              <button type="button" class="seg-btn active" data-period="day">日K</button><button type="button" class="seg-btn" data-period="week">周K</button><button type="button" class="seg-btn" data-period="month">月K</button><button type="button" class="seg-btn" data-period="15m">15m</button><button type="button" class="seg-btn" data-period="30m">30m</button><button type="button" class="seg-btn" data-period="60m">60m</button><button type="button" class="seg-btn" data-period="5d">五日分时</button>
-            </div>
-            <div class="seg-group v330-chart-ext" id="adjGroup" title="切换前复权/后复权/不复权">
-              <button type="button" class="seg-btn active" data-adj="qfq">前复权</button><button type="button" class="seg-btn" data-adj="hfq">后复权</button><button type="button" class="seg-btn" data-adj="none">不复权</button>
-            </div>
-            <div class="seg-group v330-chart-ext" id="zoomGroup" title="滚轮光标锚定缩放或按钮缩放">
-              <button type="button" class="seg-btn" data-zoom="in" title="放大">+</button><button type="button" class="seg-btn" data-zoom="out" title="缩小">-</button><button type="button" class="seg-btn" data-zoom="reset" title="重置">重置</button>
-            </div>
-            <div class="seg-group" id="subIndGroup" title="切换底部专业技术指标副图（默认Wilder标准RSI）">
-              <button type="button" class="seg-btn" data-sub="macd">MACD</button>
-              <button type="button" class="seg-btn active" data-sub="rsi">RSI</button>
-              <button type="button" class="seg-btn" data-sub="kdj">KDJ</button>
-              <button type="button" class="seg-btn" data-sub="bias">BIAS</button>
-              <button type="button" class="seg-btn" data-sub="wr">W%R</button><button type="button" class="seg-btn" data-sub="dmi">DMI</button><button type="button" class="seg-btn" data-sub="obv">OBV</button><button type="button" class="seg-btn" data-sub="cci">CCI</button><button type="button" class="seg-btn" data-sub="roc">ROC</button><button type="button" class="seg-btn" data-sub="none">关副图</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="ohlc-strip num" id="ohlcStrip"></div>
-
-        <div class="canvas-stage" id="chartStage">
-          <canvas id="mainCanvas"></canvas>
-          <div class="chart-tip num" id="mainTip"></div>
-        </div>
-
-        <div class="pane-resizer h-resizer" id="resizerDock" title="上下拖拽调节K线图与底部提醒栏高度（双击恢复默认高度）" aria-label="底部信号栏高度分隔条"></div>
-        <div class="alert-dock">
-          <div class="dock-head">
-            <span>实时定量信号、记忆持仓风控与因果快讯流（点击跳转查验）</span>
-            <span class="num muted" id="lastTickTime">最近同步：核验基线</span>
-          </div>
-          <div class="alert-list" id="alertList"></div>
-        </div>
-      </div>
-
-      <!-- View v3.4-A: Sector & Theme Rotation + Exact Lot-Sized Swing Action Alerts -->
-      <div class="view-panel" id="viewThemes">
-        <div class="v340-scroll-pane">
-          <div class="v330-card">
-            <div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
-              <span>单一主轴「20日趋势箱体 + ATR14包络」持仓与焦点股精确整手买卖提醒台</span>
-              <span class="v330-badge ok">消除多流派自相矛盾 · 精确到100股整手与成数</span>
-            </div>
-            <div class="v330-sub-txt" style="margin-bottom:10px;">
-              收束原则：砍掉“追突破”与“左侧接飞刀”一切互相打架的口号，全站统一只做一件事——<strong>回踩20日箱体下沿缩量企稳低吸、涨至第一/第二压力带分批减仓3~5成锁利、冲高单边回落退守下沿严禁盲补、跌破 0.98×MA20 无条件止损</strong>。
-            </div>
-            <div class="v340-holding-grid" id="v340HoldingActionGrid"></div>
-          </div>
-
-          <div id="v340ThemeMatrixBox" style="display:flex;flex-direction:column;gap:13px;"></div>
-        </div>
-      </div>
-
-      <!-- View v3.4-B: Empirical Quant Lab — Historical K-NN Pattern Matcher & GitHub Open-Source 8-Factor Builder -->
-      <div class="view-panel" id="viewQuantLab">
-        <div class="v340-scroll-pane">
-          <div class="v330-card">
-            <div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
-              <span>历史相似 K 线条件捕捉引擎（符合历史上相似波段特征 → 统计 T+1 锁仓后 1/3/5/10 日真实胜率）</span>
-              <span class="v330-badge indigo">零未来函数 · 11日禁运 · 扣0.30%税费滑点</span>
-            </div>
-            <div class="v340-lab-toolbar">
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <label class="muted" style="font-size:11.5px;" for="v340KnnStockSelect">目标标的：</label>
-                <select class="ctrl-select num" id="v340KnnStockSelect" style="height:27px;min-width:190px;"></select>
-                <button type="button" class="v330-qbtn" data-knn-quick="002081">002081 金螳螂</button>
-                <button type="button" class="v330-qbtn" data-knn-quick="000400">000400 许继电气</button>
-                <button type="button" class="v330-qbtn" data-knn-quick="688111">688111 金山办公</button>
-                <button type="button" class="v330-qbtn" data-knn-quick="688041">688041 海光信息</button>
-                <button type="button" class="v330-qbtn" data-knn-quick="601088">601088 中国神华</button>
-              </div>
-              <div class="seg-group" title="调节五维标准化特征欧氏距离半径">
-                <button type="button" class="seg-btn" data-knn-dist="0.65">严格相似(≤0.65σ)</button>
-                <button type="button" class="seg-btn active" data-knn-dist="0.85">标准相似(≤0.85σ)</button>
-                <button type="button" class="seg-btn" data-knn-dist="1.10">宽泛样本(≤1.10σ)</button>
-              </div>
-            </div>
-            <div id="v340KnnResultBox"></div>
-          </div>
-
-          <div class="v330-card">
-            <div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
-              <span>GitHub 开源经典低共线性 8 因子实时诊断（Microsoft Qlib Alpha158 / WorldQuant Alpha101 / TA）</span>
-              <span class="v330-badge ok">纯单标日线时序 · 附开源源码出处</span>
-            </div>
-            <div id="v340FactorTableBox"></div>
-          </div>
-
-          <div class="v330-card">
-            <div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
-              <span>自定义多因子组合捕捉 &amp; Bailey-López de Prado 防过拟合回测台</span>
-              <span class="v330-badge warn">自动追踪多重假设探索次数 M</span>
-            </div>
-            <div class="v340-preset-row">
-              <button type="button" class="v330-qbtn active" data-factor-preset="box_dip_cmf">预设①：箱体下沿 + CMF暗盘吸筹（高胜率主战）</button>
-              <button type="button" class="v330-qbtn" data-factor-preset="alpha54_pinbar">预设②：WorldQuant Alpha#54 探底承接 + 低波</button>
-              <button type="button" class="v330-qbtn" data-factor-preset="oversold_er_revert">预设③：RSI14≤36 极低位超跌均值回归</button>
-              <button type="button" class="v330-qbtn" data-factor-preset="overfit_demo_warn">预设④：【过拟合反例】堆砌6条件触发红灯</button>
-            </div>
-            <div class="v340-builder-bar">
-              <strong>+ 添加自定义因子条件：</strong>
-              <select class="ctrl-select num" id="selNewFactorName" style="height:26px;">
-                <option value="RSV20">RSV20 (20日箱体分位 0~1)</option>
-                <option value="RESI20">RESI20 (OLS去斜率残差 -0.1~+0.1)</option>
-                <option value="IMXD20">IMXD20 (高低极值时序差 -1~+1)</option>
-                <option value="ER20">ER20 (考夫曼效率比 0~1)</option>
-                <option value="CORD20">CORD20 (量价变动相关度 -1~+1)</option>
-                <option value="WVMA20">WVMA20 (量价冲击变异度 0.3~2.5)</option>
-                <option value="CMF20">CMF20 (20日佳庆资金流 -1~+1)</option>
-                <option value="ALPHA54">ALPHA54 (探底承接反转因子 0~1.5)</option>
-                <option value="RSI14">RSI14 (Wilder 14日强弱 0~100)</option>
-                <option value="BIAS20">BIAS20 (20日乖离率 小数如 -0.02)</option>
-              </select>
-              <select class="ctrl-select num" id="selNewFactorOp" style="height:26px;">
-                <option value="<=">&lt;= (上限过滤)</option>
-                <option value=">=">&gt;= (下限过滤)</option>
-              </select>
-              <input type="number" class="input-box num" id="inpNewFactorVal" value="0.35" step="0.01" style="max-width:96px;height:26px;">
-              <button type="button" class="ctrl-btn primary" id="btnAddCustomFactorRule">加入组合并实测</button>
-              <span class="v330-sub-txt">（建议保持 ≤3~4 项低相关核心因子，超过 4 项将自动评估自由度过拟合惩罚）</span>
-            </div>
-            <div id="v340ComboResultBox"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- View: Macro Valuation, Anti-Trap, Korea Pre-Market & Call Auction / Order Flow (v3.3.0) -->
-      <div class="view-panel" id="viewMacroAuction">
-        <div class="v330-wrap">
-          <div class="v330-macro-grid" id="v330MacroCards"></div>
-          <div id="v340SentimentSection"></div>
-          <div class="v330-card">
-            <div class="v330-card-hd"><span>抖音/短视频荐股 4 条硬避坑红线（零幻觉防割指南）</span><span class="v330-badge danger">散户避坑</span></div>
-            <div class="v330-rules-grid" id="v330DouyinRules"></div>
-          </div>
-          <div class="v330-card">
-            <div class="v330-card-hd"><span>开盘前 1 小时跨市场传导雷达（韩国 KOSPI / 芯片 / 日经 / 隔夜美股）</span><span class="v330-sub-txt" id="v330GlobalStatus">加载中...</span></div>
-            <div id="v330CausalAlerts"></div>
-            <table class="v330-table">
-              <thead><tr><th>外盘指标</th><th>最新点位</th><th>涨跌幅</th><th>传导板块</th><th>精准关联A股（点击切图）</th><th>数据时点</th></tr></thead>
-              <tbody id="v330CrossMarketBody"></tbody>
-            </table>
-          </div>
-          <div class="v330-card">
-            <div class="v330-card-hd"><span>盘前集合竞价（09:15-09:25）/ 尾盘竞价（14:57-15:00）/ 盘后固定价（15:05-15:30）</span><span class="v330-badge ok">实时状态机</span></div>
-            <div id="v330AuctionBox"></div>
-          </div>
-          <div class="v330-card">
-            <div class="v330-card-hd"><span>四档大单与主动手数统计（同花顺/东方财富口径：≥100万特大 / 20-100万大 / 4-20万中 / &lt;4万小）</span><span class="v330-badge warn">无真实逐笔显示 --</span></div>
-            <div id="v330OrderFlowBox"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- View 2: Jin10 Real-Time Market Flashes & Causal Evidence Analyzer -->
-      <div class="view-panel" id="viewNews">
-        <div class="news-toolbar">
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span class="news-src-pill num" id="newsProviderBadge">金十数据 + 新浪7×24</span>
-            <div class="filter-pills" id="newsFilterPills">
-              <button type="button" class="f-pill active" data-nf="all">全部快讯</button>
-              <button type="button" class="f-pill" data-nf="imp">重要红标</button>
-              <button type="button" class="f-pill" data-nf="pool">关联50股池</button>
-              <button type="button" class="f-pill" data-nf="bull">利好催化</button>
-              <button type="button" class="f-pill" data-nf="bear">风险排雷</button>
-              <button type="button" class="f-pill" data-nf="isolated">外盘隔离</button>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <input type="text" class="input-box" id="inpNewsSearch" placeholder="搜索快讯关键词 / 行业 / 个股..." style="height:26px;width:175px;">
-            <button type="button" class="ctrl-btn primary" id="btnSyncNews">同步最新电报</button>
-          </div>
-        </div>
-        <div class="news-sim-bar">
-          <span class="num muted" style="font-size:10.5px;flex-shrink:0;">防误配对抗实测：</span>
-          <input type="text" class="input-box" id="inpSimFlash" placeholder="输入任意快讯实测因果引擎（如：英伟达止跌反弹，美联储议息前夕华尔街投行与美银上调目标价）" style="height:25px;font-size:11px;">
-          <button type="button" class="ctrl-btn" id="btnTestSimFlash">注入实测</button>
-          <button type="button" class="ctrl-btn" id="btnPresetNvidia">测英伟达+投行</button>
-          <button type="button" class="ctrl-btn" id="btnPresetDelhi">测新德里建筑</button>
-          <button type="button" class="ctrl-btn" id="btnResetFlashes">还原电报流</button>
-        </div>
-        <div class="news-full-scroll">
-          <div id="regimeDecisionDeck"></div>
-          <div class="news-desk">
-            <div class="news-stream" id="newsTimelineList"></div>
-            <div class="news-quant-rail">
-              <div class="sub-card" id="newsThermoBox"></div>
-              <div class="sub-card" id="newsResonanceBox"></div>
-              <div class="sub-card" id="newsRiskBox"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- View 2.5: Persistent Memory Portfolio & Regulatory Fact Ledger -->
-      <div class="view-panel" id="viewPortfolio">
-        <div class="scroll-view">
-          <div class="sub-card" style="margin-bottom:12px;">
-            <div class="sec-title" style="flex-wrap:wrap;gap:8px;">
-              <span>记忆持仓工作台（改完即存自动同步 · 整数分含费双口径计价 · 真实交易所规则模拟撮合）</span>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <div class="seg-group" id="costBasisGroup" title="切换摊薄保本成本与移动加权买入均价">
-                  <button type="button" class="seg-btn active" data-basis="diluted">含费摊薄成本</button>
-                  <button type="button" class="seg-btn" data-basis="mwa">买入均价(MWA)</button>
-                </div>
-                <span class="sync-pill num" id="cloudSyncStatus">● 自动记忆已同步</span>
-                <button type="button" class="ctrl-btn" id="btnSettleT1All" title="模拟收盘日终交收，将今日新买T+1锁仓股转为明日可卖老仓">日终T+1解冻</button>
-                <button type="button" class="ctrl-btn" id="btnToggleSyncDrawer" title="展开佣金免五设置、跨设备同步码与默认底仓恢复">⚙ 费率与同步</button>
-              </div>
-            </div>
-
-            <div class="port-settings-drawer" id="portSettingsDrawer" style="display:none;">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <label class="muted" style="font-size:11.5px;" for="selCommRate">券商佣金率：</label>
-                <select class="ctrl-select num" id="selCommRate" style="height:26px;">
-                  <option value="0.00025" selected>万2.5 (0.025% 标准)</option>
-                  <option value="0.00015">万1.5 (0.015%)</option>
-                  <option value="0.0001">万1.0 (0.010%)</option>
-                </select>
-                <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;">
-                  <input type="checkbox" id="chkWaiveMin5"> 免除5元最低佣金(免五)
-                </label>
-                <span class="muted" style="font-size:11px;">|</span>
-                <label class="muted" style="font-size:11.5px;" for="inpAccountKey">跨设备配对码：</label>
-                <input type="text" class="input-box num" id="inpAccountKey" value="lanshu-master" style="max-width:130px;height:26px;">
-                <button type="button" class="ctrl-btn" id="btnLoadCloudPort">从云端拉取</button>
-                <button type="button" class="ctrl-btn" id="btnSaveCloudPort">立即推送云端</button>
-                <button type="button" class="ctrl-btn" id="btnExportPortJson">导出对账JSON</button>
-                <button type="button" class="ctrl-btn" id="btnToggleImportPort">导入JSON/CSV校准</button>
-                <button type="button" class="ctrl-btn" id="btnResetDefaultPort">重置默认底仓(金螳螂+许继3笔)</button>
-              </div>
-              <div id="portImportBox" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule);">
-                <div class="muted" style="font-size:11px;margin-bottom:4px;">支持粘贴导出的 v3.2 JSON 账本，或券商交割单 CSV/TSV 行（格式：<code>代码,名称,持仓股数,成本价</code>，如 <code>000400,许继电气,300,26.29</code>）：</div>
-                <textarea class="input-box num" id="inpPortImportText" rows="3" style="width:100%;height:auto;padding:6px;font-size:11.5px;resize:vertical;" placeholder="粘贴 JSON 或 CSV 持仓文本后点击「确认校准导入」"></textarea>
-                <div style="display:flex;gap:6px;margin-top:6px;">
-                  <button type="button" class="ctrl-btn primary" id="btnConfirmImportPort">确认校准导入</button>
-                  <button type="button" class="ctrl-btn" id="btnCancelImportPort">收起</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="port-kpi-grid num" id="portKpiGrid"></div>
-
-            <!-- Inline Simulated Matching & Lot Attribution Drawer -->
-            <div class="sim-trade-drawer" id="simTradeDrawer" style="display:none;">
-              <div class="sim-drawer-head">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong id="simDrawerTitle">许继电气 (000400)</strong>
-                  <span class="alert-tag info num" id="simDrawerBoardTag">主板(±10%)</span>
-                  <span class="num muted" style="font-size:11px;" id="simDrawerLimits">跌停 -- / 涨停 -- · 价格笼子 [-- ~ --]</span>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <div class="seg-group" id="simDrawerModeTabs">
-                    <button type="button" class="seg-btn active" data-smode="BUY">+ 买入加仓</button>
-                    <button type="button" class="seg-btn" data-smode="SELL">- 卖出减仓</button>
-                    <button type="button" class="seg-btn" data-smode="LOTS">📋 分笔与佣金溯源</button>
-                  </div>
-                  <button type="button" class="tele-mini-btn" id="btnCloseSimDrawer">✕ 收起</button>
-                </div>
-              </div>
-              <div id="simOrderFormWrap">
-                <div class="sim-form-row">
-                  <label style="font-size:11.5px;">申报价(元)
-                    <input type="number" class="input-box num" id="inpSimPrice" step="0.01" style="width:105px;height:27px;margin-left:4px;">
-                  </label>
-                  <label style="font-size:11.5px;">委托股数
-                    <input type="number" class="input-box num" id="inpSimShares" step="100" min="1" style="width:105px;height:27px;margin-left:4px;">
-                  </label>
-                  <div class="sim-quick-chips" id="simQuickQtyChips">
-                    <button type="button" class="tele-mini-btn" data-qchip="100">100股(碎单)</button>
-                    <button type="button" class="tele-mini-btn" data-qchip="300">300股(防底佣)</button>
-                    <button type="button" class="tele-mini-btn" data-qchip="500">500股</button>
-                    <button type="button" class="tele-mini-btn" data-qchip="half">可卖半仓</button>
-                    <button type="button" class="tele-mini-btn" data-qchip="all">可卖全清</button>
-                  </div>
-                  <button type="button" class="ctrl-btn primary" id="btnConfirmSimTrade">撮合入账</button>
-                </div>
-                <div class="sim-preview-box num" id="simTradePreview"></div>
-              </div>
-              <div id="simLotsListWrap" style="display:none;"></div>
-            </div>
-
-            <div style="overflow-x:auto;">
-              <table class="data-table" style="margin-top:8px;">
-                <thead>
-                  <tr>
-                    <th>持仓标的</th>
-                    <th class="r">持股数 (可卖/锁仓)</th>
-                    <th class="r">含费成本 / 保本价</th>
-                    <th class="r">最新价(涨跌)</th>
-                    <th class="r">持仓市值</th>
-                    <th class="r">账面浮盈 / 已实现</th>
-                    <th class="r">RSI14 / 硬止损</th>
-                    <th>模拟撮合加减仓与门控</th>
-                  </tr>
-                </thead>
-                <tbody id="portfolioTableBody"></tbody>
-              </table>
-            </div>
-            <div class="port-add-bar">
-              <span style="font-size:11.5px;font-weight:600;">快速接入新持仓：</span>
-              <input type="text" class="input-box num" id="inpPortCode" placeholder="代码或简称(强校验防错)" style="max-width:165px;height:26px;">
-              <input type="number" class="input-box num" id="inpPortShares" placeholder="股数(如 300)" min="100" step="100" style="max-width:115px;height:26px;">
-              <input type="number" class="input-box num" id="inpPortCost" placeholder="券商成本价(选填)" step="0.01" style="max-width:128px;height:26px;">
-              <button type="button" class="ctrl-btn primary" id="btnAddHolding">+ 记入持仓</button>
-              <span class="muted" style="font-size:11px;">（点击表格股数或成本可直接手改对齐券商交割单，改完毫秒级自动保存）</span>
-            </div>
-          </div>
-
-          <div class="sub-card">
-            <div class="sec-title">
-              <span>最新监管公告状态台账 &amp; 易混代码精确防错核验（截至 2026-12-08）</span>
-              <span class="num cinnabar">严区分：已戴帽ST / 立案未结案非ST / 旧案已结案</span>
-            </div>
-            <div class="port-add-bar" style="margin-top:0;margin-bottom:10px;">
-              <input type="text" class="input-box num" id="inpRegCheck" placeholder="输入代码或代码+简称实测防错（如：873593、603607 国联股份、000877、嘉和美康、维康药业）" style="height:27px;">
-              <button type="button" class="ctrl-btn primary" id="btnRunRegCheck">核验代码与监管状态</button>
-            </div>
-            <div id="regCheckResultBox" style="margin-bottom:10px;display:none;"></div>
-            <div class="reg-ledger-grid" id="regLedgerGrid"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- View 3: Full 50-Stock Market Screener -->
-      <div class="view-panel" id="viewScreener">
-        <div class="scroll-view">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-            <strong style="font-size:13px;" id="screenerTitle">全市场跨 30 申万一级行业 50 股波段扫描矩阵（实时联动行情、Wilder RSI14 与九因子评分）</strong>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <select class="ctrl-select" id="scrIndustry"><option value="ALL">全部行业</option></select>
-              <select class="ctrl-select" id="scrSort">
-                <option value="priority">按信号优先级</option>
-                <option value="qscore_desc">九因子质量分降序</option>
-                <option value="rsi_sweet">RSI14 黄金回踩区(42~62)</option>
-                <option value="rsi_desc">RSI14 强弱降序</option>
-                <option value="ret1_desc">当日涨幅降序</option>
-                <option value="bias_asc">低乖离优先</option>
-                <option value="rs_desc">20日超额 RS20</option>
-                <option value="div_desc">股息率降序</option>
-              </select>
-            </div>
-          </div>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>标的 / 申万行业</th>
-                <th class="r">现价</th>
-                <th class="r">涨跌幅</th>
-                <th class="r">Bias20</th>
-                <th class="r">RSI14</th>
-                <th class="r">3日回撤</th>
-                <th class="r">RS20</th>
-                <th class="r">质量分</th>
-                <th class="r">PE / 股息</th>
-                <th>实时门控与假阳性核验</th>
-              </tr>
-            </thead>
-            <tbody id="screenerBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- View 4: Backtest & OOS -->
-      <div class="view-panel" id="viewBacktest">
-        <div class="scroll-view">
-          <div class="split-2">
-            <div class="sub-card">
-              <div class="sec-title"><span>零未来函数净值曲线（09-07 冻结样本外验证）</span><span class="num celadon">Rule A +3.74% vs 上证 -11.84%</span></div>
-              <div class="eq-box"><canvas id="equityCanvas"></canvas></div>
-            </div>
-            <div class="sub-card">
-              <div class="sec-title"><span>分层回测核心指标（双边成本 0.30% · T+1）</span></div>
-              <table class="data-table">
-                <thead><tr><th>策略分段</th><th class="r">笔数</th><th class="r">胜率</th><th class="r">最差单笔</th><th class="r">组合(MDD)</th></tr></thead>
-                <tbody id="btSummaryBody"></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="sub-card">
-            <div class="sec-title"><span>Rule A 22 笔实盘撮合交割明细（点击跳转图表定位买卖锚点）</span></div>
-            <table class="data-table">
-              <thead><tr><th>标的</th><th>信号日</th><th>开盘入场</th><th>卖出日</th><th class="r">天数</th><th class="r">净收益</th><th>退出原因</th></tr></thead>
-              <tbody id="tradesBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- View 5: Stress Simulator & Risk Calendar -->
-      <div class="view-panel" id="viewStress">
-        <div class="scroll-view">
-          <div class="sub-card" style="margin-bottom:12px;">
-            <div class="sec-title"><span>大盘 W 底压力推演器（拖动模拟上证涨跌，实时联动 50 股门控与记忆持仓）</span><span class="num cinnabar" id="stressReadout">偏离 0.0%</span></div>
-            <div class="stress-bar">
-              <input type="range" id="stressSlider" min="-5.5" max="4.5" step="0.1" value="0">
-              <button type="button" class="ctrl-btn" data-sh="-4.9">破左脚 3454</button>
-              <button type="button" class="ctrl-btn" data-sh="-2.2">探右脚 3552</button>
-              <button type="button" class="ctrl-btn primary" data-sh="0">实盘基线</button>
-              <button type="button" class="ctrl-btn" data-sh="1.3">破颈线 3680</button>
-            </div>
-            <div id="stressAdvice" style="font-size:12px;color:var(--ink-2);line-height:1.55;"></div>
-          </div>
-          <div class="split-2">
-            <div class="sub-card">
-              <div class="sec-title"><span>12 月政策、被动调仓与高危解禁风控日历</span></div>
-              <div id="riskCalContainer" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
-            </div>
-            <div class="sub-card">
-              <div class="sec-title"><span>前序预测实盘复盘审计（验证成立 vs 失效修正）</span></div>
-              <div id="truthAuditContainer" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-    <div class="pane-resizer v-resizer" id="resizerRight" title="左右拖拽调节右栏宽度（双击恢复默认宽度）" aria-label="右栏宽度分隔条"></div>
-
-    <!-- Right Rail: Honest L1 Order Book + Microstructure + 9-Factor Diagnostics + Stock News -->
-    <aside class="pane" id="paneRight">
-      <div class="right-scroll">
-        <div class="card-sec">
-          <div class="sec-title">
-            <span id="rStockTitle">迈瑞医疗 (300760)</span>
-            <span class="num muted" id="rBookStatus">五档盘口</span>
-          </div>
-          <div class="book-meta-strip num" id="rBookHeaderStrip"></div>
-          <div class="book-grid num" id="orderBookBox"></div>
-        </div>
-
-        <div class="card-sec">
-          <div class="sec-title"><span>实时盘口快照</span><span class="num muted" id="rBoardTag">创业板(±20%)</span></div>
-          <div class="kv-grid num" id="kvSnapshot"></div>
-        </div>
-
-        <div class="card-sec">
-          <div class="sec-title"><span>分时成交明细</span><span class="num muted" id="rTickHint">B外盘 / S内盘</span></div>
-          <div class="tick-box num" id="tickDetailBox"></div>
-        </div>
-
-        <div class="card-sec">
-          <div class="sec-title"><span>统一箱体波段点位与整手执行指令</span><button type="button" class="tele-mini-btn" onclick="window.LanShuApp&&window.LanShuApp.switchView('viewThemes')">波段台 →</button></div>
-          <div id="rUnifiedSwingPlanBox"></div>
-          <div class="exec-box" id="execBoxCard">
-            <div class="exec-verdict">
-              <span id="rVerdictLabel">持仓守线中</span>
-              <span class="num" id="rGateScore">5/6 门控</span>
-            </div>
-            <div class="qscore-row num" id="rQualityBar"></div>
-            <div class="fp-flags" id="rFalsePosFlags"></div>
-            <div id="rTrigText" style="color:var(--ink-2);font-size:11.5px;"></div>
-            <div class="stop-strip num">
-              <span>参考硬止损：<strong class="cinnabar" id="rStopPx">178.25</strong></span>
-              <span>距现价：<strong id="rStopDist">-5.29%</strong></span>
-            </div>
-          </div>
-        </div>
-
-        <div class="card-sec">
-          <div class="sec-title"><span>六道门硬核验 + 三维正交质量因子</span></div>
-          <div class="gate-list" id="gateList"></div>
-        </div>
-
-        <div class="card-sec">
-          <div class="sec-title"><span>个股与行业联动快讯</span><button type="button" class="tele-mini-btn" id="btnJumpNewsTab">更多 →</button></div>
-          <div id="rStockRegimeBox"></div>
-          <div class="stock-news-mini" id="rStockNewsBox"></div>
-        </div>
-      </div>
-    </aside>
-  </main>
+<header class="topbar">
+<div class="brand-cluster">
+<div class="brand-seal gc-crest-wrap">
+<img data-gc-art="crest" alt="观潮" class="gc-crest-img">
 </div>
-
-<!-- Grandmother Care Edition (长辈关怀大字顺滑长卷版 · 银河证券电脑F10一拉到底 + 大按钮辅助翻页) -->
-<div class="elder-shell" id="elderShell" style="display:none;" aria-label="澜枢长辈关怀大字版">
-  <header class="elder-header" id="elderStickyHeader">
-    <div class="elder-brand">
-      <span class="elder-seal">枢</span>
-      <div>
-        <div class="elder-title">澜枢 · 老股民极简看盘台 v3.4</div>
-        <div class="elder-sub">贴合中国银河证券 &amp; 同花顺习惯 · 只看持仓止损、外盘防坑与硬核公告</div>
-      </div>
-    </div>
-    <div class="elder-top-actions">
-      <button type="button" class="elder-btn voice" id="btnElderSpeakAll">🔊 朗读今日大事</button>
-      <button type="button" class="elder-btn" id="btnElderFontToggle">字号：特大(24px)</button>
-      <button type="button" class="elder-btn back" id="btnExitElder">返回专业量化版</button>
-    </div>
-  </header>
-
-  <nav class="elder-nav" id="elderNavTabs" aria-label="长辈版章节快速电梯定位">
-    <button type="button" class="elder-tab active" data-etab="elderHoldings">① 家庭持仓与大盘温度 ↓</button>
-    <button type="button" class="elder-tab" data-etab="elderAntiTrap">② 外盘与防坑 ↓</button>
-    <button type="button" class="elder-tab" data-etab="elderNews">③ 硬核大事 ↓</button>
-    <button type="button" class="elder-tab" data-etab="elderSafety">④ 防雷核验 ↓</button>
-  </nav>
-
-  <div class="elder-read-anchor" id="elderReadAnchor" aria-hidden="true">▲ 刚才读到这里（为您保留上屏末尾几行，接着往下看）</div>
-
-  <main class="elder-main">
-    <!-- Section 1 (First Screen): Market Temperature + Family Holdings -->
-    <section class="elder-panel active" id="elderHoldings">
-      <div class="elder-market-banner" id="elderMarketBanner"></div>
-      <div class="elder-section-heading">一、家庭记忆持仓（自动记住股数与真实含佣成本，打开就能看）</div>
-      <div class="elder-cards-stack" id="elderPortfolioCards"></div>
-      <div class="elder-section-heading" style="margin-top:24px;">常看大盘蓝筹与高股息龙头今日参考</div>
-      <div class="elder-bluechip-grid" id="elderBluechipGrid"></div>
-    </section>
-
-    <section class="elder-panel active" id="elderAntiTrap">
-      <div class="elder-section-heading">二、盘前外盘风向与避坑指标（巴菲特指标 · 韩国芯片传导 · 防短视频荐股坑）</div>
-      <div id="elderAntiTrapPanel"></div>
-    </section>
-
-    <section class="elder-panel active" id="elderNews">
-      <div class="elder-section-heading">三、今日重要财经大事与机构研报（大白话精读 · 点击可语音慢速播报）</div>
-      <div class="elder-cards-stack" id="elderNewsList"></div>
-    </section>
-
-    <!-- Section 3: Plain-Spoken Announcement Risk & Code Anti-Confusion Checker -->
-    <section class="elder-panel active" id="elderSafety">
-      <div class="elder-section-heading">四、证监会公告防雷与防敲错代码查询（大白话版）</div>
-      <div class="elder-search-card">
-        <div style="font-weight:700;margin-bottom:8px;">查一查股票有没有立案调查、戴帽（ST）或容易看串行的代码：</div>
-        <div class="elder-search-row">
-          <input type="text" class="elder-input" id="inpElderSafetyCheck" placeholder="输入代码或股票名字，如：000877、嘉和美康、920593、603607">
-          <button type="button" class="elder-btn voice" id="btnElderSafetyCheck">帮我查一查</button>
-        </div>
-        <div class="elder-preset-row" id="elderPresetRow">
-          <span style="font-size:0.82em;color:#6B5E51;font-weight:700;">免打字点一下直接查：</span>
-          <button type="button" class="elder-preset-chip" data-epreset="000877">查 ST天山(000877)</button>
-          <button type="button" class="elder-preset-chip" data-epreset="688246">查 嘉和美康(立案未ST)</button>
-          <button type="button" class="elder-preset-chip" data-epreset="300878">查 维康药业(旧案已结)</button>
-          <button type="button" class="elder-preset-chip" data-epreset="873593">查 鼎智旧码(873593→920593)</button>
-          <button type="button" class="elder-preset-chip" data-epreset="603607 国联股份">测敲错码拦截(603607)</button>
-        </div>
-        <div id="elderSafetyResult" style="margin-top:12px;display:none;"></div>
-      </div>
-      <div class="elder-cards-stack" id="elderSafetyCards"></div>
-    </section>
-  </main>
-
-  <!-- Right-Side Oversized Assistive Page-Turn Dock (72% Viewport Step with 28% Overlap) -->
-  <aside class="elder-scroll-dock" id="elderScrollDock" aria-label="长辈大按钮辅助翻页器">
-    <div class="elder-scroll-progress num" id="elderScrollProgress">第 1 屏</div>
-    <button type="button" class="elder-page-btn" id="btnElderPageUp">▲ 上翻半页</button>
-    <button type="button" class="elder-page-btn primary-down" id="btnElderPageDown">▼ 下翻半页</button>
-    <button type="button" class="elder-page-btn top-btn" id="btnElderScrollTop">⤒ 回到顶部</button>
-  </aside>
+<div class="gc-brand-stack">
+<span class="brand-title">观潮 <small class="gc-brand-sub">波段雷达</small> <small class="ver-tag num">v4.0</small></span>
 </div>
-
-<!-- Li Daxiao Avatar Interactive Teaching Coach -->
-<button type="button" class="coach-fab" id="coachFab" title="开启李大霄Avatar功能与指标伴读">
-  <span class="coach-fab-badge">霄</span>
-  <span>开启李大霄指标伴读</span>
+<button type="button" class="feed-pill" id="btnManualSync" title="点击立即刷新全市场实时行情">
+<span class="live-dot pulse" id="feedDot"></span>
+<span id="feedStatus">连接实时行情...</span>
 </button>
-
-<aside class="coach-card" id="coachCard" aria-label="李大霄Avatar辅助教学面板">
-  <div class="coach-top">
-    <div class="coach-mode-tabs" id="coachModeTabs">
-      <button type="button" class="active" data-cm="tour">9步巡讲</button>
-      <button type="button" class="data-cm-btn" data-cm="dict">指标点读</button>
-      <button type="button" class="data-cm-btn" data-cm="stock">当前诊股</button>
-    </div>
-    <div class="coach-actions">
-      <button type="button" class="coach-mini-btn" id="btnCoachVoice" title="开启中文语音播报">🔈 语音</button>
-      <button type="button" class="coach-mini-btn" id="btnCoachClose" title="关闭教学伴读">✕ 关闭</button>
-    </div>
-  </div>
-  <div class="coach-body-wrap">
-    <div class="coach-avatar-col">
-      <div id="coachAvatarSlot"></div>
-      <span class="coach-name-tag">李大霄伴读</span>
-      <div class="coach-wave" id="coachWave"><span></span><span></span><span></span></div>
-    </div>
-    <div class="coach-text-col">
-      <div class="coach-step-badge num" id="coachBadge">第 1/9 课</div>
-      <div class="coach-title" id="coachTitle">大盘门控与 W 底双脚坐标</div>
-      <div class="coach-desc" id="coachBody"></div>
-    </div>
-  </div>
-  <div class="coach-foot">
-    <div class="coach-tour-nav" id="coachTourNav">
-      <button type="button" class="ctrl-btn" id="btnCoachPrev">← 上一课</button>
-      <span class="num muted" style="font-size:11px;" id="coachStepIndicator">1 / 9</span>
-      <button type="button" class="ctrl-btn primary" id="btnCoachNext">下一课 →</button>
-    </div>
-    <div class="coach-dict-chips" id="coachDictChips">
-      <button type="button" class="active" data-dk="crosshair">十字光标与筹码峰</button>
-      <button type="button" data-dk="jin10">金十快讯联动</button>
-      <button type="button" data-dk="falsepos">六道门误判排雷</button>
-      <button type="button" data-dk="wbottom">W底与制度底</button>
-      <button type="button" data-dk="rules">Rule A/B/C</button>
-      <button type="button" data-dk="bias20">Bias20乖离</button>
-      <button type="button" data-dk="orderbook">五档与委比</button>
-      <button type="button" data-dk="vwap">分时VWAP</button>
-      <button type="button" data-dk="rsi">Wilder RSI四线</button>
-      <button type="button" data-dk="lotfee">5元底佣保本</button>
-      <button type="button" data-dk="stoploss">双轨硬止损</button>
-    </div>
-  </div>
+</div>
+<div class="index-tape" id="indexTape">
+<div class="idx-chip active" data-idx="000001">
+<span class="idx-name">上证</span>
+<span class="idx-px num" id="idxPx_000001">3635.07</span>
+<span class="idx-pct num down" id="idxPct_000001">-0.12%</span>
+</div>
+<div class="idx-chip" data-idx="399001">
+<span class="idx-name">深成</span>
+<span class="idx-px num" id="idxPx_399001">10667.45</span>
+<span class="idx-pct num down" id="idxPct_399001">-0.94%</span>
+</div>
+<div class="idx-chip" data-idx="399006">
+<span class="idx-name">创业板</span>
+<span class="idx-px num" id="idxPx_399006">2304.29</span>
+<span class="idx-pct num down" id="idxPct_399006">-1.35%</span>
+</div>
+<div class="idx-chip" data-idx="000300">
+<span class="idx-name">沪深300</span>
+<span class="idx-px num" id="idxPx_000300">3995.85</span>
+<span class="idx-pct num down" id="idxPct_000300">-0.45%</span>
+</div>
+</div>
+<div class="gate-badge green" id="topGateBadge">右侧绿灯 · 仓位≤50% · MA20 +31.01</div>
+<div class="top-controls">
+<button type="button" class="ctrl-btn elder-toggle" id="btnElderMode" title="切换长辈关怀大字版">长辈大字版</button>
+<span class="clock-chip num" id="beijingClock">北京 --:--:--</span>
+<select class="ctrl-select" id="pollRateSelect" aria-label="行情刷新频率">
+<option value="1000" selected>1s 极速</option>
+<option value="3000">3s 刷新</option>
+<option value="5000">5s 刷新</option>
+<option value="10000">10s 刷新</option>
+<option value="0">暂停轮询</option>
+</select>
+<button type="button" class="ctrl-btn coach-toggle" id="btnCoachToggle" title="展开或唤起观潮波段讲堂"><span class="coach-dot"></span>观潮讲堂</button>
+<button type="button" class="ctrl-btn" id="btnPolarity">红涨绿跌</button>
+<button type="button" class="ctrl-btn" id="btnTheme">夜读墨本</button>
+</div>
+</header>
+<div class="telegraph-strip" id="jin10TickerBar">
+<span class="tele-badge num" id="jin10LiveBadge">7×24电报</span>
+<button type="button" class="tele-headline" id="jin10HeadlineBtn" title="点击打开市场快讯与波段位置共振台">
+正在连接实时市场电报...
+</button>
+<span class="tele-temp num" id="jin10TempBadge">情绪 51° · 中性</span>
+<button type="button" class="tele-mini-btn" id="btnRefreshNewsTop" title="立即刷新市场快讯">刷新</button>
+</div>
+<nav class="mobile-nav" id="mobileNav">
+<button type="button" class="active" data-mob="paneCenter">图表与工作台</button>
+<button type="button" data-mob="paneLeft">波段池(<span id="mobWlCount">57</span>)</button>
+<button type="button" data-mob="paneRight">盘口与指令</button>
+</nav>
+<main class="workspace">
+<aside class="pane" id="paneLeft">
+<div class="rail-head">
+<div class="add-row">
+<input type="text" class="input-box num" id="inpAddCode" placeholder="代码或简称校验接入(如000877/920593)" maxlength="28">
+<button type="button" class="ctrl-btn primary" id="btnAddStock">接入</button>
+</div>
+<div class="code-guard-banner" id="codeGuardBanner" style="display:none;"></div>
+<input type="text" class="input-box" id="inpFilterSearch" placeholder="搜索代码 / 名称 / 30申万行业...">
+<div class="filter-pills" id="wlFilterPills">
+<button type="button" class="f-pill active" data-f="all">全部 <span id="cAll">57</span></button>
+<button type="button" class="f-pill" data-f="hold">持仓 <span id="cHold">2</span></button>
+<button type="button" class="f-pill" data-f="trig">买点 <span id="cTrig">7</span></button>
+<button type="button" class="f-pill" data-f="watch">观察 <span id="cWatch">12</span></button>
+<button type="button" class="f-pill" data-f="repair">修复 <span id="cRepair">11</span></button>
+<button type="button" class="f-pill" data-f="trap">排雷 <span id="cTrap">18</span></button>
+<button type="button" class="f-pill" data-f="star">★ <span id="cStar">6</span></button>
+</div>
+</div>
+<div class="watchlist-scroll" id="watchlistContainer"></div>
 </aside>
-
+<div class="pane-resizer v-resizer" id="resizerLeft" title="左右拖拽调节左栏宽度（双击恢复默认宽度）" aria-label="左栏宽度分隔条"></div>
+<section class="pane mob-active" id="paneCenter">
+<div class="center-tabs">
+<div class="tab-group" id="centerTabs">
+<button type="button" class="c-tab active" data-view="viewChart">行情图表</button>
+<button type="button" class="c-tab" data-view="viewPortfolio">我的持仓 <span class="tab-pill num" id="portTabCount">2</span></button>
+<button type="button" class="c-tab" data-view="viewRisk">风险排雷</button>
+<button type="button" class="c-tab" data-view="viewThemes">板块题材 <span class="tab-pill num">24</span></button>
+<button type="button" class="c-tab" data-view="viewMacroAuction">外盘与情绪</button>
+<button type="button" class="c-tab" data-view="viewQuantLab">量化因子</button>
+<button type="button" class="c-tab" data-view="viewNews">快讯研判 <span class="tab-pill num" id="newsTabCount" style="display:none;">LIVE</span></button>
+<button type="button" class="c-tab gc-sec-tab" data-view="viewScreener">全池扫描</button>
+<button type="button" class="c-tab gc-sec-tab" data-view="viewBacktest">回测</button>
+<button type="button" class="c-tab gc-sec-tab" data-view="viewStress">压力推演</button>
+</div>
+<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+<button type="button" class="ctrl-btn" id="btnBackSse">上证W底</button>
+<button type="button" class="ctrl-btn" id="btnCopyBrief">复制简报</button>
+</div>
+</div>
+<div class="view-panel active" id="viewChart">
+<div class="chart-header">
+<div class="ch-title-row">
+<span class="ch-name" id="chName">迈瑞医疗 (300760)</span>
+<span class="ch-px num" id="chPx">186.38</span>
+<span class="ch-pct num down" id="chPct">-0.97%</span>
+<span class="ch-meta num" id="chMeta">通道观察 · RSI14 60.8</span>
+</div>
+<div class="ch-tools">
+<div class="seg-group" id="chartModeGroup">
+<button type="button" class="seg-btn active" data-cmode="kline">日K波段</button>
+<button type="button" class="seg-btn" data-cmode="minute">实时分时</button>
+</div>
+<div class="seg-group" id="tfGroup">
+<button type="button" class="seg-btn" data-tf="40">40D</button>
+<button type="button" class="seg-btn active" data-tf="75">75D</button>
+<button type="button" class="seg-btn" data-tf="120">全部</button>
+</div>
+<button type="button" class="tog-btn on gc-anchor-btn" id="togAnchor" title="在日K线与实时分时图上直接显示低吸补仓带、持仓成本线、获利减仓线与破位割肉线">买卖点位</button>
+<button type="button" class="tog-btn on" id="togMA" title="显示 MA5 / MA10 / MA20 / MA50 四条均线">均线</button>
+<button type="button" class="tog-btn on" id="togChip" title="显示右侧 CYQ 筹码峰分布">筹码峰</button>
+<button type="button" class="tog-btn on" id="togVol" title="显示成交量柱与均量线">成交量</button>
+<div class="seg-group v330-chart-ext" id="periodGroup" title="切换K线周期">
+<button type="button" class="seg-btn active" data-period="day">日K</button><button type="button" class="seg-btn" data-period="week">周K</button><button type="button" class="seg-btn" data-period="month">月K</button><button type="button" class="seg-btn" data-period="15m">15m</button><button type="button" class="seg-btn" data-period="30m">30m</button><button type="button" class="seg-btn" data-period="60m">60m</button><button type="button" class="seg-btn" data-period="5d">五日</button>
+</div>
+<div class="seg-group v330-chart-ext" id="adjGroup">
+<button type="button" class="seg-btn active" data-adj="qfq">前复权</button><button type="button" class="seg-btn" data-adj="hfq">后复权</button><button type="button" class="seg-btn" data-adj="none">不复权</button>
+</div>
+<div class="seg-group v330-chart-ext" id="zoomGroup">
+<button type="button" class="seg-btn" data-zoom="in">+</button><button type="button" class="seg-btn" data-zoom="out">-</button><button type="button" class="seg-btn" data-zoom="reset">重置</button>
+</div>
+<div class="seg-group" id="subIndGroup">
+<button type="button" class="seg-btn" data-sub="macd">MACD</button>
+<button type="button" class="seg-btn active" data-sub="rsi">RSI</button>
+<button type="button" class="seg-btn" data-sub="kdj">KDJ</button>
+<button type="button" class="seg-btn" data-sub="bias">BIAS</button>
+<button type="button" class="seg-btn" data-sub="wr">W%R</button><button type="button" class="seg-btn" data-sub="dmi">DMI</button><button type="button" class="seg-btn" data-sub="obv">OBV</button><button type="button" class="seg-btn" data-sub="cci">CCI</button><button type="button" class="seg-btn" data-sub="roc">ROC</button><button type="button" class="seg-btn" data-sub="none">关副图</button>
+</div>
+</div>
+</div>
+<div id="gcChartActionBanner"></div>
+<div class="ohlc-strip num" id="ohlcStrip"></div>
+<div class="canvas-stage" id="chartStage">
+<canvas id="mainCanvas"></canvas>
+<div class="chart-tip num" id="mainTip"></div>
+</div>
+<div class="pane-resizer h-resizer" id="resizerDock" title="上下拖拽调节K线图与底部信号栏高度（双击恢复默认高度）" aria-label="底部信号栏高度分隔条"></div>
+<div class="alert-dock">
+<div class="dock-head">
+<span>实时持仓点位提醒与全池波段信号（点击直达图表）</span>
+<span class="num muted" id="lastTickTime">最近同步：核验基线</span>
+</div>
+<div class="alert-list" id="alertList"></div>
+</div>
+</div>
+<div class="view-panel" id="viewPortfolio">
+<div class="v340-scroll-pane">
+<div class="gc-editorial-header">
+<img data-gc-art="ledger" alt="我的持仓" class="gc-spot-art">
+<div class="gc-ed-copy">
+<div class="gc-ed-eyebrow">PORTFOLIO STEWARDSHIP · 独立持仓管理台</div>
+<h2 class="gc-ed-title">我的持仓与整手调仓作战台</h2>
+<p class="gc-ed-desc">专注管理已持有仓位的成本核算、T+1 可卖股数以及每只持仓股的补仓、分批止盈和破位止损执行点位，点一下即可跳回日 K 线或实时分时盯盘。</p>
+</div>
+<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto;">
+<div class="seg-group" id="costBasisGroup" title="切换摊薄保本成本与移动加权买入均价">
+<button type="button" class="seg-btn active" data-basis="diluted">含费摊薄成本</button>
+<button type="button" class="seg-btn" data-basis="mwa">买入均价(MWA)</button>
+</div>
+<span class="sync-pill num" id="cloudSyncStatus">● 云端已同步</span>
+<button type="button" class="ctrl-btn" id="btnSettleT1All" title="模拟日终交收，将今日新买锁仓股转为可卖老仓">T+1日终解冻</button>
+<button type="button" class="ctrl-btn" id="btnToggleSyncDrawer">费率与云同步</button>
+</div>
+</div>
+<div class="port-settings-drawer" id="portSettingsDrawer" style="display:none;">
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+<label class="muted" style="font-size:11.5px;" for="selCommRate">券商佣金率：</label>
+<select class="ctrl-select num" id="selCommRate" style="height:26px;">
+<option value="0.00025" selected>万2.5 (0.025% 标准)</option>
+<option value="0.00015">万1.5 (0.015%)</option>
+<option value="0.0001">万1.0 (0.010%)</option>
+</select>
+<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;">
+<input type="checkbox" id="chkWaiveMin5"> 免除5元最低佣金(免五)
+</label>
+<span class="muted" style="font-size:11px;">|</span>
+<label class="muted" style="font-size:11.5px;" for="inpAccountKey">跨设备同步码：</label>
+<input type="text" class="input-box num" id="inpAccountKey" value="lanshu-master" style="max-width:130px;height:26px;">
+<button type="button" class="ctrl-btn" id="btnLoadCloudPort">从云端拉取</button>
+<button type="button" class="ctrl-btn" id="btnSaveCloudPort">推送云端</button>
+<button type="button" class="ctrl-btn" id="btnExportPortJson">导出JSON</button>
+<button type="button" class="ctrl-btn" id="btnToggleImportPort">导入校准</button>
+<button type="button" class="ctrl-btn" id="btnResetDefaultPort">恢复默认持仓</button>
+</div>
+<div id="portImportBox" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule);">
+<div class="muted" style="font-size:11px;margin-bottom:4px;">支持粘贴 JSON 账本或 CSV 行（格式：<code>代码,名称,持仓股数,成本价</code>，如 <code>000400,许继电气,300,26.29</code>）：</div>
+<textarea class="input-box num" id="inpPortImportText" rows="3" style="width:100%;height:auto;padding:6px;font-size:11.5px;resize:vertical;" placeholder="粘贴 JSON 或 CSV 持仓文本后点击确认"></textarea>
+<div style="display:flex;gap:6px;margin-top:6px;">
+<button type="button" class="ctrl-btn primary" id="btnConfirmImportPort">确认校准导入</button>
+<button type="button" class="ctrl-btn" id="btnCancelImportPort">收起</button>
+</div>
+</div>
+</div>
+<div class="port-kpi-grid num" id="portKpiGrid"></div>
+<div class="v330-card">
+<div class="v330-card-hd">
+<span>持仓个股整手波段执行卡（买点 / 补仓点 / 分批减仓点 / 割肉止损点一目了然）</span>
+<span class="v330-badge ok">与日线及实时分时图层实时同步</span>
+</div>
+<div class="v340-holding-grid" id="gcPortfolioActionCards"></div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd">
+<span>持仓明细对账表与模拟撮合试算器</span>
+<span class="v330-sub-txt">手改股数或成本价即刻自动保存并同步云端</span>
+</div>
+<div class="sim-trade-drawer" id="simTradeDrawer" style="display:none;">
+<div class="sim-drawer-head">
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+<strong id="simDrawerTitle">许继电气 (000400)</strong>
+<span class="alert-tag info num" id="simDrawerBoardTag">主板(±10%)</span>
+<span class="num muted" style="font-size:11px;" id="simDrawerLimits">跌停 -- / 涨停 --</span>
+</div>
+<div style="display:flex;align-items:center;gap:6px;">
+<div class="seg-group" id="simDrawerModeTabs">
+<button type="button" class="seg-btn active" data-smode="BUY">+ 买入加仓</button>
+<button type="button" class="seg-btn" data-smode="SELL">- 卖出减仓</button>
+<button type="button" class="seg-btn" data-smode="LOTS">分笔与佣金溯源</button>
+</div>
+<button type="button" class="tele-mini-btn" id="btnCloseSimDrawer">✕ 收起</button>
+</div>
+</div>
+<div id="simOrderFormWrap">
+<div class="sim-form-row">
+<label style="font-size:11.5px;">申报价(元)
+<input type="number" class="input-box num" id="inpSimPrice" step="0.01" style="width:105px;height:27px;margin-left:4px;">
+</label>
+<label style="font-size:11.5px;">委托股数
+<input type="number" class="input-box num" id="inpSimShares" step="100" min="1" style="width:105px;height:27px;margin-left:4px;">
+</label>
+<div class="sim-quick-chips" id="simQuickQtyChips">
+<button type="button" class="tele-mini-btn" data-qchip="100">100股</button>
+<button type="button" class="tele-mini-btn" data-qchip="300">300股(防底佣)</button>
+<button type="button" class="tele-mini-btn" data-qchip="500">500股</button>
+<button type="button" class="tele-mini-btn" data-qchip="half">可卖半仓</button>
+<button type="button" class="tele-mini-btn" data-qchip="all">可卖全清</button>
+</div>
+<button type="button" class="ctrl-btn primary" id="btnConfirmSimTrade">撮合入账</button>
+</div>
+<div class="sim-preview-box num" id="simTradePreview"></div>
+</div>
+<div id="simLotsListWrap" style="display:none;"></div>
+</div>
+<div style="overflow-x:auto;">
+<table class="data-table" style="margin-top:6px;">
+<thead>
+<tr>
+<th>持仓标的</th>
+<th class="r">持股数 (可卖/锁仓)</th>
+<th class="r">含费成本 / 保本价</th>
+<th class="r">最新价(涨跌)</th>
+<th class="r">持仓市值</th>
+<th class="r">账面浮盈 / 已实现</th>
+<th class="r">RSI14 / 硬止损</th>
+<th>模拟撮合加减仓</th>
+</tr>
+</thead>
+<tbody id="portfolioTableBody"></tbody>
+</table>
+</div>
+<div class="port-add-bar">
+<span style="font-size:11.5px;font-weight:600;">新增持仓记录：</span>
+<input type="text" class="input-box num" id="inpPortCode" placeholder="代码或简称" style="max-width:155px;height:27px;">
+<input type="number" class="input-box num" id="inpPortShares" placeholder="股数(如 300)" min="100" step="100" style="max-width:115px;height:27px;">
+<input type="number" class="input-box num" id="inpPortCost" placeholder="成本价(选填)" step="0.01" style="max-width:125px;height:27px;">
+<button type="button" class="ctrl-btn primary" id="btnAddHolding">+ 记入持仓</button>
+</div>
+</div>
+</div>
+</div>
+<div class="view-panel" id="viewRisk">
+<div class="v340-scroll-pane">
+<div class="gc-editorial-header">
+<img data-gc-art="shield" alt="风险排雷" class="gc-spot-art">
+<div class="gc-ed-copy">
+<div class="gc-ed-eyebrow">SIX-DIMENSION SECURITY VETTING · 独立风险排雷中心</div>
+<h2 class="gc-ed-title">六维财务与监管买前安检台</h2>
+<p class="gc-ed-desc">将买前排雷从持仓账本中彻底独立：逐股核查证监会立案与ST退市、业绩亏损与高估泡沫、单季毛利指引背离、大额限售解禁、极端高乖离派发及微盘庄股流动性红线。</p>
+</div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd">
+<span>当前焦点股六维深度排雷报告</span>
+<span class="v330-badge indigo">点击下方全池列表或左侧观察池可切换体检标的</span>
+</div>
+<div id="gcRiskStockCard"></div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd">
+<span>证监会公告状态核验 &amp; 易混代码防敲错查询</span>
+<span class="v330-badge danger">严区分：已戴帽ST / 立案未结案非ST / 旧案已结案</span>
+</div>
+<div class="port-add-bar" style="margin-top:0;margin-bottom:10px;">
+<input type="text" class="input-box num" id="inpRegCheck" placeholder="输入代码或名称核验（如：873593、603607 国联股份、000877、嘉和美康、维康药业）" style="height:28px;">
+<button type="button" class="ctrl-btn primary" id="btnRunRegCheck">核验代码与监管状态</button>
+</div>
+<div id="regCheckResultBox" style="margin-bottom:10px;display:none;"></div>
+<div class="reg-ledger-grid" id="regLedgerGrid"></div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd">
+<span>全池 57 股红黄绿三级排雷全景榜</span>
+<span class="v330-badge ok">按风险严重度由高到低排列</span>
+</div>
+<div id="gcRiskScannerBox"></div>
+</div>
+</div>
+</div>
+<div class="view-panel" id="viewThemes">
+<div class="v340-scroll-pane">
+<div class="gc-editorial-header gc-banner-surface">
+<img data-gc-art="compass" alt="板块罗盘" class="gc-spot-art">
+<div class="gc-ed-copy">
+<div class="gc-ed-eyebrow">SECTOR &amp; CONCEPT TAXONOMY · 对标东方财富 / 同花顺三级分类</div>
+<h2 class="gc-ed-title">行业细分(10) × 热门概念(10) × 市场风格(4) 波段轮动矩阵</h2>
+<p class="gc-ed-desc">先从热力墙识别资金回流与处于「低吸窗口」的细分方向，再按统一 20 日箱体低吸带与整手止盈规则筛选板块内核心标的，不追高乖离连板妖股。</p>
+</div>
+<img data-gc-art="banner" alt="观潮潮汐通道" class="gc-banner-art-bg">
+</div>
+<div class="v330-card">
+<div class="v330-card-hd">
+<span>24 大细分板块实时涨跌与波段阶段热力墙（点击任一板块砖块可单独锁定查看成分股）</span>
+<span class="v330-badge indigo">东财 / 同花顺多维映射</span>
+</div>
+<div id="gcSectorHeatmapBox"></div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
+<span>持仓与国产替代焦点股整手点位速览</span>
+<span class="v330-badge ok">20日有效箱体 + ATR14 统一口径</span>
+</div>
+<div class="v340-holding-grid" id="v340HoldingActionGrid"></div>
+</div>
+<div id="v340ThemeMatrixBox" style="display:flex;flex-direction:column;gap:13px;"></div>
+</div>
+</div>
+<div class="view-panel" id="viewMacroAuction">
+<div class="v330-wrap">
+<div id="v340SentimentSection"></div>
+<div class="v330-macro-grid" id="v330MacroCards"></div>
+<div class="v330-card">
+<div class="v330-card-hd"><span>开盘前 1 小时跨市场因果传导雷达（韩国芯片 / 日经 / 隔夜美股）</span><span class="v330-sub-txt" id="v330GlobalStatus">加载中...</span></div>
+<div id="v330CausalAlerts"></div>
+<table class="v330-table">
+<thead><tr><th>外盘指标</th><th>最新点位</th><th>涨跌幅</th><th>传导板块</th><th>关联A股（点击切图）</th><th>数据时点</th></tr></thead>
+<tbody id="v330CrossMarketBody"></tbody>
+</table>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd"><span>盘前集合竞价（09:15-09:25）/ 尾盘竞价（14:57-15:00）/ 盘后固定价</span><span class="v330-badge ok">时段状态机</span></div>
+<div id="v330AuctionBox"></div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd"><span>四档大单与主动手数统计（≥100万特大 / 20-100万大 / 4-20万中 / &lt;4万小）</span><span class="v330-badge neutral">无逐笔源时诚实留空</span></div>
+<div id="v330OrderFlowBox"></div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd"><span>短视频荐股 4 条硬避坑红线</span><span class="v330-badge danger">微盘庄股过滤</span></div>
+<div class="v330-rules-grid" id="v330DouyinRules"></div>
+</div>
+</div>
+</div>
+<div class="view-panel" id="viewQuantLab">
+<div class="v340-scroll-pane">
+<div class="gc-quant-subnav">
+<span><strong>观潮量化研究中枢：</strong>历史相似 K 线匹配与 GitHub 开源因子组合实证</span>
+<div style="display:flex;gap:6px;flex-wrap:wrap;">
+<button type="button" class="v330-qbtn" data-open-view="viewScreener">全池57股矩阵扫描 →</button>
+<button type="button" class="v330-qbtn" data-open-view="viewBacktest">样本外冻结净值回测 →</button>
+<button type="button" class="v330-qbtn" data-open-view="viewStress">W底压力推演与日历 →</button>
+</div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
+<span>历史相似 K 线形态捕捉引擎（匹配历史上相似波段特征 → 统计 T+1 锁仓后 1/3/5/10 日真实净胜率）</span>
+<span class="v330-badge indigo">11日禁运零未来函数 · 扣0.30%摩擦</span>
+</div>
+<div class="v340-lab-toolbar">
+<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+<label class="muted" style="font-size:11.5px;" for="v340KnnStockSelect">目标标的：</label>
+<select class="ctrl-select num" id="v340KnnStockSelect" style="height:27px;min-width:190px;"></select>
+<button type="button" class="v330-qbtn" data-knn-quick="002081">002081 金螳螂</button>
+<button type="button" class="v330-qbtn" data-knn-quick="000400">000400 许继电气</button>
+<button type="button" class="v330-qbtn" data-knn-quick="688111">688111 金山办公</button>
+<button type="button" class="v330-qbtn" data-knn-quick="688041">688041 海光信息</button>
+<button type="button" class="v330-qbtn" data-knn-quick="601088">601088 中国神华</button>
+</div>
+<div class="seg-group" title="调节五维标准化特征欧氏距离半径">
+<button type="button" class="seg-btn" data-knn-dist="0.65">严格相似(≤0.65σ)</button>
+<button type="button" class="seg-btn active" data-knn-dist="0.85">标准相似(≤0.85σ)</button>
+<button type="button" class="seg-btn" data-knn-dist="1.10">宽泛样本(≤1.10σ)</button>
+</div>
+</div>
+<div id="v340KnnResultBox"></div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
+<span>GitHub 开源经典低共线性 8 因子实时诊断（Microsoft Qlib Alpha158 / WorldQuant Alpha101 / TA）</span>
+<span class="v330-badge ok">单标日线因果时序 · 附开源仓库出处</span>
+</div>
+<div id="v340FactorTableBox"></div>
+</div>
+<div class="v330-card">
+<div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
+<span>自定义多因子组合捕捉 &amp; Bailey-López de Prado 防过拟合回测台</span>
+<span class="v330-badge warn">自动记录多重假设尝试次数 M</span>
+</div>
+<div class="v340-preset-row">
+<button type="button" class="v330-qbtn active" data-factor-preset="box_dip_cmf">预设①：箱体下沿 + CMF资金吸筹（主战）</button>
+<button type="button" class="v330-qbtn" data-factor-preset="alpha54_pinbar">预设②：WorldQuant Alpha#54 探底承接</button>
+<button type="button" class="v330-qbtn" data-factor-preset="oversold_er_revert">预设③：RSI14≤36 低位均值回归</button>
+<button type="button" class="v330-qbtn" data-factor-preset="overfit_demo_warn">预设④：【过拟合警示】堆砌6条件触发红灯</button>
+</div>
+<div class="v340-builder-bar">
+<strong>+ 新增因子条件：</strong>
+<select class="ctrl-select num" id="selNewFactorName" style="height:26px;">
+<option value="RSV20">RSV20 (20日箱体分位 0~1)</option>
+<option value="RESI20">RESI20 (OLS去斜率残差 -0.1~+0.1)</option>
+<option value="IMXD20">IMXD20 (高低极值时序差 -1~+1)</option>
+<option value="ER20">ER20 (考夫曼效率比 0~1)</option>
+<option value="CORD20">CORD20 (量价变动相关度 -1~+1)</option>
+<option value="WVMA20">WVMA20 (量价冲击变异度 0.3~2.5)</option>
+<option value="CMF20">CMF20 (20日佳庆资金流 -1~+1)</option>
+<option value="ALPHA54">ALPHA54 (探底承接反转因子 0~1.5)</option>
+<option value="RSI14">RSI14 (Wilder 14日强弱 0~100)</option>
+<option value="BIAS20">BIAS20 (20日乖离率 小数如 -0.02)</option>
+</select>
+<select class="ctrl-select num" id="selNewFactorOp" style="height:26px;">
+<option value="<=">&lt;= (上限)</option>
+<option value=">=">&gt;= (下限)</option>
+</select>
+<input type="number" class="input-box num" id="inpNewFactorVal" value="0.35" step="0.01" style="max-width:96px;height:26px;">
+<button type="button" class="ctrl-btn primary" id="btnAddCustomFactorRule">加入实测</button>
+<span class="v330-sub-txt">建议保持 ≤3~4 项正交因子，避免自由度过拟合</span>
+</div>
+<div id="v340ComboResultBox"></div>
+</div>
+</div>
+</div>
+<div class="view-panel" id="viewNews">
+<div class="news-toolbar">
+<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+<span class="news-src-pill num" id="newsProviderBadge">7×24 实时电报</span>
+<div class="filter-pills" id="newsFilterPills">
+<button type="button" class="f-pill active" data-nf="all">全部快讯</button>
+<button type="button" class="f-pill" data-nf="imp">重要红标</button>
+<button type="button" class="f-pill" data-nf="pool">关联观察池</button>
+<button type="button" class="f-pill" data-nf="bull">利好共振</button>
+<button type="button" class="f-pill" data-nf="bear">风险提示</button>
+<button type="button" class="f-pill" data-nf="isolated">外盘隔离</button>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+<input type="text" class="input-box" id="inpNewsSearch" placeholder="过滤关键词 / 行业 / 个股..." style="height:26px;width:175px;">
+<button type="button" class="ctrl-btn primary" id="btnSyncNews">刷新电报</button>
+</div>
+</div>
+<details class="gc-quiet-details">
+<summary>因果防误配沙盒自检（可选展开：实测外盘与重名实体隔离能力）</summary>
+<div class="news-sim-bar">
+<input type="text" class="input-box" id="inpSimFlash" placeholder="输入任意快讯文本测试因果映射（如：英伟达反弹，美银上调目标价）" style="height:25px;font-size:11px;">
+<button type="button" class="ctrl-btn" id="btnTestSimFlash">注入测试</button>
+<button type="button" class="ctrl-btn" id="btnPresetNvidia">测英伟达+投行</button>
+<button type="button" class="ctrl-btn" id="btnPresetDelhi">测海外同名隔离</button>
+<button type="button" class="ctrl-btn" id="btnResetFlashes">恢复实时流</button>
+</div>
+</details>
+<div class="news-full-scroll">
+<div id="regimeDecisionDeck"></div>
+<div class="news-desk">
+<div class="news-stream" id="newsTimelineList"></div>
+<div class="news-quant-rail">
+<div class="sub-card" id="newsThermoBox"></div>
+<div class="sub-card" id="newsResonanceBox"></div>
+<div class="sub-card" id="newsRiskBox"></div>
+</div>
+</div>
+</div>
+</div>
+<div class="view-panel" id="viewScreener">
+<div class="scroll-view">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+<strong style="font-size:13px;" id="screenerTitle">全市场跨 30 申万一级行业 57 股波段扫描矩阵</strong>
+<div style="display:flex;gap:6px;flex-wrap:wrap;">
+<select class="ctrl-select" id="scrIndustry"><option value="ALL">全部行业</option></select>
+<select class="ctrl-select" id="scrSort">
+<option value="priority">按信号优先级</option>
+<option value="qscore_desc">九因子质量分降序</option>
+<option value="rsi_sweet">RSI14 黄金回踩区(42~62)</option>
+<option value="rsi_desc">RSI14 强弱降序</option>
+<option value="ret1_desc">当日涨幅降序</option>
+<option value="bias_asc">低乖离优先</option>
+<option value="rs_desc">20日超额 RS20</option>
+<option value="div_desc">股息率降序</option>
+</select>
+</div>
+</div>
+<table class="data-table">
+<thead>
+<tr>
+<th>标的 / 申万行业</th>
+<th class="r">现价</th>
+<th class="r">涨跌幅</th>
+<th class="r">Bias20</th>
+<th class="r">RSI14</th>
+<th class="r">3日回撤</th>
+<th class="r">RS20</th>
+<th class="r">质量分</th>
+<th class="r">PE / 股息</th>
+<th>波段门控与假阳性核验</th>
+</tr>
+</thead>
+<tbody id="screenerBody"></tbody>
+</table>
+</div>
+</div>
+<div class="view-panel" id="viewBacktest">
+<div class="scroll-view">
+<div class="split-2">
+<div class="sub-card">
+<div class="sec-title"><span>零未来函数净值曲线（09-07 冻结样本外验证）</span><span class="num celadon">箱体低吸 +3.74% vs 上证 -11.84%</span></div>
+<div class="eq-box"><canvas id="equityCanvas"></canvas></div>
+</div>
+<div class="sub-card">
+<div class="sec-title"><span>分层回测核心指标（双边成本 0.30% · T+1）</span></div>
+<table class="data-table">
+<thead><tr><th>策略分段</th><th class="r">笔数</th><th class="r">胜率</th><th class="r">最差单笔</th><th class="r">最大回撤</th></tr></thead>
+<tbody id="btSummaryBody"></tbody>
+</table>
+</div>
+</div>
+<div class="sub-card">
+<div class="sec-title"><span>22 笔历史撮合交割明细（点击跳转图表回放买卖锚点）</span></div>
+<table class="data-table">
+<thead><tr><th>标的</th><th>信号日</th><th>开盘入场</th><th>卖出日</th><th class="r">天数</th><th class="r">净收益</th><th>退出原因</th></tr></thead>
+<tbody id="tradesBody"></tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="view-panel" id="viewStress">
+<div class="scroll-view">
+<div class="sub-card" style="margin-bottom:12px;">
+<div class="sec-title"><span>上证 W 底压力推演器（拖动模拟指数波动，联动全池门控与持仓止损）</span><span class="num cinnabar" id="stressReadout">偏离 0.0%</span></div>
+<div class="stress-bar">
+<input type="range" id="stressSlider" min="-5.5" max="4.5" step="0.1" value="0">
+<button type="button" class="ctrl-btn" data-sh="-4.9">破左脚 3454</button>
+<button type="button" class="ctrl-btn" data-sh="-2.2">探右脚 3552</button>
+<button type="button" class="ctrl-btn primary" data-sh="0">实盘基线</button>
+<button type="button" class="ctrl-btn" data-sh="1.3">过颈线 3680</button>
+</div>
+<div id="stressAdvice" style="font-size:12px;color:var(--ink-2);line-height:1.55;"></div>
+</div>
+<div class="split-2">
+<div class="sub-card">
+<div class="sec-title"><span>12 月重要会议、指数调仓与解禁日历</span></div>
+<div id="riskCalContainer" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
+</div>
+<div class="sub-card">
+<div class="sec-title"><span>前序策略判断实盘复盘记录</span></div>
+<div id="truthAuditContainer" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<div class="pane-resizer v-resizer" id="resizerRight" title="左右拖拽调节右栏宽度（双击恢复默认宽度）" aria-label="右栏宽度分隔条"></div>
+<aside class="pane" id="paneRight">
+<div class="right-scroll">
+<div class="card-sec">
+<div class="sec-title">
+<span id="rStockTitle">迈瑞医疗 (300760)</span>
+<span class="num muted" id="rBookStatus">五档盘口</span>
+</div>
+<div class="book-meta-strip num" id="rBookHeaderStrip"></div>
+<div class="book-grid num" id="orderBookBox"></div>
+</div>
+<div class="card-sec">
+<div class="sec-title"><span>实时盘口快照</span><span class="num muted" id="rBoardTag">创业板(±20%)</span></div>
+<div class="kv-grid num" id="kvSnapshot"></div>
+</div>
+<div class="card-sec">
+<div class="sec-title"><span>统一箱体波段点位与整手指令</span><button type="button" class="tele-mini-btn" data-open-view="viewPortfolio">持仓台 →</button></div>
+<div id="rUnifiedSwingPlanBox"></div>
+<details class="gc-quiet-details" style="margin-top:6px;">
+<summary>展开九因子评分与六道门分项核验</summary>
+<div class="exec-box" id="execBoxCard" style="margin-top:6px;">
+<div class="exec-verdict">
+<span id="rVerdictLabel">持仓守线中</span>
+<span class="num" id="rGateScore">5/6 门控</span>
+</div>
+<div class="qscore-row num" id="rQualityBar"></div>
+<div class="fp-flags" id="rFalsePosFlags"></div>
+<div id="rTrigText" style="color:var(--ink-2);font-size:11.5px;"></div>
+<div class="stop-strip num">
+<span>参考硬止损：<strong class="cinnabar" id="rStopPx">178.25</strong></span>
+<span>距现价：<strong id="rStopDist">-5.29%</strong></span>
+</div>
+</div>
+<div class="gate-list" id="gateList" style="margin-top:6px;"></div>
+</details>
+</div>
+<div class="card-sec">
+<div class="sec-title"><span>分时成交明细</span><span class="num muted" id="rTickHint">B外盘 / S内盘</span></div>
+<div class="tick-box num" id="tickDetailBox"></div>
+</div>
+<div class="card-sec">
+<div class="sec-title"><span>个股与行业联动电报</span><button type="button" class="tele-mini-btn" id="btnJumpNewsTab">更多 →</button></div>
+<div id="rStockRegimeBox"></div>
+<div class="stock-news-mini" id="rStockNewsBox"></div>
+</div>
+</div>
+</aside>
+</main>
+</div>
+<div class="elder-shell" id="elderShell" style="display:none;" aria-label="观潮长辈关怀大字版">
+<header class="elder-header" id="elderStickyHeader">
+<div class="elder-brand">
+<span class="elder-seal gc-crest-wrap"><img data-gc-art="crest" alt="观潮" class="gc-crest-img"></span>
+<div>
+<div class="elder-title">观潮 · 长辈极简看盘台 v4.0</div>
+<div class="elder-sub">贴合中国银河证券与同花顺阅读习惯 · 清晰看持仓买卖点、外盘防坑与正式公告</div>
+</div>
+</div>
+<div class="elder-top-actions">
+<button type="button" class="elder-btn voice" id="btnElderSpeakAll">🔊 朗读今日大事</button>
+<button type="button" class="elder-btn" id="btnElderFontToggle">字号：特大(24px)</button>
+<button type="button" class="elder-btn back" id="btnExitElder">返回专业版</button>
+</div>
+</header>
+<nav class="elder-nav" id="elderNavTabs" aria-label="长辈版章节快速定位">
+<button type="button" class="elder-tab active" data-etab="elderHoldings">① 家庭持仓与大盘温度 ↓</button>
+<button type="button" class="elder-tab" data-etab="elderAntiTrap">② 外盘与防坑 ↓</button>
+<button type="button" class="elder-tab" data-etab="elderNews">③ 重要财经大事 ↓</button>
+<button type="button" class="elder-tab" data-etab="elderSafety">④ 公告排雷核验 ↓</button>
+</nav>
+<div class="elder-read-anchor" id="elderReadAnchor" aria-hidden="true">▲ 刚才读到这里（接着往下看）</div>
+<main class="elder-main">
+<section class="elder-panel active" id="elderHoldings">
+<div class="elder-market-banner" id="elderMarketBanner"></div>
+<div class="elder-section-heading">一、家庭持仓与整手加减仓提醒（自动记住股数与含费成本）</div>
+<div class="elder-cards-stack" id="elderPortfolioCards"></div>
+<div class="elder-section-heading" style="margin-top:24px;">常看大盘蓝筹与高股息龙头今日参考</div>
+<div class="elder-bluechip-grid" id="elderBluechipGrid"></div>
+</section>
+<section class="elder-panel active" id="elderAntiTrap">
+<div class="elder-section-heading">二、盘前外盘风向与避坑指标（巴菲特指标 · 亚太芯片传导 · 防短视频荐股坑）</div>
+<div id="elderAntiTrapPanel"></div>
+</section>
+<section class="elder-panel active" id="elderNews">
+<div class="elder-section-heading">三、今日重要财经公告与研报摘要（点击可语音慢速播报）</div>
+<div class="elder-cards-stack" id="elderNewsList"></div>
+</section>
+<section class="elder-panel active" id="elderSafety">
+<div class="elder-section-heading">四、证监会公告排雷与防敲错代码查询</div>
+<div class="elder-search-card">
+<div style="font-weight:700;margin-bottom:8px;">查一查股票有没有立案调查、戴帽（ST）或容易看串行的代码：</div>
+<div class="elder-search-row">
+<input type="text" class="elder-input" id="inpElderSafetyCheck" placeholder="输入代码或股票名字，如：000877、嘉和美康、920593、603607">
+<button type="button" class="elder-btn voice" id="btnElderSafetyCheck">帮我查一查</button>
+</div>
+<div class="elder-preset-row" id="elderPresetRow">
+<span style="font-size:0.82em;color:#6B5E51;font-weight:700;">点一下直接查：</span>
+<button type="button" class="elder-preset-chip" data-epreset="000877">查 ST天山(000877)</button>
+<button type="button" class="elder-preset-chip" data-epreset="688246">查 嘉和美康(立案未ST)</button>
+<button type="button" class="elder-preset-chip" data-epreset="300878">查 维康药业(旧案已结)</button>
+<button type="button" class="elder-preset-chip" data-epreset="873593">查 鼎智旧码(873593→920593)</button>
+<button type="button" class="elder-preset-chip" data-epreset="603607 国联股份">测敲错码拦截(603607)</button>
+</div>
+<div id="elderSafetyResult" style="margin-top:12px;display:none;"></div>
+</div>
+<div class="elder-cards-stack" id="elderSafetyCards"></div>
+</section>
+</main>
+<aside class="elder-scroll-dock" id="elderScrollDock" aria-label="长辈大按钮辅助翻页器">
+<div class="elder-scroll-progress num" id="elderScrollProgress">第 1 屏</div>
+<button type="button" class="elder-page-btn" id="btnElderPageUp">▲ 上翻半页</button>
+<button type="button" class="elder-page-btn primary-down" id="btnElderPageDown">▼ 下翻半页</button>
+<button type="button" class="elder-page-btn top-btn" id="btnElderScrollTop">⤒ 回到顶部</button>
+</aside>
+</div>
+<div class="gc-orb-wrap" id="coachOrbWrap">
+<button type="button" class="gc-orb-btn" id="coachFab" title="打开观潮实战讲堂（点击右上 × 可彻底关闭悬浮球）" aria-label="打开观潮波段讲堂">
+<img data-gc-art="mentor" alt="观潮导师" class="gc-orb-img">
+</button>
+<button type="button" class="gc-orb-close" id="btnDismissOrb" title="彻底隐藏悬浮球（随时可在顶部「观潮讲堂」重新唤起）" aria-label="关闭悬浮球">×</button>
+</div>
+<aside class="coach-card gc-academy-card" id="coachCard" aria-label="观潮波段实战讲堂面板">
+<div class="coach-top">
+<div class="coach-mode-tabs" id="coachModeTabs">
+<button type="button" class="active" data-cm="tour">24讲课堂</button>
+<button type="button" class="data-cm-btn" data-cm="page">本页速讲</button>
+<button type="button" class="data-cm-btn" data-cm="dict">18项精讲</button>
+<button type="button" class="data-cm-btn" data-cm="stock">当前诊股</button>
+</div>
+<div class="coach-actions">
+<button type="button" class="coach-mini-btn" id="btnCoachVoice" title="开启中文语音朗读">🔈 朗读</button>
+<button type="button" class="coach-mini-btn" id="btnCoachClose" title="收起为右下角小悬浮球">— 收起</button>
+<button type="button" class="coach-mini-btn gc-danger-mini" id="btnCoachHideOrb" title="彻底关闭并隐藏悬浮球">✕ 彻底关闭</button>
+</div>
+</div>
+<div class="gc-chapter-bar" id="coachChapterPills">
+<button type="button" class="active" data-chap="all">全部(24)</button>
+<button type="button" data-chap="ch1">①总纲盘口</button>
+<button type="button" data-chap="ch2">②日线/分时线</button>
+<button type="button" data-chap="ch3">③持仓整手</button>
+<button type="button" data-chap="ch4">④24板块轮动</button>
+<button type="button" data-chap="ch5">⑤六维排雷</button>
+<button type="button" data-chap="ch6">⑥情绪量化</button>
+</div>
+<div class="coach-body-wrap">
+<div class="coach-avatar-col">
+<div id="coachAvatarSlot"></div>
+<span class="coach-name-tag">观潮导师</span>
+<div class="coach-wave" id="coachWave"><span></span><span></span><span></span></div>
+</div>
+<div class="coach-text-col">
+<div class="coach-step-badge num" id="coachBadge">第 1/24 讲</div>
+<div class="coach-title" id="coachTitle">先看潮汐再下水：上证 MA20 / MA10 仓位总闸门</div>
+<div class="coach-desc" id="coachBody"></div>
+</div>
+</div>
+<div class="coach-foot">
+<div class="coach-tour-nav" id="coachTourNav">
+<button type="button" class="ctrl-btn" id="btnCoachPrev">← 上一讲</button>
+<span class="num muted" style="font-size:11px;" id="coachStepIndicator">1 / 24</span>
+<button type="button" class="ctrl-btn primary" id="btnCoachNext">下一讲 →</button>
+</div>
+<div class="coach-dict-chips" id="coachDictChips">
+<button type="button" class="active" data-dk="actionlines">日线/分时四条线</button>
+<button type="button" class="active-dk" data-dk="rollover">冲高回落防守</button>
+<button type="button" data-dk="trimlots">3成整手止盈</button>
+<button type="button" data-dk="sectors24">24板块联动法</button>
+<button type="button" data-dk="risk6d">六维买前排雷</button>
+<button type="button" data-dk="sentiment">中美透明情绪</button>
+<button type="button" data-dk="knn">K-NN相似K线</button>
+<button type="button" data-dk="overfit">防过拟合三色灯</button>
+<button type="button" data-dk="vwap">分时VWAP均价</button>
+<button type="button" data-dk="crosshair">筹码峰CYQ</button>
+<button type="button" data-dk="jin10">电报位置过滤</button>
+<button type="button" data-dk="falsepos">假突破与漏判</button>
+<button type="button" data-dk="wbottom">上证W底坐标</button>
+<button type="button" data-dk="rules">低吸vs追高</button>
+<button type="button" data-dk="bias20">Bias20乖离率</button>
+<button type="button" data-dk="orderbook">五档与委比</button>
+<button type="button" data-dk="rsi">Wilder RSI14</button>
+<button type="button" data-dk="lotfee">5元底佣与保本</button>
+</div>
+</div>
+</aside>
 <div class="toast" id="toastEl"></div>
-
 <script src="data/radar_meta_a.js"></script>
 <script src="data/radar_meta_b.js"></script>
 <script src="data/radar_bars_1.js"></script>
@@ -761,12 +784,14 @@
 <script src="data/radar_v340_a.js"></script>
 <script src="data/radar_v340_b.js"></script>
 <script src="data/radar_v340_c.js"></script>
+<script src="assets/guanchao_art.js"></script>
 <script src="assets/feed_engine.js"></script>
 <script src="assets/news_engine.js"></script>
 <script src="assets/ashare_ledger.js"></script>
 <script src="assets/macro_auction_engine.js"></script>
 <script src="assets/regime_advisor.js"></script>
 <script src="assets/swing_quant_engine.js"></script>
+<script src="assets/guanchao_boards_risk.js"></script>
 <script src="assets/terminal_ui.js"></script>
 <script src="assets/coach_daxiao.js"></script>
 <script src="assets/v330_controller.js"></script>
