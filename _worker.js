@@ -14,14 +14,233 @@ headers: Object.assign({
 }, CORS_HEADERS, extraHeaders)
 });
 }
+/* @generated:symbol_resolver:begin — 由 scripts/sync_worker.js 从 assets/symbol_resolver.js 生成，勿在此处手改 */
+const GuanChaoSymbols = (function () {
+  const INDEX_REGISTRY = {
+    sh000001: { symbol: "sh000001", exchange: "sh", code: "000001", name: "上证指数", longName: "上证综合指数" },
+    sz399001: { symbol: "sz399001", exchange: "sz", code: "399001", name: "深证成指", longName: "深证成份指数" },
+    sz399006: { symbol: "sz399006", exchange: "sz", code: "399006", name: "创业板指", longName: "创业板指数" },
+    sh000300: { symbol: "sh000300", exchange: "sh", code: "000300", name: "沪深300", longName: "沪深300指数" }
+  };
+  const INDEX_KEYS = ["sh000001", "sz399001", "sz399006", "sh000300"];
+
+  // 单日跳变上限（%）：超过即视为脏数据。指数取 12%，个股取 35%（北交所 ±30% 之上留余量）。
+  const JUMP_LIMIT_PCT = { index: 12, stock: 35 };
+
+  const EM_MARKET = { sh: "1", sz: "0", bj: "0" };
+  const VENDOR_SUFFIX = { sh: "SH", sz: "SZ", bj: "BJ" };
+  const SUFFIX_TO_EXCHANGE = { SH: "sh", SS: "sh", SZ: "sz", BJ: "bj" };
+
+  function fail(reason) {
+    return { ok: false, reason: reason, symbol: null, exchange: null, code: null, kind: null, stateKey: null, emSecid: null, name: null, ambiguous: false };
+  }
+
+  // 沪市 000xxx 与深市 399xxx 号段只发行指数。
+  function isIndexSegment(exchange, code) {
+    return (exchange === "sh" && /^000\d{3}$/.test(code)) || (exchange === "sz" && /^399\d{3}$/.test(code));
+  }
+
+  function exchangeOfStockCode(code) {
+    if (/^92/.test(code) || /^[84]/.test(code)) return "bj";
+    if (/^[659]/.test(code)) return "sh";
+    return "sz";
+  }
+
+  function build(exchange, code, ambiguous) {
+    const symbol = exchange + code;
+    const isIndex = isIndexSegment(exchange, code);
+    const reg = INDEX_REGISTRY[symbol];
+    return {
+      ok: true,
+      reason: null,
+      symbol: symbol,
+      exchange: exchange,
+      code: code,
+      kind: isIndex ? "index" : "stock",
+      stateKey: isIndex ? symbol : code,
+      emSecid: EM_MARKET[exchange] + "." + code,
+      name: reg ? reg.name : null,
+      ambiguous: Boolean(ambiguous)
+    };
+  }
+
+  /**
+   * @param {string|number} raw  "sh000001" | "000001.SZ" | "600519" | 600519 …
+   * @param {{kind?: "index"|"stock", ambiguousDefault?: "index"|"stock"}} [opts]
+   *   kind: 调用方明确知道自己要指数还是个股时传入；
+   *   ambiguousDefault: 裸码 000001/000300 且未给 kind 时的取向，默认 "stock"。
+   */
+  function resolveCanonicalSymbol(raw, opts) {
+    const o = opts || {};
+    let text;
+    if (typeof raw === "number") {
+      if (!Number.isInteger(raw)) return fail("not_a_code");
+      text = String(raw);
+    } else if (typeof raw === "string") {
+      text = raw.trim();
+    } else {
+      return fail("not_a_code");
+    }
+    if (!text) return fail("empty");
+
+    let exchange = null;
+    let code = null;
+    const prefixed = text.match(/^(sh|sz|bj)(\d{6})$/i);
+    const suffixed = text.match(/^(\d{6})\.([A-Za-z]{2})$/);
+    if (prefixed) {
+      exchange = prefixed[1].toLowerCase();
+      code = prefixed[2];
+    } else if (suffixed) {
+      exchange = SUFFIX_TO_EXCHANGE[suffixed[2].toUpperCase()] || null;
+      code = suffixed[1];
+      if (!exchange) return fail("unknown_suffix");
+    } else if (/^\d{6}$/.test(text)) {
+      code = text;
+    } else {
+      return fail("not_a_code");
+    }
+
+    if (exchange) {
+      const res = build(exchange, code, false);
+      if (o.kind && o.kind !== res.kind) return fail("kind_mismatch");
+      return res;
+    }
+
+    // 裸码：399xxx 只可能是深市指数；000xxx 中与沪市指数重号的才有歧义。
+    if (/^399\d{3}$/.test(code)) {
+      if (o.kind === "stock") return fail("kind_mismatch");
+      return build("sz", code, false);
+    }
+    const collidesWithIndex = Boolean(INDEX_REGISTRY["sh" + code]);
+    if (o.kind === "index") {
+      if (!/^000\d{3}$/.test(code)) return fail("kind_mismatch");
+      return build("sh", code, collidesWithIndex);
+    }
+    if (collidesWithIndex && o.kind !== "stock" && o.ambiguousDefault === "index") {
+      return build("sh", code, true);
+    }
+    return build(exchangeOfStockCode(code), code, collidesWithIndex);
+  }
+
+  function isIndexKey(key) {
+    return typeof key === "string" && Object.prototype.hasOwnProperty.call(INDEX_REGISTRY, key);
+  }
+
+  function stateKeyOf(raw) {
+    const r = resolveCanonicalSymbol(raw);
+    return r.ok ? r.stateKey : null;
+  }
+
+  function toTencentSymbol(raw) {
+    const r = resolveCanonicalSymbol(raw);
+    return r.ok ? r.symbol : null;
+  }
+
+  function toVendorCode(raw) {
+    const r = resolveCanonicalSymbol(raw);
+    return r.ok ? r.code + "." + VENDOR_SUFFIX[r.exchange] : null;
+  }
+
+  // 指数没有除权除息，一律走不复权节点；个股默认前复权。
+  function klineAdjFor(raw, requested) {
+    const r = resolveCanonicalSymbol(raw);
+    if (r.ok && r.kind === "index") return "none";
+    return requested === "hfq" || requested === "none" ? requested : "qfq";
+  }
+
+  function isValidBar(b) {
+    if (!b) return false;
+    const vals = [b.o, b.h, b.l, b.c];
+    for (let i = 0; i < vals.length; i++) {
+      if (typeof vals[i] !== "number" || !Number.isFinite(vals[i]) || vals[i] <= 0) return false;
+    }
+    return b.h >= b.l;
+  }
+
+  /**
+   * 写入任何 K 线缓存之前的防呆门卫。
+   * @param {Array<{d:string,o:number,h:number,l:number,c:number}>} bars 升序
+   * @param {{kind?:string, refClose?:number, period?:string, allowJump?:boolean}} opts
+   *   refClose: 已知可信的基准收盘（实时行情昨收，或内置日线末根）；
+   *   allowJump: 新股首日 / 恢复上市等确实不设涨跌幅的情形由调用方显式放行。
+   */
+  function sanityGateBars(bars, opts) {
+    const o = opts || {};
+    const kind = o.kind === "index" ? "index" : "stock";
+    const limit = JUMP_LIMIT_PCT[kind];
+    const result = { ok: true, reason: null, detail: "", kind: kind, limitPct: limit, deviationPct: null, refChecked: false };
+    function reject(reason, detail) {
+      result.ok = false;
+      result.reason = reason;
+      result.detail = detail;
+      return result;
+    }
+    if (!Array.isArray(bars) || bars.length === 0) return reject("empty", "K线序列为空");
+    for (let i = 0; i < bars.length; i++) {
+      if (!isValidBar(bars[i])) return reject("bad_bar", "第 " + (i + 1) + " 根K线含非法价格（" + (bars[i] && bars[i].d) + "）");
+    }
+    const last = bars[bars.length - 1];
+    const ref = Number(o.refClose);
+    if (Number.isFinite(ref) && ref > 0) {
+      result.refChecked = true;
+      result.deviationPct = +((last.c / ref - 1) * 100).toFixed(2);
+      if (!o.allowJump && Math.abs(result.deviationPct) > limit) {
+        return reject(
+          "ref_close_mismatch",
+          "末根收盘 " + last.c + " 相对基准收盘 " + ref + " 偏离 " + result.deviationPct + "%，超过" + (kind === "index" ? "指数" : "个股") + " ±" + limit + "% 门限，疑似串码或脏数据"
+        );
+      }
+    }
+    // 周/月/分钟线的相邻收盘可以合理地超过单日门限，只对日线查序列内跳变。
+    const period = o.period || "day";
+    if (period === "day" && !o.allowJump) {
+      for (let i = 1; i < bars.length; i++) {
+        const movePct = (bars[i].c / bars[i - 1].c - 1) * 100;
+        if (Math.abs(movePct) > limit) {
+          return reject("inner_jump", bars[i].d + " 单日收盘跳变 " + movePct.toFixed(2) + "%（" + bars[i - 1].c + " → " + bars[i].c + "），超过 ±" + limit + "% 门限");
+        }
+      }
+    }
+    return result;
+  }
+
+  // 4.1 起边缘接口在响应里回写解析后的身份；若与请求不符，直接判脏。
+  function assertSameInstrument(requested, response) {
+    const want = resolveCanonicalSymbol(requested);
+    if (!want.ok) return { ok: false, reason: "bad_request_symbol" };
+    const got = response && response.symbol;
+    if (!got) return { ok: true, reason: "identity_absent" };
+    if (String(got).toLowerCase() !== want.symbol) return { ok: false, reason: "identity_mismatch", want: want.symbol, got: String(got) };
+    if (response.kind && response.kind !== want.kind) return { ok: false, reason: "kind_mismatch", want: want.kind, got: response.kind };
+    return { ok: true, reason: null };
+  }
+
+  return {
+    VERSION: "4.1.0",
+    INDEX_REGISTRY: INDEX_REGISTRY,
+    INDEX_KEYS: INDEX_KEYS,
+    JUMP_LIMIT_PCT: JUMP_LIMIT_PCT,
+    resolveCanonicalSymbol: resolveCanonicalSymbol,
+    isIndexKey: isIndexKey,
+    stateKeyOf: stateKeyOf,
+    toTencentSymbol: toTencentSymbol,
+    toVendorCode: toVendorCode,
+    klineAdjFor: klineAdjFor,
+    sanityGateBars: sanityGateBars,
+    assertSameInstrument: assertSameInstrument
+  };
+})();
+/* @generated:symbol_resolver:end */
+// 行情、逐笔等接口：裸码一律按个股解析（指数必须显式带 sh/sz 前缀）。
 function toMarketCode(code) {
-const raw = String(code || "").trim().toLowerCase();
-if (/^(?:sh|sz|bj)\d{6}$/.test(raw)) return raw;
-const c = raw.replace(/^(?:sh|sz|bj)/i, "");
-if (!/^\d{6}$/.test(c)) return null;
-if (/^(?:6|5|9)/.test(c) && !/^92/.test(c)) return "sh" + c;
-if (/^(?:8|4|92)/.test(c)) return "bj" + c;
-return "sz" + c;
+const r = GuanChaoSymbols.resolveCanonicalSymbol(code);
+return r.ok ? r.symbol : null;
+}
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isIsoDate(text) {
+if (!ISO_DATE_RE.test(text)) return false;
+const t = Date.parse(text + "T00:00:00Z");
+return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === text;
 }
 function defaultPortfolioPayload(account) {
 return {
@@ -297,13 +516,30 @@ return jsonResponse({ ok: false, error: String(e2) }, 502);
 }
 }
 }
+function parseTencentKlineRows(rows) {
+return (Array.isArray(rows) ? rows : [])
+.map((a) => ({ d: String(a[0]), o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] }))
+.filter((b) => Number.isFinite(b.o) && Number.isFinite(b.c) && Number.isFinite(b.h) && Number.isFinite(b.l));
+}
 async function handleKline(url) {
 const code = url.searchParams.get("code") || "";
 const period = url.searchParams.get("period") || "day";
-const adj = url.searchParams.get("adj") || "qfq";
-const count = Math.min(240, Math.max(20, parseInt(url.searchParams.get("count") || "120", 10)));
-const sym = toMarketCode(code);
-if (!sym) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+// 4.1 之前的前端对指数发裸码 000001 / 000300；K 线接口对这两个歧义码按指数解析并在响应里标注，
+// 新前端一律发带前缀的规范符号，不依赖这条兼容分支。
+const inst = GuanChaoSymbols.resolveCanonicalSymbol(code, { ambiguousDefault: "index" });
+if (!inst.ok) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+const sym = inst.symbol;
+const identity = { code, symbol: sym, kind: inst.kind, ambiguous: inst.ambiguous };
+const start = url.searchParams.get("start");
+const end = url.searchParams.get("end");
+const ranged = Boolean(start || end);
+if (ranged && (!start || !end || !isIsoDate(start) || !isIsoDate(end) || start > end)) {
+return jsonResponse({ ok: false, error: "invalid_range" }, 400);
+}
+const count = ranged
+? 800
+: Math.min(240, Math.max(20, parseInt(url.searchParams.get("count") || "120", 10) || 120));
+const asOf = new Date().toISOString();
 try {
 if (period === "5d") {
 const fdUrl = `https://web.ifzq.gtimg.cn/appstock/app/day/query?code=${sym}`;
@@ -311,7 +547,7 @@ const r = await fetch(fdUrl);
 const j = await r.json();
 const stockData = j && j.data && j.data[sym];
 const days = (stockData && Array.isArray(stockData.data)) ? stockData.data : [];
-return jsonResponse({ ok: true, code, period: "5d", days });
+return jsonResponse(Object.assign({ ok: true }, identity, { period: "5d", days, asOf, source: "tencent_day_query" }));
 }
 if (/^(15m|30m|60m)$/.test(period)) {
 const mMap = { "15m": "m15", "30m": "m30", "60m": "m60" };
@@ -319,21 +555,22 @@ const mUrl = `https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${sym},${mMa
 const r = await fetch(mUrl);
 const j = await r.json();
 const rows = (j && j.data && j.data[sym] && j.data[sym][mMap[period]]) || [];
-const bars = rows.map((a) => ({ d: String(a[0]), o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] }));
-return jsonResponse({ ok: true, code, period, adj, bars });
+return jsonResponse(Object.assign({ ok: true }, identity, { period, adj: "none", bars: parseTencentKlineRows(rows), asOf, source: "tencent_mkline" }));
 }
 const pKey = period === "week" ? "week" : (period === "month" ? "month" : "day");
-const adjParam = adj === "hfq" ? "hfq" : (adj === "none" ? "" : "qfq");
-const fqUrl = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},${pKey},,,${count},${adjParam}`;
+const adjMode = GuanChaoSymbols.klineAdjFor(sym, url.searchParams.get("adj") || "qfq");
+const adjParam = adjMode === "none" ? "" : adjMode;
+const fqUrl = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},${pKey},${ranged ? start : ""},${ranged ? end : ""},${count},${adjParam}`;
 const r = await fetch(fqUrl);
 const j = await r.json();
 const node = j && j.data && j.data[sym];
 const fieldName = adjParam ? (adjParam + pKey) : pKey;
 const rows = (node && (node[fieldName] || node[pKey])) || [];
-const bars = rows.map((a) => ({ d: String(a[0]), o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] }));
-return jsonResponse({ ok: true, code, period: pKey, adj: adjParam || "none", bars });
+const payload = Object.assign({ ok: true }, identity, { period: pKey, adj: adjMode, bars: parseTencentKlineRows(rows), asOf, source: "tencent_fqkline" });
+if (ranged) payload.range = { start, end };
+return jsonResponse(payload);
 } catch (e) {
-return jsonResponse({ ok: false, error: String(e) }, 502);
+return jsonResponse(Object.assign({ ok: false }, identity, { error: String(e) }), 502);
 }
 }
 async function handleDeals(url) {
@@ -430,6 +667,7 @@ refreshDefaultMs: 1000,
 defaultPollMs: 1000,
 kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
 assetsBound: Boolean(env && env.ASSETS),
+symbolResolver: GuanChaoSymbols.VERSION,
 endpoints: ["/api/health", "/api/quotes", "/api/portfolio", "/api/global", "/api/kline", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
