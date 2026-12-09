@@ -55,6 +55,7 @@
 <option value="10000">10s 刷新</option>
 <option value="0">暂停轮询</option>
 </select>
+<button type="button" class="ctrl-btn" id="btnTutorial" title="零基础引导教程与本页速查（快捷键 ?）">? 教程</button>
 <button type="button" class="ctrl-btn coach-toggle" id="btnCoachToggle" title="展开或唤起观潮波段讲堂"><span class="coach-dot"></span>观潮讲堂</button>
 <button type="button" class="ctrl-btn" id="btnPolarity">红涨绿跌</button>
 <button type="button" class="ctrl-btn" id="btnTheme">夜读墨本</button>
@@ -709,10 +710,10 @@
 </aside>
 </div>
 <div class="gc-orb-wrap" id="coachOrbWrap">
-<button type="button" class="gc-orb-btn" id="coachFab" title="打开观潮实战讲堂（点击右上 × 可彻底关闭悬浮球）" aria-label="打开观潮波段讲堂">
+<button type="button" class="gc-orb-btn" id="coachFab" title="打开观潮实战讲堂（点击右上 × 停靠到屏幕右缘）" aria-label="打开观潮波段讲堂">
 <img data-gc-art="mentor" alt="观潮导师" class="gc-orb-img">
 </button>
-<button type="button" class="gc-orb-close" id="btnDismissOrb" title="彻底隐藏悬浮球（随时可在顶部「观潮讲堂」重新唤起）" aria-label="关闭悬浮球">×</button>
+<button type="button" class="gc-orb-close" id="btnDismissOrb" title="停靠到屏幕右缘（随时可从右缘书签或顶部「? 教程」拉出）" aria-label="停靠讲堂到右缘">×</button>
 </div>
 <aside class="coach-card gc-academy-card" id="coachCard" aria-label="观潮波段实战讲堂面板">
 <div class="coach-top">
@@ -725,7 +726,7 @@
 <div class="coach-actions">
 <button type="button" class="coach-mini-btn" id="btnCoachVoice" title="开启中文语音朗读">🔈 朗读</button>
 <button type="button" class="coach-mini-btn" id="btnCoachClose" title="收起为右下角小悬浮球">— 收起</button>
-<button type="button" class="coach-mini-btn gc-danger-mini" id="btnCoachHideOrb" title="彻底关闭并隐藏悬浮球">✕ 彻底关闭</button>
+<button type="button" class="coach-mini-btn gc-danger-mini" id="btnCoachHideOrb" title="停靠到屏幕右缘，只留一条窄书签，可随时拉出">停靠右缘</button>
 </div>
 </div>
 <div class="gc-chapter-bar" id="coachChapterPills">
@@ -799,6 +800,7 @@
 <script src="assets/chart_pipeline.js"></script>
 <script src="assets/terminal_ui.js"></script>
 <script src="assets/coach_daxiao.js"></script>
+<script src="assets/spotlight_tutorial.js"></script>
 <script src="assets/v330_controller.js"></script>
 <script src="assets/v340_controller.js"></script>
 </body>
