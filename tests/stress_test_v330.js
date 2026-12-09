@@ -153,7 +153,9 @@ async function runAll() {
   ok(weekly.length > 10 && weekly.length < bars.length, "Weekly K-line aggregation valid");
   ok(monthly.length >= 6 && monthly.length <= weekly.length, "Monthly K-line aggregation valid");
 
-  const uiJs = fs.readFileSync(path.join(__dirname, "../assets/terminal_ui.js"), "utf8");
+  // terminal_ui.js 自 4.1 起以可读源码入库；这些断言钉的是表达式而非排版，所以先抹掉空白再比。
+
+  const uiJs = fs.readFileSync(path.join(__dirname, "../assets/terminal_ui.js"), "utf8").replace(/\s+/g, "");
   ["calcWR(r,14)", "calcDMI(r,14,6)", "calcOBV(r,30)", "calcCCI(r,14)", "calcROC(r,12,6)"].forEach((sig) => {
     ok(uiJs.includes(sig), `terminal_ui.js passes fullBars 'r' to ${sig}`);
   });

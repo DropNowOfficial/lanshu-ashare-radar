@@ -312,7 +312,8 @@ async function runV32Suite() {
   {
     const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf-8");
     const css = fs.readFileSync(path.join(__dirname, "../assets/terminal.css"), "utf-8");
-    const uiJs = fs.readFileSync(path.join(__dirname, "../assets/terminal_ui.js"), "utf-8");
+    // terminal_ui.js 自 4.1 起以可读源码入库；这些断言钉的是表达式而非排版，所以先抹掉空白再比。
+    const uiJs = fs.readFileSync(path.join(__dirname, "../assets/terminal_ui.js"), "utf-8").replace(/\s+/g, "");
     const coachJs = fs.readFileSync(path.join(__dirname, "../assets/coach_daxiao.js"), "utf-8");
 
     // G-POLL-00: 1s default
@@ -329,7 +330,7 @@ async function runV32Suite() {
     });
 
     // G-CHART-04: RSI(6,12,14,24) + VOL MA5/MA10 + 4th crosshair pill
-    check(uiJs.includes("Wilder RSI(6,12,14,24)") && uiJs.includes("t(u.rsi12,0,100"), "Chart must draw all 4 Wilder RSI(6,12,14,24) curves");
+    check(uiJs.includes("WilderRSI(6,12,14,24)") && uiJs.includes("t(u.rsi12,0,100"), "Chart must draw all 4 Wilder RSI(6,12,14,24) curves");
     check(uiJs.includes('["vma5","vma10"].forEach'), "Chart must draw VOL MA5 & MA10 polylines");
     check(uiJs.includes("inVol=a>=M&&a<=M+I") && uiJs.includes("a>=k&&a<=k+E"), "Crosshair must draw 4th dark subchart axis pill in both minute & kline modes");
 
