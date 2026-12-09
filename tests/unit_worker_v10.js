@@ -1,0 +1,251 @@
+#!/usr/bin/env node
+"use strict";
+/* 边缘 Worker · 批次三/四契约：账本无损迁移与防清空（红线 1）、盘后 EOD 管线（GC-09）、
+ * 时效戳（GC-10）、板块资金流（GC-20）。上游全部 mock，不联网。 */
+const fs = require("fs");
+const path = require("path");
+const ROOT = path.resolve(__dirname, "..");
+let passed = 0;
+function ok(cond, msg) {
+  if (!cond) throw new Error("WORKER V10 ASSERTION FAILED: " + msg);
+  passed++;
+}
+function eq(a, b, msg) {
+  ok(JSON.stringify(a) === JSON.stringify(b), `${msg} (got ${JSON.stringify(a)}, want ${JSON.stringify(b)})`);
+}
+async function loadWorker() {
+  const src = fs.readFileSync(path.join(ROOT, "_worker.js"));
+  return (await import("data:text/javascript;base64," + src.toString("base64"))).default;
+}
+function makeEnv() {
+  const kv = new Map();
+  return {
+    kv,
+    env: {
+      PORTFOLIO_KV: {
+        get: async (k) => (kv.has(k) ? kv.get(k) : null),
+        put: async (k, v) => { kv.set(k, String(v)); },
+        delete: async (k) => { kv.delete(k); }
+      },
+      ASSETS: { fetch: async () => new Response("ASSET", { status: 200 }) }
+    }
+  };
+}
+const J = (r) => r.json();
+const req = (p, init) => new Request("https://edge.test" + p, init);
+const post = (p, body) => req(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+// v4.0 线上账本原样（无 pod 字段）
+const LEGACY = {
+  schemaVersion: "4.0.0", account: "lanshu-master", rev: 7, updatedAt: "2026-12-08T18:30:00.000Z", costBasis: "diluted",
+  feeConfig: { commRate: 0.00025, waiveMin5: false },
+  holdings: [
+    { code: "002081", name: "金螳螂", shares: 2000, totalShares: 2000, availableShares: 2000, lockedBuyShares: 0, cost: 4.48, bareAvgYuan: 4.48, mwaCostPoolCents: 896000, buyCostPoolCents: 896000, cycleBuyCostCents: 896000, cycleSellNetCents: 0, cycleDivNetCents: 0, realizedPnlCents: 0, symbolUpdatedAt: "2026-12-08T17:15:02.701Z", note: "底仓",
+      lots: [{ id: "lot-jtl-1", ts: "2026-12-05 14:50", type: "ANCHOR", shares: 2000, priceCents: 448, feeCents: 500, totalCents: 896000, note: "a" }] },
+    { code: "000400", name: "许继电气", shares: 300, totalShares: 300, availableShares: 300, lockedBuyShares: 0, cost: 26.29, bareAvgYuan: 26.24, mwaCostPoolCents: 788700, buyCostPoolCents: 788700, cycleBuyCostCents: 788700, cycleSellNetCents: 0, cycleDivNetCents: 0, realizedPnlCents: 0, symbolUpdatedAt: "2026-12-08T17:15:02.701Z", note: "三笔",
+      lots: [
+        { id: "lot-xj-1", ts: "2026-12-08 09:42", type: "BUY", shares: 100, priceCents: 2642, feeCents: 500, totalCents: 264700, note: "1" },
+        { id: "lot-xj-2", ts: "2026-12-08 10:38", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "2" },
+        { id: "lot-xj-3", ts: "2026-12-08 14:22", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "3" }
+      ] }
+  ],
+  stars: ["300760", "002081", "000400"], elderMode: false
+};
+
+async function run() {
+  const handler = await loadWorker();
+  const origFetch = global.fetch;
+
+  // ================= 1. 账本无损迁移（红线 1） =================
+  {
+    const { env, kv } = makeEnv();
+    kv.set("acct:lanshu-master", JSON.stringify(LEGACY));
+    const got = await J(await handler.fetch(req("/api/portfolio?account=lanshu-master"), env));
+    eq(got.holdings.map((h) => h.pod), ["SWING", "SWING"], "legacy holdings read back as pod SWING");
+    eq(got.holdings.map((h) => [h.code, h.shares, h.cost]), [["002081", 2000, 4.48], ["000400", 300, 26.29]], "shares and cost untouched by migration");
+    eq(got.holdings[1].lots.map((l) => [l.shares, l.priceCents, l.feeCents]), [[100, 2642, 500], [100, 2615, 500], [100, 2615, 500]], "000400 three split lots with ¥5 commissions intact");
+    eq(got.holdings[0].lots[0].totalCents, 896000, "002081 anchor lot intact");
+    eq(got.rev, 7, "read does not bump rev");
+    eq(JSON.parse(kv.get("acct:lanshu-master")), LEGACY, "GET never rewrites the stored record");
+
+    // 回写：pod 保留，非法 pod 归 SWING，V10 扩展字段原样保存
+    const body = JSON.parse(JSON.stringify(got));
+    body.holdings[1].pod = "VALUE_CRISIS";
+    body.holdings[1].hardStop = 25.37;
+    body.holdings[1].pyramid = { tiers: [30, 35, 35], filled: 1 };
+    body.holdings[0].pod = "whatever";
+    body.accountProfile = { accountId: "lanshu-master", principalCents: 51000000, floorCents: 50000000 };
+    body.valueContracts = [{ id: "c1", code: "000400", locked: true }];
+    const saved = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", body), env));
+    ok(saved.ok === true && saved.rev === 8, "save ok, rev bumped to 8");
+    eq(saved.holdings.map((h) => h.pod), ["SWING", "VALUE_CRISIS"], "valid pod kept, invalid pod falls back to SWING");
+    eq(saved.holdings[1].hardStop, 25.37, "per-holding hard stop kept");
+    eq(saved.holdings[1].pyramid, { tiers: [30, 35, 35], filled: 1 }, "pyramid progress kept");
+    eq(saved.accountProfile.floorCents, 50000000, "account profile kept");
+    eq(saved.valueContracts, [{ id: "c1", code: "000400", locked: true }], "value contracts kept");
+    eq(saved.holdings[1].lots.length, 3, "lots survive a save round-trip");
+    eq(JSON.parse(kv.get("acct-prev:lanshu-master")), LEGACY, "previous record backed up under acct-prev:");
+
+    // 防清空：空 holdings 覆盖已有持仓必须显式确认
+    const before = kv.get("acct:lanshu-master");
+    let resp = await handler.fetch(post("/api/portfolio?account=lanshu-master", { holdings: [] }), env);
+    let j = await J(resp);
+    ok(resp.status === 409 && j.ok === false && j.error === "refuse_empty_overwrite" && j.existingHoldings === 2, "empty overwrite refused with 409");
+    ok(kv.get("acct:lanshu-master") === before, "refused write leaves KV untouched");
+    // 请求体缺 holdings 字段：视为只改其他字段，持仓原样保留
+    j = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", { stars: ["600176"] }), env));
+    ok(j.ok === true && j.holdings.length === 2 && j.holdings[1].pod === "VALUE_CRISIS", "body without holdings keeps existing holdings");
+    eq(j.stars, ["600176"], "…while stars update");
+    ok(j.accountProfile && j.valueContracts.length === 1, "…and V10 fields not in the body are carried forward");
+    // 非数组 holdings 同样不清空
+    resp = await handler.fetch(post("/api/portfolio?account=lanshu-master", { holdings: "oops" }), env);
+    ok(resp.status === 400 && (await J(resp)).error === "invalid_holdings", "non-array holdings rejected");
+    // 显式确认才允许清空，且留有备份
+    const prevBeforeWipe = kv.get("acct:lanshu-master");
+    j = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", { holdings: [], confirmEmpty: true }), env));
+    ok(j.ok === true && j.holdings.length === 0, "confirmed empty overwrite allowed");
+    ok(kv.get("acct-prev:lanshu-master") === prevBeforeWipe, "the wiped record is recoverable from acct-prev:");
+    // 损坏的 JSON 不得被默认账本静默覆盖
+    kv.set("acct:broken", "{not json");
+    resp = await handler.fetch(req("/api/portfolio?account=broken"), env);
+    j = await J(resp);
+    ok(resp.status === 500 && j.ok === false && j.error === "stored_record_corrupt", "corrupt record surfaces an error instead of the default ledger");
+    ok(kv.get("acct:broken") === "{not json", "corrupt record left in place for recovery");
+  }
+  {
+    // 默认账本：主理人含两只实盘持仓；家人账本含 688008 待登记
+    const { env, kv } = makeEnv();
+    const m = await J(await handler.fetch(req("/api/portfolio?account=lanshu-master"), env));
+    eq(m.holdings.map((h) => [h.code, h.shares, h.cost, h.pod]), [["002081", 2000, 4.48, "SWING"], ["000400", 300, 26.29, "SWING"]], "default master ledger");
+    eq(m.holdings[1].lots.length, 3, "default master ledger keeps the three lots");
+    const f = await J(await handler.fetch(req("/api/portfolio?account=family-elder"), env));
+    ok(f.holdings.length === 1 && f.holdings[0].code === "688008" && f.holdings[0].name === "澜起科技", "family ledger seeds 688008");
+    ok(f.holdings[0].shares === 0 && f.holdings[0].cost === 0 && f.holdings[0].pod === "SWING" && /待登记/.test(f.holdings[0].note), "…with shares/cost left blank, not invented");
+    ok(f.elderMode === true && f.label === "外婆/家人关爱账本" && m.label === "主理人实战账本", "ledger labels");
+    ok(!JSON.stringify(f.holdings).includes("002081"), "family ledger does not copy the master holdings");
+    ok(kv.has("acct:family-elder"), "family ledger seeded to KV on first read");
+  }
+
+  // ================= 2. 盘后 EOD 管线（GC-09） =================
+  {
+    const { env, kv } = makeEnv();
+    kv.set("acct:lanshu-master", JSON.stringify(LEGACY));
+    const calls = [];
+    let day2 = false;
+    let failSym = "";
+    global.fetch = async (u) => {
+      const s = String(u);
+      calls.push(s);
+      const m = s.match(/fqkline\/get\?param=([a-z]{2}\d{6}),day,,,(\d+),(\w*)/);
+      if (!m) return new Response("{}", { status: 404 });
+      const sym = m[1];
+      if (sym === failSym) return new Response("upstream down", { status: 500 });
+      const rows = [["2026-12-08", "10.00", "10.10", "10.20", "9.90", "1000"], ["2026-12-09", "10.10", "10.05", "10.15", "10.00", "900"]];
+      if (day2) rows.push(["2026-12-10", "10.05", "10.30", "10.35", "10.02", "1200"]), (rows[1] = ["2026-12-09", "10.10", "10.06", "10.15", "10.00", "950"]);
+      const key = m[3] ? m[3] + "day" : "day";
+      return new Response(JSON.stringify({ data: { [sym]: { [key]: rows } } }), { status: 200 });
+    };
+    ok(typeof handler.scheduled === "function", "worker exports a scheduled handler");
+    const waits = [];
+    await handler.scheduled({ cron: "35 7 * * 1-5", scheduledTime: Date.parse("2026-12-09T07:35:00Z") }, env, { waitUntil: (p) => waits.push(p) });
+    await Promise.all(waits);
+    const syms = calls.map((c) => (c.match(/param=([a-z]{2}\d{6})/) || [])[1]).filter(Boolean);
+    for (const s of ["sh000001", "sz399001", "sz399006", "sh000300", "sz002081", "sz000400", "sh600176", "sh511990", "sh511880", "sz300760"]) ok(syms.includes(s), "EOD run fetches " + s);
+    ok(calls.some((c) => /param=sh000001,day,,,\d+,$/.test(c)), "index fetched without adjustment");
+    ok(calls.some((c) => /param=sh600176,day,,,\d+,qfq$/.test(c)), "stock fetched forward-adjusted");
+    ok(syms.length <= 40, "one run stays within the per-invocation subrequest budget (" + syms.length + ")");
+    const stored = JSON.parse(kv.get("eod:sh600176"));
+    ok(stored.symbol === "sh600176" && stored.bars.length === 2 && stored.bars[1].c === 10.05 && stored.adj === "qfq", "600176 bars stored");
+    ok(stored.asOf === "2026-12-09T07:35:00.000Z" && stored.lastBarDate === "2026-12-09", "stored record carries asOf and last bar date");
+    const meta = JSON.parse(kv.get("eod:meta"));
+    ok(meta.asOf === "2026-12-09T07:35:00.000Z" && meta.ok === syms.length && meta.failed.length === 0 && meta.cron === "35 7 * * 1-5", "run meta recorded");
+
+    // 增量：新一根追加，同日期的以新值覆盖，旧数据不丢
+    day2 = true;
+    failSym = "sz000400";
+    await handler.scheduled({ cron: "35 7 * * 1-5", scheduledTime: Date.parse("2026-12-10T07:35:00Z") }, env, { waitUntil: () => {} });
+    const s2 = JSON.parse(kv.get("eod:sh600176"));
+    eq(s2.bars.map((b) => b.d), ["2026-12-08", "2026-12-09", "2026-12-10"], "incremental merge keeps old bars and appends the new one");
+    eq(s2.bars[1].c, 10.06, "same-date bar replaced by the newer fetch");
+    const failedRec = JSON.parse(kv.get("eod:sz000400"));
+    ok(failedRec.bars.length === 2 && failedRec.asOf === "2026-12-09T07:35:00.000Z", "a failed symbol keeps its previous bars and previous asOf");
+    const meta2 = JSON.parse(kv.get("eod:meta"));
+    ok(meta2.failed.length === 1 && meta2.failed[0].symbol === "sz000400", "failure recorded in run meta");
+    failSym = "";
+
+    // 读取接口
+    calls.length = 0;
+    let r = await handler.fetch(req("/api/eod?code=600176"), env);
+    let j = await J(r);
+    ok(j.ok === true && j.symbol === "sh600176" && j.source === "kv_eod" && j.bars.length === 3 && j.asOf === "2026-12-10T07:35:00.000Z", "/api/eod serves stored bars with asOf");
+    ok(calls.length === 0, "…without touching upstream");
+    // 任意代码按需现取并入库，之后的定时任务会带上它
+    j = await J(await handler.fetch(req("/api/eod?code=601012"), env));
+    ok(j.ok === true && j.symbol === "sh601012" && j.source === "on_demand" && j.bars.length === 3 && typeof j.asOf === "string", "unknown code fetched on demand");
+    ok(kv.has("eod:sh601012"), "on-demand result stored");
+    ok(JSON.parse(kv.get("eod:watch")).includes("sh601012"), "on-demand code joins the EOD watch list");
+    // 裸 000001 在这里是平安银行（只有 /api/kline 保留旧兼容）
+    j = await J(await handler.fetch(req("/api/eod?code=000001"), env));
+    ok(j.symbol === "sz000001" && j.kind === "stock", "bare 000001 on /api/eod is the stock");
+    j = await J(await handler.fetch(req("/api/eod?code=sh000001"), env));
+    ok(j.symbol === "sh000001" && j.kind === "index" && j.adj === "none", "prefixed index served unadjusted");
+    // 上游失败且无库存：明确失败，不造数据
+    failSym = "sh603999";
+    r = await handler.fetch(req("/api/eod?code=603999"), env);
+    j = await J(r);
+    ok(r.status === 502 && j.ok === false && Array.isArray(j.bars) && j.bars.length === 0, "no stored data + upstream failure → 502 with empty bars");
+    ok(!kv.has("eod:sh603999"), "nothing stored for a failed fetch");
+    r = await handler.fetch(req("/api/eod?code=abc"), env);
+    ok(r.status === 400, "invalid code rejected");
+    j = await J(await handler.fetch(req("/api/eod/status"), env));
+    ok(j.ok === true && j.meta && j.meta.asOf === "2026-12-10T07:35:00.000Z" && Array.isArray(j.crons) && j.crons.length === 2, "/api/eod/status reports the last run and the two cron slots");
+    eq(j.crons.map((c) => c.beijing), ["15:35", "05:15"], "cron slots are 15:35 and 05:15 Beijing time");
+  }
+  {
+    // wrangler 配置里的 cron 与代码声明一致（UTC）
+    const cfg = fs.readFileSync(path.join(ROOT, "wrangler.jsonc"), "utf8");
+    ok(cfg.includes('"35 7 * * 1-5"') && cfg.includes('"15 21 * * *"'), "wrangler.jsonc declares both cron triggers in UTC");
+  }
+
+  // ================= 3. 板块资金流（GC-20） =================
+  {
+    const { env } = makeEnv();
+    let mode = "ok";
+    global.fetch = async (u) => {
+      const s = String(u);
+      if (!/eastmoney\.com/.test(s)) return new Response("{}", { status: 404 });
+      if (mode === "down") return new Response("x", { status: 500 });
+      if (/clist\/get/.test(s)) {
+        return new Response(JSON.stringify({ data: { diff: [
+          { f12: "BK1036", f14: "半导体", f3: 1.23, f62: 1234500000, f6: 98700000000, f8: 2.1 },
+          { f12: "BK0475", f14: "银行", f3: -0.4, f62: -220000000, f6: 30000000000, f8: 0.3 },
+          { f12: "BK9999", f14: "坏行", f3: "-", f62: "-", f6: "-", f8: "-" }
+        ] } }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    };
+    let r = await handler.fetch(req("/api/boards"), env);
+    let j = await J(r);
+    ok(j.ok === true && j.source === "eastmoney_clist" && typeof j.asOf === "string", "/api/boards ok with source and asOf");
+    eq(j.items[0], { code: "BK1036", name: "半导体", pct: 1.23, mainNetInflow: 1234500000, amount: 98700000000, turnover: 2.1 }, "board row mapped");
+    ok(j.items[2].pct === null && j.items[2].mainNetInflow === null && j.items[2].amount === null, "missing upstream fields become null, not zero");
+    mode = "down";
+    r = await handler.fetch(req("/api/boards"), env);
+    j = await J(r);
+    ok(r.status === 502 && j.ok === false && j.items.length === 0, "upstream failure → 502, empty list");
+  }
+
+  // ================= 4. health =================
+  {
+    const { env } = makeEnv();
+    const h = await J(await handler.fetch(req("/api/health"), env));
+    for (const e of ["/api/eod", "/api/eod/status", "/api/boards"]) ok(h.endpoints.includes(e), "health lists " + e);
+    ok(h.podSchema === "SWING|VALUE_CRISIS", "health reports pod schema");
+  }
+  global.fetch = origFetch;
+  console.log(`=== WORKER V10 SUITE PASSED: ${passed} assertions ===`);
+}
+run().catch((e) => {
+  console.error(e.stack || e);
+  process.exit(1);
+});

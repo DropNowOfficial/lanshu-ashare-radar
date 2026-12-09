@@ -7,6 +7,9 @@
     "directory": ".",
     "binding": "ASSETS"
   },
+  "triggers": {
+    "crons": ["35 7 * * 1-5", "15 21 * * *"]
+  },
   "kv_namespaces": [
     {
       "binding": "PORTFOLIO_KV",

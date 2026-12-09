@@ -242,10 +242,53 @@ if (!ISO_DATE_RE.test(text)) return false;
 const t = Date.parse(text + "T00:00:00Z");
 return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === text;
 }
-function defaultPortfolioPayload(account) {
+const POD_SWING = "SWING";
+const POD_VALUE = "VALUE_CRISIS";
+function normalizePod(v) {
+return v === POD_VALUE ? POD_VALUE : POD_SWING;
+}
+const LEDGER_LABELS = { "lanshu-master": "主理人实战账本", "family-elder": "外婆/家人关爱账本" };
+function familyPortfolioPayload(account) {
 return {
 schemaVersion: VERSION,
 account,
+label: LEDGER_LABELS["family-elder"],
+rev: 1,
+updatedAt: "2026-12-09T00:00:00.000Z",
+costBasis: "diluted",
+feeConfig: { commRate: 0.00025, waiveMin5: false },
+holdings: [
+{
+code: "688008",
+name: "澜起科技",
+pod: POD_SWING,
+shares: 0,
+totalShares: 0,
+availableShares: 0,
+lockedBuyShares: 0,
+cost: 0,
+bareAvgYuan: 0,
+mwaCostPoolCents: 0,
+buyCostPoolCents: 0,
+cycleBuyCostCents: 0,
+cycleSellNetCents: 0,
+cycleDivNetCents: 0,
+realizedPnlCents: 0,
+symbolUpdatedAt: "2026-12-09T00:00:00.000Z",
+note: "家人代盯持仓 · 股数与成本待登记",
+lots: []
+}
+],
+stars: ["688008"],
+elderMode: true
+};
+}
+function defaultPortfolioPayload(account) {
+if (account === "family-elder") return familyPortfolioPayload(account);
+return {
+schemaVersion: VERSION,
+account,
+label: LEDGER_LABELS[account] || "",
 rev: 1,
 updatedAt: "2026-12-08T18:30:00.000Z",
 costBasis: "diluted",
@@ -254,6 +297,7 @@ holdings: [
 {
 code: "002081",
 name: "金螳螂",
+pod: POD_SWING,
 shares: 2000,
 totalShares: 2000,
 availableShares: 2000,
@@ -284,6 +328,7 @@ note: "初始记忆底仓 2,000 股 @ 4.48 元（含佣金校准锚点）"
 {
 code: "000400",
 name: "许继电气",
+pod: POD_SWING,
 shares: 300,
 totalShares: 300,
 availableShares: 300,
@@ -313,6 +358,23 @@ function sanitizeAccountKey(raw) {
 const cleaned = String(raw || "lanshu-master").trim().replace(/[^a-zA-Z0-9_\-]/g, "").slice(0, 48);
 return cleaned || "lanshu-master";
 }
+function isSmallJson(v, maxLen) {
+if (!v || typeof v !== "object") return false;
+try {
+return JSON.stringify(v).length <= maxLen;
+} catch (_e) {
+return false;
+}
+}
+// 读取时的无损迁移：只补 pod 与账本标签，不改任何股数、成本与分笔明细，也不回写 KV。
+function migratePortfolioRecord(account, parsed) {
+const out = Object.assign({ schemaVersion: VERSION, account }, parsed);
+if (!out.label && LEDGER_LABELS[account]) out.label = LEDGER_LABELS[account];
+if (Array.isArray(out.holdings)) {
+out.holdings = out.holdings.map((h) => (h && typeof h === "object" ? Object.assign({}, h, { pod: normalizePod(h.pod) }) : h));
+}
+return out;
+}
 function sanitizePortfolioRecord(account, body, prevRev = 0) {
 const rawHoldings = Array.isArray(body && body.holdings) ? body.holdings : [];
 const holdings = rawHoldings.slice(0, 120).map((h) => {
@@ -330,9 +392,14 @@ const avail = Number.isFinite(Number(h.availableShares))
 ? Math.max(0, Math.min(shares - locked, Math.round(Number(h.availableShares))))
 : (shares - locked);
 const lots = Array.isArray(h.lots) ? h.lots.slice(-50) : [];
-return {
+const extra = {};
+if (Number.isFinite(Number(h.hardStop)) && Number(h.hardStop) > 0) extra.hardStop = +Number(h.hardStop).toFixed(4);
+if (isSmallJson(h.pyramid, 4000)) extra.pyramid = h.pyramid;
+if (typeof h.contractId === "string" && h.contractId) extra.contractId = h.contractId.slice(0, 64);
+return Object.assign({
 code,
 name: String(h.name || code).slice(0, 24),
+pod: normalizePod(h.pod),
 shares,
 totalShares: shares,
 availableShares: avail,
@@ -348,7 +415,7 @@ realizedPnlCents: Number.isFinite(Number(h.realizedPnlCents)) ? Math.round(Numbe
 symbolUpdatedAt: String(h.symbolUpdatedAt || new Date().toISOString()),
 note: String(h.note || "记忆持仓").slice(0, 160),
 lots
-};
+}, extra);
 }).filter(Boolean);
 const feeCfg = body && body.feeConfig && typeof body.feeConfig === "object"
 ? {
@@ -365,7 +432,11 @@ costBasis: body && body.costBasis === "mwa" ? "mwa" : "diluted",
 feeConfig: feeCfg,
 holdings,
 stars: Array.isArray(body && body.stars) ? body.stars.map((s) => String(s).trim()).filter((s) => /^\d{6}$/.test(s)).slice(0, 120) : [],
-elderMode: Boolean(body && body.elderMode)
+elderMode: Boolean(body && body.elderMode),
+label: LEDGER_LABELS[account] || String((body && body.label) || "").slice(0, 32),
+accountProfile: isSmallJson(body && body.accountProfile, 8000) ? body.accountProfile : null,
+valueContracts: Array.isArray(body && body.valueContracts) && isSmallJson(body.valueContracts, 60000) ? body.valueContracts : [],
+floorHoldings: Array.isArray(body && body.floorHoldings) && isSmallJson(body.floorHoldings, 8000) ? body.floorHoldings : []
 };
 }
 async function handleQuotesProxy(url) {
@@ -421,9 +492,10 @@ return jsonResponse(seed);
 }
 try {
 const parsed = JSON.parse(raw);
-return jsonResponse(Object.assign({ schemaVersion: VERSION, account: acct }, parsed));
+return jsonResponse(migratePortfolioRecord(acct, parsed));
 } catch (_e) {
-return jsonResponse(defaultPortfolioPayload(acct));
+// 损坏的记录原样留在 KV 里等待人工恢复；绝不拿默认账本顶替，以免下一次保存把它覆盖掉。
+return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }, 500);
 }
 }
 if (request.method === "POST" || request.method === "PUT") {
@@ -433,18 +505,38 @@ body = await request.json();
 } catch (_e) {
 return jsonResponse({ ok: false, error: "invalid_json" }, 400);
 }
+if (!body || typeof body !== "object") return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+if (body.holdings !== undefined && !Array.isArray(body.holdings)) return jsonResponse({ ok: false, error: "invalid_holdings" }, 400);
 let prevRev = 0;
+let existingRaw = null;
+let existing = null;
 if (kv) {
-try {
-const existingRaw = await kv.get(primaryKey);
+existingRaw = await kv.get(primaryKey);
 if (existingRaw) {
-const existing = JSON.parse(existingRaw);
+try {
+existing = JSON.parse(existingRaw);
 prevRev = Number(existing.rev) || 0;
+} catch (_e) {
+return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }, 500);
 }
-} catch (_e) {}
 }
-const clean = sanitizePortfolioRecord(acct, body, prevRev);
-if (kv) await kv.put(primaryKey, JSON.stringify(clean));
+}
+const existingHoldings = existing && Array.isArray(existing.holdings) ? existing.holdings : [];
+// 请求体里没带的字段沿用已存值：旧版前端不认识 V10 字段，不能因此把它们抹掉。
+const merged = Object.assign({}, body);
+if (existing) {
+for (const k of ["holdings", "stars", "feeConfig", "costBasis", "elderMode", "accountProfile", "valueContracts", "floorHoldings"]) {
+if (merged[k] === undefined && existing[k] !== undefined) merged[k] = existing[k];
+}
+}
+if (Array.isArray(body.holdings) && body.holdings.length === 0 && existingHoldings.length > 0 && body.confirmEmpty !== true) {
+return jsonResponse({ ok: false, error: "refuse_empty_overwrite", existingHoldings: existingHoldings.length, hint: "清空已有持仓需要显式传 confirmEmpty: true" }, 409);
+}
+const clean = sanitizePortfolioRecord(acct, merged, prevRev);
+if (kv) {
+if (existingRaw) await kv.put("acct-prev:" + acct, existingRaw);
+await kv.put(primaryKey, JSON.stringify(clean));
+}
 return jsonResponse(Object.assign({ ok: true }, clean));
 }
 return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
@@ -573,6 +665,159 @@ return jsonResponse(payload);
 return jsonResponse(Object.assign({ ok: false }, identity, { error: String(e) }), 502);
 }
 }
+// ===================== 盘后 EOD 管线（GC-09） =====================
+// 两个时点（UTC cron）：北京 15:35 收盘落库；北京 05:15 兜底补抓并覆盖前一日修正值。
+const EOD_CRONS = [
+{ cron: "35 7 * * 1-5", beijing: "15:35", purpose: "A 股收盘后落库" },
+{ cron: "15 21 * * *", beijing: "05:15", purpose: "次日凌晨补抓与校正" }
+];
+const EOD_CORE = ["sh000001", "sz399001", "sz399006", "sh000300", "sh600176", "sh511990", "sh511880"];
+const EOD_MAX_PER_RUN = 40;
+const EOD_KEEP_BARS = 400;
+function eodKv(env) {
+return env && (env.PORTFOLIO_KV || env.LEDGER_KV) ? (env.PORTFOLIO_KV || env.LEDGER_KV) : null;
+}
+function eodResolve(code) {
+// 这里裸码一律是个股；指数必须带交易所前缀。
+const inst = GuanChaoSymbols.resolveCanonicalSymbol(code, { ambiguousDefault: "stock" });
+return inst && inst.ok ? inst : null;
+}
+async function eodFetchDaily(sym, count) {
+const adj = GuanChaoSymbols.klineAdjFor(sym, "qfq");
+const adjParam = adj === "none" ? "" : adj;
+const r = await fetch(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},day,,,${count},${adjParam}`);
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+const j = await r.json();
+const node = j && j.data && j.data[sym];
+const rows = (node && (node[adjParam ? adjParam + "day" : "day"] || node.day)) || [];
+const bars = parseTencentKlineRows(rows).filter((b) => b && isIsoDate(b.d) && b.c > 0);
+if (!bars.length) throw new Error("empty_bars");
+return { adj, bars };
+}
+function eodMergeBars(oldBars, newBars) {
+const byDate = new Map();
+(Array.isArray(oldBars) ? oldBars : []).forEach((b) => b && b.d && byDate.set(b.d, b));
+newBars.forEach((b) => byDate.set(b.d, b));
+return Array.from(byDate.values()).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)).slice(-EOD_KEEP_BARS);
+}
+async function eodReadJson(kv, key, fallback) {
+try {
+const raw = await kv.get(key);
+return raw ? JSON.parse(raw) : fallback;
+} catch (_e) {
+return fallback;
+}
+}
+async function eodStore(kv, inst, fetched, asOf) {
+const key = "eod:" + inst.symbol;
+const prev = await eodReadJson(kv, key, null);
+// 复权口径变了就不与旧序列混拼
+const base = prev && prev.adj === fetched.adj ? prev.bars : [];
+const bars = eodMergeBars(base, fetched.bars);
+const rec = { symbol: inst.symbol, kind: inst.kind, adj: fetched.adj, asOf, lastBarDate: bars[bars.length - 1].d, bars };
+await kv.put(key, JSON.stringify(rec));
+return rec;
+}
+async function eodCollectSymbols(kv) {
+const set = new Set(EOD_CORE);
+for (const acct of Object.keys(LEDGER_LABELS)) {
+const rec = await eodReadJson(kv, "acct:" + acct, null) || defaultPortfolioPayload(acct);
+const codes = [].concat((rec.holdings || []).map((h) => h && h.code), rec.stars || []);
+codes.forEach((c) => {
+const inst = eodResolve(c);
+if (inst) set.add(inst.symbol);
+});
+}
+(await eodReadJson(kv, "eod:watch", [])).forEach((s) => typeof s === "string" && /^[a-z]{2}\d{6}$/.test(s) && set.add(s));
+return Array.from(set);
+}
+async function runEodPipeline(env, cron, scheduledTime) {
+const kv = eodKv(env);
+if (!kv) return { ok: false, error: "kv_not_bound" };
+const asOf = new Date(Number.isFinite(scheduledTime) ? scheduledTime : Date.now()).toISOString();
+const all = await eodCollectSymbols(kv);
+// 超出单次子请求预算时轮转：核心标的每次都抓，其余按游标分批
+const core = all.slice(0, Math.min(all.length, EOD_MAX_PER_RUN));
+let batch = core;
+if (all.length > EOD_MAX_PER_RUN) {
+const rest = all.slice(EOD_CORE.length);
+const room = EOD_MAX_PER_RUN - EOD_CORE.length;
+const cursor = Number((await eodReadJson(kv, "eod:cursor", { i: 0 })).i) || 0;
+const start = cursor % rest.length;
+const pick = [];
+for (let i = 0; i < Math.min(room, rest.length); i++) pick.push(rest[(start + i) % rest.length]);
+batch = EOD_CORE.concat(pick);
+await kv.put("eod:cursor", JSON.stringify({ i: (start + room) % rest.length }));
+}
+let okCount = 0;
+const failed = [];
+for (const sym of batch) {
+const inst = GuanChaoSymbols.resolveCanonicalSymbol(sym, { ambiguousDefault: "stock" });
+try {
+const fetched = await eodFetchDaily(sym, 120);
+await eodStore(kv, inst, fetched, asOf);
+okCount++;
+} catch (e) {
+failed.push({ symbol: sym, error: String(e && e.message ? e.message : e) });
+}
+}
+const meta = { asOf, cron: cron || "manual", total: all.length, attempted: batch.length, ok: okCount, failed };
+await kv.put("eod:meta", JSON.stringify(meta));
+return Object.assign({ ok: true }, meta);
+}
+async function handleEod(url, env) {
+const kv = eodKv(env);
+if (url.pathname === "/api/eod/status") {
+const meta = kv ? await eodReadJson(kv, "eod:meta", null) : null;
+return jsonResponse({ ok: true, kvBound: Boolean(kv), meta, crons: EOD_CRONS });
+}
+const inst = eodResolve(url.searchParams.get("code") || "");
+if (!inst) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+const identity = { symbol: inst.symbol, kind: inst.kind };
+if (kv) {
+const rec = await eodReadJson(kv, "eod:" + inst.symbol, null);
+if (rec && Array.isArray(rec.bars) && rec.bars.length) {
+return jsonResponse(Object.assign({ ok: true }, identity, { adj: rec.adj, bars: rec.bars, asOf: rec.asOf, lastBarDate: rec.lastBarDate, source: "kv_eod" }));
+}
+}
+try {
+const fetched = await eodFetchDaily(inst.symbol, 120);
+const asOf = new Date().toISOString();
+let rec = { adj: fetched.adj, bars: fetched.bars, asOf, lastBarDate: fetched.bars[fetched.bars.length - 1].d };
+if (kv) {
+rec = await eodStore(kv, inst, fetched, asOf);
+const watch = await eodReadJson(kv, "eod:watch", []);
+if (Array.isArray(watch) && !watch.includes(inst.symbol)) {
+watch.push(inst.symbol);
+await kv.put("eod:watch", JSON.stringify(watch.slice(-200)));
+}
+}
+return jsonResponse(Object.assign({ ok: true }, identity, { adj: rec.adj, bars: rec.bars, asOf: rec.asOf, lastBarDate: rec.lastBarDate, source: "on_demand" }));
+} catch (e) {
+return jsonResponse(Object.assign({ ok: false }, identity, { bars: [], error: String(e && e.message ? e.message : e) }), 502);
+}
+}
+// ===================== 板块资金流（GC-20） =====================
+function numOrNull(v) {
+return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+async function handleBoards(url) {
+const kind = url.searchParams.get("kind") === "concept" ? "3" : "2";
+const upstream = "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=120&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m:90+t:" + kind + "&fields=f12,f14,f3,f62,f6,f8";
+try {
+const r = await fetch(upstream, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://data.eastmoney.com/" } });
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+const j = await r.json();
+const diff = j && j.data && Array.isArray(j.data.diff) ? j.data.diff : null;
+if (!diff) throw new Error("empty_payload");
+const items = diff.filter((x) => x && x.f12 && x.f14).map((x) => ({
+code: String(x.f12), name: String(x.f14), pct: numOrNull(x.f3), mainNetInflow: numOrNull(x.f62), amount: numOrNull(x.f6), turnover: numOrNull(x.f8)
+}));
+return jsonResponse({ ok: true, kind: kind === "3" ? "concept" : "industry", source: "eastmoney_clist", asOf: new Date().toISOString(), items }, 200, { "Cache-Control": "public, max-age=20" });
+} catch (e) {
+return jsonResponse({ ok: false, items: [], error: String(e && e.message ? e.message : e) }, 502);
+}
+}
 async function handleDeals(url) {
 const code = url.searchParams.get("code") || "";
 const sym = toMarketCode(code);
@@ -650,6 +895,11 @@ return jsonResponse({ ok: false, items: [], error: String(e2) }, 502);
 }
 }
 export default {
+async scheduled(event, env, ctx) {
+const job = runEodPipeline(env, event && event.cron, event && event.scheduledTime);
+if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(job);
+return job;
+},
 async fetch(request, env) {
 if (request.method === "OPTIONS") {
 return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -668,7 +918,8 @@ defaultPollMs: 1000,
 kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
 assetsBound: Boolean(env && env.ASSETS),
 symbolResolver: GuanChaoSymbols.VERSION,
-endpoints: ["/api/health", "/api/quotes", "/api/portfolio", "/api/global", "/api/kline", "/api/deals", "/api/flashes"],
+podSchema: POD_SWING + "|" + POD_VALUE,
+endpoints: ["/api/health", "/api/quotes", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
 }
@@ -676,6 +927,8 @@ if (path === "/api/quotes") return handleQuotesProxy(url);
 if (path === "/api/portfolio") return handlePortfolioApi(request, url, env);
 if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);
+if (path === "/api/eod" || path === "/api/eod/status") return handleEod(url, env);
+if (path === "/api/boards") return handleBoards(url);
 if (path === "/api/deals") return handleDeals(url);
 if (path === "/api/flashes") return handleFlashes();
 if (path === "/elder" || path === "/elder/") {
