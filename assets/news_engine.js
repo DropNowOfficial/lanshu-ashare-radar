@@ -3,6 +3,42 @@
   // 100% tool-verified 2026-12-08 & 12-07 flashes (used ONLY when offline fallback has 0 live flashes; NEVER mixed into live or custom feeds)
   const SEED_FLASHES = [
     {
+      id: "seed_1209_1530",
+      time: "15:30:00",
+      date: "2026-12-09",
+      source: "澎湃新闻/收盘复盘",
+      important: true,
+      content: "【12-09收盘：沪指微跌0.12%报3635.07点，两市缩量1359亿至1.42万亿】石油石化、旅游酒店、机械设备逆势走强，全市场超4400股下跌。浙商证券研判“非AI好于AI，价值重回舞台中央”。",
+      url: "https://www.thepaper.cn/newsDetail_forward_34660387"
+    },
+    {
+      id: "seed_1209_1510",
+      time: "15:10:00",
+      date: "2026-12-09",
+      source: "中新经纬/盘后警示",
+      important: true,
+      content: "【高位题材剧震：格尔软件换手35.48%居前五，拓维信息巨量跌4.95%】量子科技与国产替代软件午后脉冲拉升，但中际旭创(123.54亿)、拓维信息(99.73亿)高位承压。",
+      url: "https://www.jwview.com/jingwei/html/12-09/700019.shtml"
+    },
+    {
+      id: "seed_1209_1000",
+      time: "10:00:00",
+      date: "2026-12-09",
+      source: "中国闪存市场/研报核验",
+      important: true,
+      content: "【中芯国际Q4毛利率指引下调至26%-28%】虽Q3产能利用率达97.3%，但管理层提示四季度淡季观望、原材料涨价及全年折旧增三成，短期毛利承压需防与科技退潮共振。",
+      url: "https://www.chinaflashmarket.com/a/184416"
+    },
+    {
+      id: "seed_1209_0915",
+      time: "09:15:00",
+      date: "2026-12-09",
+      source: "国联民生证券/昇腾链",
+      important: false,
+      content: "【华为昇腾960DT预计2027Q1提前发布】DeepSeek开源昇腾推理代码叠加国产算力集群跑通1.6万亿参数后训练，国产替代题材活跃但高标乖离率已处警戒位。",
+      url: "https://www.fxbaogao.com/detail/5939090"
+    },
+    {
       id: "seed_1208_1309",
       time: "15:05:10",
       date: "2026-12-08",
