@@ -118,8 +118,14 @@
     const out = Object.assign({}, st);
     const c = cloud || {};
     if (c.accountProfile && typeof c.accountProfile === "object") out.profile = OS.normalizeProfile(Object.assign({}, st.profile, c.accountProfile));
-    if (Array.isArray(c.valueContracts) && c.valueContracts.length) out.valueContracts = c.valueContracts;
-    if (Array.isArray(c.floorHoldings) && c.floorHoldings.length) out.floorHoldings = c.floorHoldings;
+    // 换了账本：云端那份原样采用（空列表也采用），契约与底盘登记不跨账本串户。
+    // 同一账本：云端空列表不抹掉本地尚未同步的内容。
+    const switched = Boolean(c.account && st.cloudAccount && c.account !== st.cloudAccount);
+    if (Array.isArray(c.valueContracts) && (switched || c.valueContracts.length)) out.valueContracts = c.valueContracts;
+    else if (switched) out.valueContracts = [];
+    if (Array.isArray(c.floorHoldings) && (switched || c.floorHoldings.length)) out.floorHoldings = c.floorHoldings;
+    else if (switched) out.floorHoldings = [];
+    if (c.account) out.cloudAccount = c.account;
     return out;
   }
   function cloudExtras(st) {
@@ -641,7 +647,9 @@
       renderOrders();
     }, 15000);
   }
-  api.cloudExtras = () => cloudExtras(st);
+  // 还没读到这个账本的云端记录之前不带扩展字段：边缘端对缺省字段沿用已存值，
+  // 这样新浏览器的空白本地状态不会把云端的档案与契约顶掉。
+  api.cloudExtras = () => (st.cloudAccount && st.cloudAccount === accountId() ? cloudExtras(st) : {});
   api.onCloudLoaded = (cloud) => {
     st = mergeCloud(st, cloud);
     st.profile = profileFor(accountId(), st);

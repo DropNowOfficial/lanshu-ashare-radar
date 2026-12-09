@@ -261,6 +261,26 @@ async function run() {
     for (const e of ["/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding"]) ok(h.endpoints.includes(e), "health lists " + e);
     ok(h.podSchema === "SWING|VALUE_CRISIS", "health reports pod schema");
   }
+  // 评审补充：旧键兜底、全无效持仓、超限扩展字段都不能毁掉已存数据
+  {
+    const handler = await loadWorker();
+    const legacy = { schemaVersion: "4.0.0", account: "old-acct", rev: 3, holdings: [{ code: "002081", name: "金螳螂", shares: 2000, cost: 4.48, lots: [] }], stars: [] };
+    const a = makeEnv();
+    a.kv.set("portfolio:old-acct", JSON.stringify(legacy));
+    const r1 = await handler.fetch(post("/api/portfolio?account=old-acct", { holdings: [] }), a.env);
+    ok(r1.status === 409, "empty POST against a legacy-key record is refused");
+    const r2 = await J(await handler.fetch(post("/api/portfolio?account=old-acct", { stars: ["600519"] }), a.env));
+    ok(r2.ok && r2.holdings.length === 1 && r2.holdings[0].shares === 2000 && r2.rev === 4, "legacy-key holdings carried forward on partial POST");
+    const b = makeEnv();
+    b.kv.set("acct:lanshu-master", JSON.stringify(Object.assign({}, legacy, { account: "lanshu-master", accountProfile: { accountId: "lanshu-master", principalCents: 51000000 }, valueContracts: [{ id: "c1" }] })));
+    const r3 = await handler.fetch(post("/api/portfolio?account=lanshu-master", { holdings: [{}, { code: "xx" }] }), b.env);
+    ok(r3.status === 409, "all-invalid holdings cannot clear stored holdings");
+    const r4 = await handler.fetch(post("/api/portfolio?account=lanshu-master", { valueContracts: [{ id: "big", blob: "x".repeat(70000) }] }), b.env);
+    const j4 = await J(r4);
+    ok(r4.status === 413 && j4.error === "extras_too_large", "oversize valueContracts rejected, not silently emptied");
+    const r5 = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", { accountProfile: null }), b.env));
+    ok(r5.ok && r5.accountProfile && r5.accountProfile.principalCents === 51000000 && r5.valueContracts.length === 1, "null accountProfile keeps the stored profile");
+  }
   global.fetch = origFetch;
   console.log(`=== WORKER V10 SUITE PASSED: ${passed} assertions ===`);
 }

@@ -236,6 +236,15 @@
   async function uNow(e) {
     const t = document.getElementById("cloudSyncStatus"),
       n = (s.accountKey || "lanshu-master").trim();
+    // 没读到过这个配对码的云端记录就不往云端写：否则读取失败后的一次自动保存，
+    // 会把上一个账本（或内置默认）的持仓盖到这个账本上。
+    if (s.cloudReadyFor !== n) {
+      t && ((t.textContent = "● 云端未连通 · 仅保存在本机"), t.classList.remove("syncing"));
+      e || i("云端记录还没读到，这次只保存在本机；连通后再点一次同步。");
+      return;
+    }
+    const emptyOk = 0 === s.holdings.length && !0 === s.confirmEmptyOnce;
+    s.confirmEmptyOnce = !1;
     t && ((t.textContent = "↻ 自动同步中..."), t.classList.add("syncing"));
     try {
       (await fetchPortfolioApi(n, {
@@ -253,6 +262,7 @@
               stars: Array.from(s.stars),
               elderMode: s.elderMode,
             },
+            emptyOk ? { confirmEmpty: !0 } : {},
             // V10 扩展（账户档案 / 价值契约 / 底盘登记）；控制器未加载时不带，边缘端会沿用已存值
             window.GuanChaoV10 && window.GuanChaoV10.cloudExtras ? window.GuanChaoV10.cloudExtras() : {},
           ),
@@ -261,7 +271,9 @@
         t && ((t.textContent = "● 云端与本地已自动同步"), t.classList.remove("syncing")),
         e || i(`记忆持仓已同步至云端（配对码 ${n}）。`));
     } catch (n) {
-      (t && ((t.textContent = "● 本地自动记忆已保存"), t.classList.remove("syncing")), e || i("已自动保存至本地持久记忆库。"));
+      const refused = /^http_(409|413)$/.test(String((n && n.message) || ""));
+      (t && ((t.textContent = refused ? "● 云端未接受这次保存 · 仅保存在本机" : "● 本地自动记忆已保存"), t.classList.remove("syncing")),
+        (!e || refused) && i(refused ? "云端没有接受这次保存（为防误清空或内容超限），改动只在本机。" : "已自动保存至本地持久记忆库。"));
     }
   }
   function u(e) {
@@ -280,6 +292,8 @@
     try {
       const t = await fetchPortfolioApi(n, { method: "GET" }),
         l = await t.json();
+      l && Array.isArray(l.holdings) && (s.cloudReadyFor = n);
+      l && Array.isArray(l.holdings) && 0 === l.holdings.length && window.GuanChaoV10 && window.GuanChaoV10.onCloudLoaded && window.GuanChaoV10.onCloudLoaded(l);
       l && Array.isArray(l.holdings) && l.holdings.length > 0
         ? ((s.holdings = LG ? l.holdings.map(LG.normalizeHoldingRecord).filter(Boolean) : l.holdings),
           l.feeConfig && "object" == typeof l.feeConfig && (s.feeConfig = Object.assign(s.feeConfig, l.feeConfig)),
@@ -3483,6 +3497,7 @@
               const e = t.getAttribute("data-del-hold");
               return (
                 (s.holdings = s.holdings.filter((t) => t.code !== e)),
+                0 === s.holdings.length && (s.confirmEmptyOnce = !0),
                 s.simDrawer.code === e && (s.simDrawer.open = !1),
                 u(!0),
                 A(),

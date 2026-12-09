@@ -512,6 +512,8 @@ let existingRaw = null;
 let existing = null;
 if (kv) {
 existingRaw = await kv.get(primaryKey);
+// GET 会回落到旧键，写入时也要认它，否则旧记录会被新键永久遮住
+if (!existingRaw) existingRaw = await kv.get(legacyAltKey);
 if (existingRaw) {
 try {
 existing = JSON.parse(existingRaw);
@@ -528,11 +530,20 @@ if (existing) {
 for (const k of ["holdings", "stars", "feeConfig", "costBasis", "elderMode", "accountProfile", "valueContracts", "floorHoldings"]) {
 if (merged[k] === undefined && existing[k] !== undefined) merged[k] = existing[k];
 }
+if (merged.accountProfile === null && existing.accountProfile) merged.accountProfile = existing.accountProfile;
+if (!LEDGER_LABELS[acct] && merged.label === undefined && existing.label) merged.label = existing.label;
 }
-if (Array.isArray(body.holdings) && body.holdings.length === 0 && existingHoldings.length > 0 && body.confirmEmpty !== true) {
-return jsonResponse({ ok: false, error: "refuse_empty_overwrite", existingHoldings: existingHoldings.length, hint: "清空已有持仓需要显式传 confirmEmpty: true" }, 409);
+// 扩展字段超限就整单拒收；静默清成空值等于替用户删数据
+if ((merged.accountProfile != null && !isSmallJson(merged.accountProfile, 8000)) ||
+(Array.isArray(merged.valueContracts) && !isSmallJson(merged.valueContracts, 60000)) ||
+(Array.isArray(merged.floorHoldings) && !isSmallJson(merged.floorHoldings, 8000))) {
+return jsonResponse({ ok: false, error: "extras_too_large", hint: "accountProfile/floorHoldings 上限 8KB，valueContracts 上限 60KB" }, 413);
 }
 const clean = sanitizePortfolioRecord(acct, merged, prevRev);
+// 以清洗后的结果为准：全是无效代码的列表清洗完也是空的
+if (clean.holdings.length === 0 && existingHoldings.length > 0 && body.confirmEmpty !== true) {
+return jsonResponse({ ok: false, error: "refuse_empty_overwrite", existingHoldings: existingHoldings.length, hint: "清空已有持仓需要显式传 confirmEmpty: true" }, 409);
+}
 if (kv) {
 if (existingRaw) await kv.put("acct-prev:" + acct, existingRaw);
 await kv.put(primaryKey, JSON.stringify(clean));

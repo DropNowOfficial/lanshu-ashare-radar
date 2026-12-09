@@ -96,6 +96,12 @@ ok(merged.profile.permissions.STAR === true, "cloud profile adopted");
 ok(merged.valueContracts.length === 1, "an empty cloud list does not wipe local contracts");
 const merged2 = C.mergeCloud(s1, { valueContracts: [{ id: "c9" }, { id: "c8" }] });
 eq(merged2.valueContracts.map((c) => c.id), ["c9", "c8"], "non-empty cloud contracts adopted");
+// 换账本：另一个账本的云端记录原样采用，空列表也采用，契约不跨账本串户
+const sA = Object.assign({}, s1, { cloudAccount: "lanshu-master" });
+const sw = C.mergeCloud(sA, { account: "family-elder", valueContracts: [], floorHoldings: [] });
+ok(sw.valueContracts.length === 0 && sw.cloudAccount === "family-elder", "switching ledgers adopts the other ledger's empty lists");
+const same = C.mergeCloud(sA, { account: "lanshu-master", valueContracts: [] });
+ok(same.valueContracts.length === 1 && same.cloudAccount === "lanshu-master", "same ledger keeps unsynced local contracts");
 eq(Object.keys(C.cloudExtras(s1)).sort(), ["accountProfile", "floorHoldings", "valueContracts"], "cloudExtras keys");
 // 切换账本：家人账本用家人档案
 const fam = C.profileFor("family-elder", s1);
