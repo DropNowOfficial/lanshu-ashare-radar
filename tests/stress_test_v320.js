@@ -274,7 +274,7 @@ async function runV32Suite() {
     // /api/health
     const hResp = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/api/health"), mockEnv);
     const hJson = await hResp.json();
-    check(hResp.status === 200 && hJson.ok && ["3.2.0", "3.3.0"].includes(hJson.version) && hJson.refreshDefaultMs === 1000 && hJson.kvBound && hJson.assetsBound, "/api/health must report v3.2.0, 1000ms default, KV & ASSETS bound");
+    check(hResp.status === 200 && hJson.ok && ["3.2.0", "3.3.0", "3.4.0"].includes(hJson.version) && hJson.refreshDefaultMs === 1000 && hJson.kvBound && hJson.assetsBound, "/api/health must report v3.2.0, 1000ms default, KV & ASSETS bound");
 
     // /api/portfolio initial seed on acct:lanshu-master
     const g1 = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/api/portfolio?account=lanshu-master"), mockEnv);
