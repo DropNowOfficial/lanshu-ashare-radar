@@ -229,7 +229,26 @@ async function run() {
     ok(j.ok === true && j.source === "eastmoney_clist" && typeof j.asOf === "string", "/api/boards ok with source and asOf");
     eq(j.items[0], { code: "BK1036", name: "半导体", pct: 1.23, mainNetInflow: 1234500000, amount: 98700000000, turnover: 2.1 }, "board row mapped");
     ok(j.items[2].pct === null && j.items[2].mainNetInflow === null && j.items[2].amount === null, "missing upstream fields become null, not zero");
+    // 拥挤度原料：板块成交额占两市成交额的逐日比例
+    const prevFetch = global.fetch;
+    global.fetch = async (u) => {
+      const s2 = String(u);
+      const m = s2.match(/secid=([\d.A-Z]+)/);
+      if (!/push2his\.eastmoney\.com/.test(s2) || !m) return new Response("{}", { status: 404 });
+      if (mode === "down") return new Response("x", { status: 500 });
+      const k = m[1] === "90.BK1036" ? ["2026-12-01,10", "2026-12-02,20", "2026-12-03,30", "2026-12-05,99"] : ["2026-12-01," + (m[1] === "1.000001" ? 60 : 40), "2026-12-02," + (m[1] === "1.000001" ? 60 : 40), "2026-12-03," + (m[1] === "1.000001" ? 60 : 40)];
+      return new Response(JSON.stringify({ data: { klines: k } }), { status: 200 });
+    };
+    r = await handler.fetch(req("/api/boards/crowding?code=BK1036"), env);
+    j = await J(r);
+    ok(j.ok === true && j.lastDate === "2026-12-03" && Math.abs(j.shareToday - 0.3) < 1e-9, "crowding share uses only dates present in all three series");
+    eq(j.shareHistory.map((x) => +x.toFixed(2)), [0.1, 0.2], "history excludes today");
+    ok((await handler.fetch(req("/api/boards/crowding?code=600176"), env)).status === 400, "crowding rejects non-board codes");
     mode = "down";
+    r = await handler.fetch(req("/api/boards/crowding?code=BK1036"), env);
+    j = await J(r);
+    ok(r.status === 502 && j.ok === false && j.shareToday === null && j.shareHistory.length === 0, "crowding upstream failure → 502, nulls");
+    global.fetch = prevFetch;
     r = await handler.fetch(req("/api/boards"), env);
     j = await J(r);
     ok(r.status === 502 && j.ok === false && j.items.length === 0, "upstream failure → 502, empty list");
@@ -239,7 +258,7 @@ async function run() {
   {
     const { env } = makeEnv();
     const h = await J(await handler.fetch(req("/api/health"), env));
-    for (const e of ["/api/eod", "/api/eod/status", "/api/boards"]) ok(h.endpoints.includes(e), "health lists " + e);
+    for (const e of ["/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding"]) ok(h.endpoints.includes(e), "health lists " + e);
     ok(h.podSchema === "SWING|VALUE_CRISIS", "health reports pod schema");
   }
   global.fetch = origFetch;

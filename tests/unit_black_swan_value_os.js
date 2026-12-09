@@ -159,7 +159,12 @@ function run() {
   ok(V.isValidPod("SWING") && V.isValidPod("VALUE_CRISIS") && !V.isValidPod("VALUE") && !V.isValidPod(null), "isValidPod");
   ok(isChinese(V.POD_LABELS.SWING) && isChinese(V.POD_LABELS.VALUE_CRISIS), "pod labels are Chinese");
 
-  const legacyHoldings = Ledger.createDefaultHoldings();
+  // 账本默认持仓自 v4.1 起自带 pod；这里去掉它，模拟 v4.0 线上存量记录
+  const legacyHoldings = Ledger.createDefaultHoldings().map((h) => {
+    const c = Object.assign({}, h);
+    delete c.pod;
+    return c;
+  });
   ok(legacyHoldings.length === 2 && legacyHoldings.every((h) => h.pod === undefined), "ledger default holdings are legacy records without pod");
   legacyHoldings.forEach((h) => {
     const before = JSON.stringify(h);

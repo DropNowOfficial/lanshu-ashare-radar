@@ -378,7 +378,7 @@
   }
 
   function createDefaultHoldings() {
-    return [buildJinTangLangDefaultHolding(), buildXuJiDefaultHolding()];
+    return [buildJinTangLangDefaultHolding(), buildXuJiDefaultHolding()].map((h) => carryPodFields(h, h));
   }
 
   function syncLegacyFields(h, feeConfig) {
@@ -426,7 +426,24 @@
     };
   }
 
+  // V10 双舱：pod 与扩展字段随持仓记录走到底，任何归一化路径都不得丢（旧记录默认 SWING）。
+  const POD_SWING = "SWING";
+  const POD_VALUE = "VALUE_CRISIS";
+  function normalizePod(v) {
+    return v === POD_VALUE ? POD_VALUE : POD_SWING;
+  }
+  function carryPodFields(out, raw) {
+    if (!out) return out;
+    out.pod = normalizePod(raw && raw.pod);
+    if (raw && Number.isFinite(Number(raw.hardStop)) && Number(raw.hardStop) > 0) out.hardStop = Number(raw.hardStop);
+    if (raw && raw.pyramid && typeof raw.pyramid === "object") out.pyramid = raw.pyramid;
+    if (raw && typeof raw.contractId === "string" && raw.contractId) out.contractId = raw.contractId;
+    return out;
+  }
   function normalizeHoldingRecord(raw) {
+    return carryPodFields(normalizeHoldingCore(raw), raw);
+  }
+  function normalizeHoldingCore(raw) {
     if (!raw || !raw.code) return null;
     const codeMatch = String(raw.code).trim().match(/\d{6}/);
     const code = codeMatch ? codeMatch[0] : String(raw.code).trim();

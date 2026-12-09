@@ -818,6 +818,36 @@ return jsonResponse({ ok: true, kind: kind === "3" ? "concept" : "industry", sou
 return jsonResponse({ ok: false, items: [], error: String(e && e.message ? e.message : e) }, 502);
 }
 }
+// 拥挤度原料：板块成交额 / 两市成交额（上证 + 深成）的逐日比例。分位在前端算，接口只给真实序列。
+async function emDailyAmounts(secid, lmt) {
+const u = "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + secid + "&klt=101&fqt=0&lmt=" + lmt + "&end=20500101&fields1=f1,f2,f3&fields2=f51,f57";
+const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://quote.eastmoney.com/" } });
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+const j = await r.json();
+const kl = j && j.data && Array.isArray(j.data.klines) ? j.data.klines : null;
+if (!kl) throw new Error("empty_payload");
+const out = new Map();
+kl.forEach((line) => {
+const parts = String(line).split(",");
+const amt = Number(parts[1]);
+if (isIsoDate(parts[0]) && Number.isFinite(amt) && amt > 0) out.set(parts[0], amt);
+});
+return out;
+}
+async function handleBoardCrowding(url) {
+const code = String(url.searchParams.get("code") || "").toUpperCase();
+if (!/^BK\d{4}$/.test(code)) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+try {
+const [board, sh, sz] = await Promise.all([emDailyAmounts("90." + code, 61), emDailyAmounts("1.000001", 61), emDailyAmounts("0.399001", 61)]);
+const dates = Array.from(board.keys()).filter((d) => sh.has(d) && sz.has(d)).sort();
+if (!dates.length) throw new Error("no_overlapping_dates");
+const shares = dates.map((d) => ({ d, share: board.get(d) / (sh.get(d) + sz.get(d)) }));
+const last = shares[shares.length - 1];
+return jsonResponse({ ok: true, code, asOf: new Date().toISOString(), lastDate: last.d, shareToday: last.share, shareHistory: shares.slice(0, -1).slice(-60).map((x) => x.share), source: "eastmoney_kline" }, 200, { "Cache-Control": "public, max-age=300" });
+} catch (e) {
+return jsonResponse({ ok: false, code, shareToday: null, shareHistory: [], error: String(e && e.message ? e.message : e) }, 502);
+}
+}
 async function handleDeals(url) {
 const code = url.searchParams.get("code") || "";
 const sym = toMarketCode(code);
@@ -919,7 +949,7 @@ kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
 assetsBound: Boolean(env && env.ASSETS),
 symbolResolver: GuanChaoSymbols.VERSION,
 podSchema: POD_SWING + "|" + POD_VALUE,
-endpoints: ["/api/health", "/api/quotes", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/deals", "/api/flashes"],
+endpoints: ["/api/health", "/api/quotes", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
 }
@@ -928,6 +958,7 @@ if (path === "/api/portfolio") return handlePortfolioApi(request, url, env);
 if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);
 if (path === "/api/eod" || path === "/api/eod/status") return handleEod(url, env);
+if (path === "/api/boards/crowding") return handleBoardCrowding(url);
 if (path === "/api/boards") return handleBoards(url);
 if (path === "/api/deals") return handleDeals(url);
 if (path === "/api/flashes") return handleFlashes();

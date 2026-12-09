@@ -241,16 +241,22 @@
       (await fetchPortfolioApi(n, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          schemaVersion: "3.2.0",
-          account: n,
-          updatedAt: new Date().toISOString(),
-          feeConfig: s.feeConfig,
-          costBasis: s.costBasis,
-          holdings: s.holdings,
-          stars: Array.from(s.stars),
-          elderMode: s.elderMode,
-        }),
+        body: JSON.stringify(
+          Object.assign(
+            {
+              schemaVersion: "4.1.0",
+              account: n,
+              updatedAt: new Date().toISOString(),
+              feeConfig: s.feeConfig,
+              costBasis: s.costBasis,
+              holdings: s.holdings,
+              stars: Array.from(s.stars),
+              elderMode: s.elderMode,
+            },
+            // V10 扩展（账户档案 / 价值契约 / 底盘登记）；控制器未加载时不带，边缘端会沿用已存值
+            window.GuanChaoV10 && window.GuanChaoV10.cloudExtras ? window.GuanChaoV10.cloudExtras() : {},
+          ),
+        ),
       }),
         t && ((t.textContent = "● 云端与本地已自动同步"), t.classList.remove("syncing")),
         e || i(`记忆持仓已同步至云端（配对码 ${n}）。`));
@@ -279,6 +285,7 @@
           l.feeConfig && "object" == typeof l.feeConfig && (s.feeConfig = Object.assign(s.feeConfig, l.feeConfig)),
           ("diluted" === l.costBasis || "mwa" === l.costBasis) && (s.costBasis = l.costBasis),
           Array.isArray(l.stars) && l.stars.length && (s.stars = new Set(l.stars)),
+          window.GuanChaoV10 && window.GuanChaoV10.onCloudLoaded && window.GuanChaoV10.onCloudLoaded(l),
           a(),
           A(),
           o && ((o.textContent = "● 云端与本地已自动同步"), o.classList.remove("syncing")),
@@ -2674,7 +2681,8 @@
         (s.feedProvider = n.provider),
         (s.lastRttMs = n.rttMs || (meta && meta.elapsedMs) || 0));
       const nowD = new Date();
-      ((s.lastSyncStr = new Intl.DateTimeFormat("zh-CN", {
+      ((s.lastQuoteAtMs = Date.now()),
+        (s.lastSyncStr = new Intl.DateTimeFormat("zh-CN", {
         timeZone: "Asia/Shanghai",
         hour12: !1,
         hour: "2-digit",
@@ -4032,6 +4040,8 @@
     getSim: () => x(),
     switchView: q,
     jumpTo: H,
+    saveAndSync: (e) => u(!1 !== e),
+    rerender: () => A(),
     setElderMode: z,
     onStockSelect: (e) => {
       "function" == typeof e && G.push(e);

@@ -19,7 +19,7 @@ const perStage = T.STAGES.map((s) => T.STEPS.filter((x) => x.stage === s.id).len
 ok(perStage.join(",") === "5,6,5,5,4", "stage sizes 5/6/5/5/4, got " + perStage.join(","));
 const ids = new Set();
 const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf-8");
-const views = new Set((html.match(/data-view="([A-Za-z]+)"/g) || []).map((s) => s.slice(11, -1)));
+const views = new Set((html.match(/data-view="([A-Za-z0-9]+)"/g) || []).map((s) => s.slice(11, -1)));
 T.STEPS.forEach((s, i) => {
   ok(s.id && !ids.has(s.id), "unique id at " + i);
   ids.add(s.id);
