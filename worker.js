@@ -1,6 +1,6 @@
 // Unified Cloudflare Edge Runtime (Workers Static Assets + Cloudflare Pages _worker.js) — LanShu Radar v3.3.0
 // Zero GitHub origin dependency · /api/quotes GBK->UTF-8 1s Edge Proxy · /api/portfolio Dual-Key Lossless KV Sync
-// v3.3.0 Additions: /api/global (Eastmoney Global/Korea Pre-Market) · /api/kline (Multi-period & 5d & Adj) · /api/deals (L1 Ticks) · /api/flashes
+// v3.3.0 Additions: /api/global (Eastmoney + Yahoo Edge Fallback) · /api/kline (Multi-period & 5d & Adj) · /api/deals (L1 Ticks) · /api/flashes (CLS + Sina 7x24 Fallback)
 
 const VERSION = "3.3.0";
 
@@ -164,19 +164,9 @@ function sanitizePortfolioRecord(account, body, prevRev = 0) {
 
 async function handleQuotesProxy(url) {
   const rawList = String(url.searchParams.get("list") || url.searchParams.get("codes") || "").trim();
-  if (!rawList) {
-    return jsonResponse({ ok: false, error: "missing_list" }, 400);
-  }
-  const syms = Array.from(new Set(
-    rawList.split(",")
-      .map((s) => toMarketCode(s))
-      .filter(Boolean)
-  )).slice(0, 80);
-
-  if (!syms.length) {
-    return jsonResponse({ ok: false, error: "invalid_symbols" }, 400);
-  }
-
+  if (!rawList) return jsonResponse({ ok: false, error: "missing_list" }, 400);
+  const syms = Array.from(new Set(rawList.split(",").map((s) => toMarketCode(s)).filter(Boolean))).slice(0, 80);
+  if (!syms.length) return jsonResponse({ ok: false, error: "invalid_symbols" }, 400);
   const chunks = [];
   for (let i = 0; i < syms.length; i += 40) chunks.push(syms.slice(i, i + 40));
 
@@ -200,9 +190,7 @@ async function handleQuotesProxy(url) {
     const re = /v_([a-z]{2}\d{6})="([^"]*)";/g;
     let m;
     while ((m = re.exec(combined)) !== null) {
-      if (m[2] && m[2].length > 15) {
-        lines[m[1]] = m[2];
-      }
+      if (m[2] && m[2].length > 15) lines[m[1]] = m[2];
     }
     return jsonResponse(
       { ok: true, version: VERSION, ts: new Date().toISOString(), count: Object.keys(lines).length, lines },
@@ -255,9 +243,7 @@ async function handlePortfolioApi(request, url, env) {
       } catch (_e) {}
     }
     const clean = sanitizePortfolioRecord(acct, body, prevRev);
-    if (kv) {
-      await kv.put(primaryKey, JSON.stringify(clean));
-    }
+    if (kv) await kv.put(primaryKey, JSON.stringify(clean));
     return jsonResponse(Object.assign({ ok: true }, clean));
   }
 
@@ -265,30 +251,70 @@ async function handlePortfolioApi(request, url, env) {
 }
 
 async function handleGlobal() {
+  const keyMap = {
+    "KS11": { key: "KOSPI", yahoo: "%5EKS11", name: "韩国 KOSPI", market: "亚太盘前(08:00开盘)", impactSector: "半导体/存储/AI算力", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
+    "SKHYNIX": { key: "SKHYNIX", yahoo: "000660.KS", name: "SK海力士(HBM龙头)", market: "韩国芯片风向标", impactSector: "DDR5/HBM存储芯片链", impactStocks: ["688008 澜起科技", "688981 中芯国际"] },
+    "SAMSUNG": { key: "SAMSUNG", yahoo: "005930.KS", name: "三星电子(参考)", market: "韩国芯片风向标", impactSector: "存储与晶圆代工链", impactStocks: ["688008 澜起科技", "688981 中芯国际"] },
+    "N225": { key: "N225", yahoo: "%5EN225", name: "日经225", market: "亚太盘前(08:00开盘)", impactSector: "亚太风险偏好/出口制造", impactStocks: ["300750 宁德时代", "002594 比亚迪"] },
+    "SOX": { key: "SOX", yahoo: "%5ESOX", name: "费城半导体 SOX", market: "隔夜美股", impactSector: "A股半导体全链条", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
+    "NDX": { key: "NDX", yahoo: "%5ENDX", name: "纳斯达克100", market: "隔夜美股", impactSector: "AI科技/成长股情绪", impactStocks: ["002230 科大讯飞", "300059 东方财富"] },
+    "VIX": { key: "VIX", yahoo: "%5EVIX", name: "Cboe VIX 恐慌指数", market: "隔夜波动率", impactSector: "全球权益风险偏好", impactStocks: ["全市场仓位上限参考"] },
+    "CN00Y": { key: "A50", yahoo: "FXI", name: "中国大盘ETF/A50风向", market: "海外中国资产", impactSector: "A股大盘权重开盘风向", impactStocks: ["600519 贵州茅台", "601318 中国平安", "600036 招商银行"] },
+    "USDCNH": { key: "USDCNH", yahoo: "CNH=X", name: "离岸人民币 USDCNH", market: "外汇实时", impactSector: "北向资金与核心资产", impactStocks: ["600519 贵州茅台", "601318 中国平安"] }
+  };
   const secids = "100.KS11,100.N225,100.SOX,100.NDX,100.VIX,104.CN00Y,133.USDCNH";
   const emUrl = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=${secids}&fields=f2,f3,f4,f12,f14,f18`;
   try {
-    const r = await fetch(emUrl, { headers: { "Referer": "https://quote.eastmoney.com/" } });
+    const r = await fetch(emUrl, { headers: { "Referer": "https://quote.eastmoney.com/", "User-Agent": "Mozilla/5.0" } });
+    if (!r.ok) throw new Error("em_http_" + r.status);
     const j = await r.json();
     const diff = (j && j.data && Array.isArray(j.data.diff)) ? j.data.diff : [];
-    const keyMap = {
-      "KS11": { key: "KOSPI", name: "韩国 KOSPI", market: "亚太盘前(08:00开盘)", impactSector: "半导体/存储/AI算力", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
-      "N225": { key: "N225", name: "日经225", market: "亚太盘前(08:00开盘)", impactSector: "亚太风险偏好/出口制造", impactStocks: ["300750 宁德时代", "002594 比亚迪"] },
-      "SOX": { key: "SOX", name: "费城半导体 SOX", market: "隔夜美股", impactSector: "A股半导体全链条", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
-      "NDX": { key: "NDX", name: "纳斯达克100", market: "隔夜美股", impactSector: "AI科技/成长股情绪", impactStocks: ["002230 科大讯飞", "300059 东方财富"] },
-      "VIX": { key: "VIX", name: "Cboe VIX 恐慌指数", market: "隔夜波动率", impactSector: "全球权益风险偏好", impactStocks: ["全市场仓位上限参考"] },
-      "CN00Y": { key: "A50", name: "富时中国 A50 期货", market: "新加坡盘前/夜盘", impactSector: "A股大盘权重开盘风向", impactStocks: ["600519 贵州茅台", "601318 中国平安", "600036 招商银行"] },
-      "USDCNH": { key: "USDCNH", name: "离岸人民币 USDCNH", market: "外汇实时", impactSector: "北向资金与核心资产", impactStocks: ["600519 贵州茅台", "601318 中国平安"] }
-    };
+    if (!diff.length) throw new Error("em_empty");
     const items = diff.map((row) => {
       const meta = keyMap[row.f12] || { key: row.f12, name: row.f14, market: "全球市场", impactSector: "跨市场情绪", impactStocks: [] };
       const price = typeof row.f2 === "number" ? row.f2 : null;
       const chgPct = typeof row.f3 === "number" ? row.f3 : null;
-      return Object.assign({}, meta, { price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, time: "实时边缘抓取" });
+      return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, time: "实时边缘抓取" };
     });
-    return jsonResponse({ ok: true, version: VERSION, updatedAt: new Date().toISOString(), items });
-  } catch (e) {
-    return jsonResponse({ ok: false, error: String(e) }, 502);
+    return jsonResponse({ ok: true, version: VERSION, source: "eastmoney", updatedAt: new Date().toISOString(), items });
+  } catch (_emErr) {
+    try {
+      const order = ["KS11", "SKHYNIX", "SAMSUNG", "N225", "SOX", "NDX", "VIX", "USDCNH"];
+      const results = await Promise.all(order.map(async (k) => {
+        const meta = keyMap[k];
+        try {
+          const yr = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${meta.yahoo}?interval=1d&range=5d`, {
+            headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" },
+            cf: { cacheTtl: 15, cacheEverything: false }
+          });
+          if (!yr.ok) return null;
+          const yj = await yr.json();
+          const ym = yj && yj.chart && yj.chart.result && yj.chart.result[0] && yj.chart.result[0].meta;
+          if (!ym || typeof ym.regularMarketPrice !== "number") return null;
+          const price = +ym.regularMarketPrice;
+          const prev = typeof ym.chartPreviousClose === "number" ? +ym.chartPreviousClose : (typeof ym.previousClose === "number" ? +ym.previousClose : null);
+          const chgPct = (prev && prev > 0) ? +(((price - prev) / prev) * 100).toFixed(2) : null;
+          return {
+            key: meta.key,
+            name: meta.name,
+            market: meta.market,
+            impactSector: meta.impactSector,
+            impactStocks: meta.impactStocks,
+            price,
+            chgPct,
+            prevClose: prev,
+            time: "实时边缘抓取"
+          };
+        } catch (_e) {
+          return null;
+        }
+      }));
+      const items = results.filter(Boolean);
+      if (!items.length) throw new Error("yahoo_fallback_empty");
+      return jsonResponse({ ok: true, version: VERSION, source: "yahoo_edge_fallback", updatedAt: new Date().toISOString(), items });
+    } catch (e2) {
+      return jsonResponse({ ok: false, error: String(e2) }, 502);
+    }
   }
 }
 
@@ -358,8 +384,10 @@ async function handleFlashes() {
   try {
     const fUrl = "https://www.cls.cn/nodeapi/telegraphList?app=CailianpressWeb&os=web&sv=7.7.5&rn=15";
     const r = await fetch(fUrl, { headers: { "Referer": "https://www.cls.cn/", "User-Agent": "Mozilla/5.0" } });
+    if (!r.ok) throw new Error("cls_http_" + r.status);
     const j = await r.json();
     const list = (j && j.data && Array.isArray(j.data.roll_data)) ? j.data.roll_data : [];
+    if (!list.length) throw new Error("cls_empty");
     const items = list.slice(0, 15).map((x) => {
       const dt = x.ctime ? new Date(x.ctime * 1000) : new Date();
       const bjt = new Date(dt.getTime() + 8 * 3600000);
@@ -375,8 +403,37 @@ async function handleFlashes() {
       };
     });
     return jsonResponse({ ok: true, source: "财联社电报", items });
-  } catch (e) {
-    return jsonResponse({ ok: false, items: [], error: String(e) }, 502);
+  } catch (_clsErr) {
+    try {
+      const sUrl = "https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=15&zhibo_id=152";
+      const sr = await fetch(sUrl, {
+        headers: { "Referer": "https://finance.sina.com.cn/7x24/", "User-Agent": "Mozilla/5.0" },
+        cf: { cacheTtl: 15, cacheEverything: false }
+      });
+      if (!sr.ok) throw new Error("sina_http_" + sr.status);
+      const sj = await sr.json();
+      const slist = (sj && sj.result && sj.result.data && sj.result.data.feed && Array.isArray(sj.result.data.feed.list))
+        ? sj.result.data.feed.list
+        : [];
+      const items = slist.slice(0, 15).map((x) => {
+        const rawTxt = String(x.rich_text || "").replace(/<[^>]+>/g, "").trim();
+        const mTitle = rawTxt.match(/^【([^】]+)】/);
+        const ct = String(x.create_time || "");
+        return {
+          id: "sina_" + (x.id || Math.random().toString(36).slice(2)),
+          date: ct.slice(0, 10) || new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+          time: ct.slice(11, 19) || new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 19),
+          title: mTitle ? mTitle[1] : rawTxt.slice(0, 48),
+          content: rawTxt,
+          brief: rawTxt,
+          level: (x.Important || Number(x.top_value) > 0) ? "A" : "B",
+          url: x.docurl || "https://finance.sina.com.cn/7x24/"
+        };
+      });
+      return jsonResponse({ ok: true, source: "新浪财经7x24电报", items });
+    } catch (e2) {
+      return jsonResponse({ ok: false, items: [], error: String(e2) }, 502);
+    }
   }
 }
 
