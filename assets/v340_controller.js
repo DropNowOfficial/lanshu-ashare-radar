@@ -82,7 +82,7 @@
       n = l(),
       o = d(),
       r = t || (a && (a.activeCode || a.selectedStock)) || "002081";
-    if (["000001", "399001", "399006", "000300", "688121"].indexOf(r) >= 0) return null;
+    if ((window.GuanChaoSymbols && window.GuanChaoSymbols.isIndexKey(r)) || "688121" === r) return null;
     var i =
       (n &&
         n.stocks &&
@@ -133,6 +133,7 @@
           bandLow: t.reboundTrimLow,
           bandHigh: t.reboundTrimHigh,
           label: "▼ 反抽" + o + " " + t.reboundTrimLow.toFixed(2),
+          title: "反抽" + o,
           shortLabel: "反抽减仓",
           color: "#C27D1A",
           bg: "rgba(194, 125, 26, 0.13)",
@@ -145,6 +146,7 @@
           bandLow: t.t1TrimLow,
           bandHigh: t.trimHigh,
           label: "▼ 获利" + o + " " + t.t1TrimLow.toFixed(2),
+          title: "获利" + o,
           shortLabel: "T1获利减仓",
           color: "#C27D1A",
           bg: "rgba(194, 125, 26, 0.12)",
@@ -156,6 +158,7 @@
             key: "t2_trim",
             price: t.trimLow,
             label: "▼ 上沿止盈 " + t.trimLow.toFixed(2),
+            title: "上沿止盈",
             shortLabel: "T2上沿止盈",
             color: "#9A5B13",
             pillBg: "#8B5110",
@@ -168,6 +171,7 @@
           key: "cost",
           price: t.costYuan,
           label: "● 持仓成本 " + t.costYuan.toFixed(2),
+          title: "持仓成本",
           shortLabel: "持仓成本",
           color: "#2B5B84",
           pillBg: "#2B5B84",
@@ -179,6 +183,7 @@
               key: "ma5_confirm",
               price: t.ma5,
               label: "▲ 站回MA5企稳才补 " + t.ma5.toFixed(2),
+              title: "站回MA5才补",
               shortLabel: "企稳回补线",
               color: "#23765A",
               pillBg: "#23765A",
@@ -190,6 +195,7 @@
               bandLow: t.buyLow,
               bandHigh: t.buyHigh,
               label: "▲ 低吸/" + r + " " + t.buyLow.toFixed(2) + "~" + t.buyHigh.toFixed(2),
+              title: t.addLots > 0 ? "低吸" + r : "低吸区",
               shortLabel: "低吸补仓带",
               color: "#23765A",
               bg: "rgba(35, 118, 90, 0.11)",
@@ -200,6 +206,7 @@
         key: "hard_stop",
         price: t.hardStop,
         label: "✕ 破位割肉/止损 " + t.hardStop.toFixed(2),
+        title: "破位止损",
         shortLabel: "破位割肉线",
         color: "#B83A2A",
         pillBg: "#B83A2A",
@@ -295,444 +302,27 @@
     }
   }
   function f() {
-    var e = document.getElementById("mainCanvas");
-    if (e && !e.__gcHooked) {
-      var a = e.getContext("2d");
-      if (a) {
-        e.__gcHooked = !0;
-        var n = a.clearRect.bind(a),
-          l = !1,
-          c = !1;
-        a.clearRect = function (u, f, b, x) {
-          (n(u, f, b, x),
-            l ||
-              c ||
-              ((c = !0),
-              queueMicrotask(function () {
-                c = !1;
-                var n = s();
-                if (n && !n.elderMode && "viewChart" === n.activeView) {
-                  var u = p();
-                  if ((m(u), u && n.showAnchor)) {
-                    l = !0;
-                    try {
-                      "minute" === n.chartMode
-                        ? (function (e, a, n, s) {
-                            var l = n.chartGeom;
-                            if (l && "minute" === l.mode && n.showAnchor) {
-                              var d = s.plan,
-                                c = d.code,
-                                u = n.minuteCache && n.minuteCache[c];
-                              if (u && Array.isArray(u.points) && u.points.length) {
-                                var p = u.points,
-                                  m = u.prevClose > 0 ? u.prevClose : d.px / (1 + (d.ret1 || 0) / 100),
-                                  f = t.devicePixelRatio || 1,
-                                  b = e.width / f,
-                                  x = e.height / f,
-                                  y = 0.0065,
-                                  w = 10,
-                                  S = -1 / 0,
-                                  k = 1 / 0;
-                                p.forEach(function (t) {
-                                  ((y = Math.max(y, Math.abs(t.px - m) / m, Math.abs(t.vwap - m) / m)),
-                                    t.vol > w && (w = t.vol),
-                                    t.px > S && (S = t.px),
-                                    t.px < k && (k = t.px));
-                                });
-                                var L = /^(688|300|301)/.test(c) ? 0.198 : /^(92|8|4)/.test(c) ? 0.295 : 0.099,
-                                  T = g(d, d.px),
-                                  A = Math.max(0.008, 1.16 * y),
-                                  F = Math.min(L, Math.max(A, 0.068));
-                                T.forEach(function (t) {
-                                  var e = Math.abs(t.price - m) / m;
-                                  e <= F && (A = Math.max(A, Math.min(L, 1.1 * e)));
-                                });
-                                var E = m * (1 - A),
-                                  C = m * (1 + A),
-                                  M = l.padL,
-                                  P = l.padR,
-                                  R = l.padT,
-                                  B = l.plotW,
-                                  I = l.priceH,
-                                  _ = l.volTop,
-                                  N = l.volH,
-                                  j = Math.max(241, p.length),
-                                  H = function (t) {
-                                    return M + (t / (j - 1)) * B;
-                                  },
-                                  O = function (t) {
-                                    return R + (1 - (t - E) / (C - E)) * I;
-                                  },
-                                  V = getComputedStyle(document.documentElement),
-                                  D = (V.getPropertyValue("--ink").trim(), V.getPropertyValue("--ink-2").trim() || "#45505E"),
-                                  z = V.getPropertyValue("--ink-3").trim() || "#7B8492",
-                                  Y = V.getPropertyValue("--rule").trim() || "rgba(120,125,135,0.22)",
-                                  U = V.getPropertyValue("--rule-strong").trim() || "rgba(120,125,135,0.38)",
-                                  q = V.getPropertyValue("--up").trim() || "#C0392B",
-                                  G = V.getPropertyValue("--down").trim() || "#1E825C",
-                                  W = V.getPropertyValue("--indigo").trim() || "#285E9E",
-                                  K = V.getPropertyValue("--panel").trim() || "#FAF8F3";
-                                (a.save(),
-                                  (a.fillStyle = K),
-                                  a.clearRect(0, 0, b, x),
-                                  a.save(),
-                                  a.beginPath(),
-                                  a.rect(M + 1, R + 1, B - 2, I - 2),
-                                  a.clip(),
-                                  T.forEach(function (t) {
-                                    if (t.bandLow && t.bandHigh && t.bg) {
-                                      var e = Math.max(R, Math.min(R + I, O(t.bandHigh))),
-                                        n = Math.max(R, Math.min(R + I, O(t.bandLow)));
-                                      Math.abs(n - e) >= 1.5 &&
-                                        ((a.fillStyle = t.bg), a.fillRect(M + 1, Math.min(e, n), B - 2, Math.max(2, Math.abs(n - e))));
-                                    }
-                                  }),
-                                  a.restore(),
-                                  (a.strokeStyle = U),
-                                  (a.lineWidth = 1),
-                                  a.strokeRect(M, R, B, I),
-                                  (a.font = '10px "JetBrains Mono", Consolas, monospace'),
-                                  (a.textBaseline = "middle"));
-                                for (var Q = 0; Q <= 6; Q++) {
-                                  var J = E + (1 - Q / 6) * (C - E),
-                                    Z = 100 * (J / m - 1),
-                                    X = R + (Q / 6) * I;
-                                  (Q > 0 &&
-                                    Q < 6 &&
-                                    (a.save(),
-                                    (a.strokeStyle = 3 === Q ? z : Y),
-                                    3 === Q && a.setLineDash([4, 3]),
-                                    a.beginPath(),
-                                    a.moveTo(M, X),
-                                    a.lineTo(M + B, X),
-                                    a.stroke(),
-                                    a.restore()),
-                                    (a.fillStyle = Q < 3 ? q : Q > 3 ? G : D),
-                                    (a.textAlign = "right"),
-                                    a.fillText(J >= 1e3 ? J.toFixed(1) : J.toFixed(2), M - 5, X),
-                                    (a.textAlign = "left"),
-                                    a.fillText((Z > 0.001 ? "+" : "") + Z.toFixed(2) + "%", M + B + 5, X));
-                                }
-                                if (
-                                  ([
-                                    ["09:30", 0, "left"],
-                                    ["10:30", 60, "center"],
-                                    ["11:30/13:00", 120, "center"],
-                                    ["14:00", 180, "center"],
-                                    ["15:00", 240, "right"],
-                                  ].forEach(function (t) {
-                                    var e = H(Math.min(j - 1, t[1]));
-                                    (t[1] > 0 &&
-                                      t[1] < 240 &&
-                                      (a.save(),
-                                      (a.strokeStyle = 120 === t[1] ? U : Y),
-                                      a.beginPath(),
-                                      a.moveTo(e, R),
-                                      a.lineTo(e, R + I),
-                                      n.showVol && N > 0 && (a.moveTo(e, _), a.lineTo(e, _ + N)),
-                                      a.stroke(),
-                                      a.restore()),
-                                      (a.fillStyle = z),
-                                      (a.textAlign = t[2]),
-                                      a.fillText(t[0], e, R + I + 9));
-                                  }),
-                                  p.length > 1)
-                                ) {
-                                  a.save();
-                                  var $ = a.createLinearGradient(0, R, 0, R + I);
-                                  ($.addColorStop(0, "rgba(40, 94, 158, 0.18)"),
-                                    $.addColorStop(1, "rgba(40, 94, 158, 0.01)"),
-                                    (a.fillStyle = $),
-                                    a.beginPath(),
-                                    a.moveTo(H(0), R + I),
-                                    p.forEach(function (t, e) {
-                                      a.lineTo(H(e), O(t.px));
-                                    }),
-                                    a.lineTo(H(p.length - 1), R + I),
-                                    a.closePath(),
-                                    a.fill(),
-                                    (a.strokeStyle = W),
-                                    (a.lineWidth = 1.65),
-                                    a.beginPath(),
-                                    p.forEach(function (t, e) {
-                                      var n = H(e),
-                                        o = O(t.px);
-                                      0 === e ? a.moveTo(n, o) : a.lineTo(n, o);
-                                    }),
-                                    a.stroke(),
-                                    (a.strokeStyle = "#D48817"),
-                                    (a.lineWidth = 1.25),
-                                    a.beginPath(),
-                                    p.forEach(function (t, e) {
-                                      var n = H(e),
-                                        o = O(t.vwap);
-                                      0 === e ? a.moveTo(n, o) : a.lineTo(n, o);
-                                    }),
-                                    a.stroke());
-                                  var tt = p[p.length - 1],
-                                    et = H(p.length - 1),
-                                    at = O(tt.px);
-                                  ((a.fillStyle = "rgba(40, 94, 158, 0.24)"),
-                                    a.beginPath(),
-                                    a.arc(et, at, 6.2, 0, 2 * Math.PI),
-                                    a.fill(),
-                                    (a.fillStyle = W),
-                                    a.beginPath(),
-                                    a.arc(et, at, 3.1, 0, 2 * Math.PI),
-                                    a.fill(),
-                                    a.restore());
-                                }
-                                var nt = [],
-                                  ot = [],
-                                  rt = [],
-                                  it = p[p.length - 1].px;
-                                if (
-                                  (T.forEach(function (t) {
-                                    var e = it > 0 ? 100 * (t.price / it - 1) : 0,
-                                      n = " (" + (e >= 0 ? "+" : "") + e.toFixed(2) + "%)";
-                                    if (t.price >= E && t.price <= C) {
-                                      var o = O(t.price);
-                                      (a.save(),
-                                        (a.strokeStyle = t.color),
-                                        (a.lineWidth = "hard_stop" === t.key ? 1.35 : 1.15),
-                                        a.setLineDash(t.dash || [4, 3]),
-                                        a.beginPath(),
-                                        a.moveTo(M + 2, o),
-                                        a.lineTo(M + B - 4, o),
-                                        a.stroke(),
-                                        a.restore(),
-                                        nt.push(Object.assign({ y: o, fullText: t.label + n }, t)));
-                                    } else
-                                      t.price > C
-                                        ? ot.push(t.shortLabel + " " + t.price.toFixed(2) + n)
-                                        : rt.push(t.shortLabel + " " + t.price.toFixed(2) + n);
-                                  }),
-                                  v(nt, R + 2, R + I - 2, 18).forEach(function (t) {
-                                    h(a, t.fullText, M + B - 5, t.labelY, t.pillBg);
-                                  }),
-                                  ot.length && h(a, "↑ 上方目标: " + ot[0], M + 190, R + 11, "#7A6338"),
-                                  rt.length && h(a, "↓ 下方防线: " + rt[0], M + 190, R + I - 11, "#7A3E36"),
-                                  n.showVol && N > 0)
-                                ) {
-                                  (a.save(),
-                                    (a.strokeStyle = U),
-                                    a.strokeRect(M, _, B, N),
-                                    (a.fillStyle = z),
-                                    (a.font = '9.5px "JetBrains Mono", Consolas, monospace'),
-                                    (a.textAlign = "right"),
-                                    (a.textBaseline = "middle"));
-                                  var st = w >= 1e4 ? (w / 1e4).toFixed(1) + "万" : String(Math.round(w));
-                                  (a.fillText(st, M - 5, _ + 6), a.fillText("0", M - 5, _ + N - 4));
-                                  var lt = Math.max(1.4, (B / j) * 0.72);
-                                  (p.forEach(function (t, e) {
-                                    var n = Math.max(1.5, (t.vol / w) * (N - 4)),
-                                      o = H(e);
-                                    ((a.fillStyle = t.dir > 0 ? q : t.dir < 0 ? G : z),
-                                      (a.globalAlpha = 0.82),
-                                      a.fillRect(o - lt / 2, _ + N - n, lt, n));
-                                  }),
-                                    a.restore());
-                                }
-                                var dt = document.getElementById("mainTip");
-                                if (n.hoverPos && n.hoverPos.x >= M && n.hoverPos.x <= b - P) {
-                                  var ct = Math.max(0, Math.min(p.length - 1, Math.round(((n.hoverPos.x - M) / B) * (j - 1)))),
-                                    ut = p[ct],
-                                    pt = H(ct),
-                                    vt = n.hoverPos.y >= R && n.hoverPos.y <= R + I,
-                                    gt = vt ? n.hoverPos.y : O(ut.px),
-                                    ht = vt ? C - ((gt - R) / I) * (C - E) : ut.px,
-                                    mt = 100 * (ht / m - 1);
-                                  if (
-                                    (a.save(),
-                                    (a.strokeStyle = "#555860"),
-                                    (a.lineWidth = 0.95),
-                                    a.setLineDash([3, 3]),
-                                    a.beginPath(),
-                                    a.moveTo(pt, R),
-                                    a.lineTo(pt, n.showVol && N > 0 ? _ + N : R + I),
-                                    a.moveTo(M, gt),
-                                    a.lineTo(M + B, gt),
-                                    a.stroke(),
-                                    a.setLineDash([]),
-                                    (a.fillStyle = W),
-                                    a.beginPath(),
-                                    a.arc(pt, O(ut.px), 3.5, 0, 2 * Math.PI),
-                                    a.fill(),
-                                    a.restore(),
-                                    h(a, ht.toFixed(2), M - 2, gt, "#2D3748"),
-                                    h(a, (mt >= 0 ? "+" : "") + mt.toFixed(2) + "%", M + B + 54, gt, "#2D3748"),
-                                    dt)
-                                  ) {
-                                    var ft = +(ut.px - m).toFixed(2),
-                                      bt = m > 0 ? +(100 * (ut.px / m - 1)).toFixed(2) : 0,
-                                      xt = "ROLLOVER_DEFENSE" === d.state ? d.reboundTrimLow : d.t1TrimLow,
-                                      yt = 100 * (xt / ut.px - 1),
-                                      wt = 100 * (d.hardStop / ut.px - 1);
-                                    ((dt.innerHTML =
-                                      '<div class="tip-head"><span>' +
-                                      o(u.date) +
-                                      " " +
-                                      o(ut.t) +
-                                      '</span><span class="' +
-                                      i(bt) +
-                                      '">' +
-                                      r(bt, "%") +
-                                      '</span></div><div class="tip-row"><span class="muted">分时价</span><strong class="' +
-                                      i(ft) +
-                                      '">' +
-                                      ut.px.toFixed(2) +
-                                      '</strong></div><div class="tip-row"><span class="muted">均价(VWAP)</span><strong style="color:#D48817;">' +
-                                      ut.vwap.toFixed(2) +
-                                      "</strong></div>" +
-                                      (d.costYuan
-                                        ? '<div class="tip-row"><span class="muted">持仓成本</span><strong>' +
-                                          d.costYuan.toFixed(2) +
-                                          "</strong></div>"
-                                        : "") +
-                                      '<div class="tip-row"><span class="muted">距减仓线</span><strong class="ochre">' +
-                                      xt.toFixed(2) +
-                                      " (" +
-                                      r(yt, "%") +
-                                      ')</strong></div><div class="tip-row"><span class="muted">距割肉线</span><strong class="cinnabar">' +
-                                      d.hardStop.toFixed(2) +
-                                      " (" +
-                                      r(wt, "%") +
-                                      ")</strong></div>"),
-                                      dt.classList.add("show"),
-                                      (dt.style.left = (pt > 0.54 * b ? Math.max(M + 6, pt - 202) : Math.min(b - P - 196, pt + 12)) + "px"),
-                                      (dt.style.top = "14px"));
-                                  }
-                                } else dt && dt.classList.remove("show");
-                                a.restore();
-                              }
-                            }
-                          })(e, a, n, u)
-                        : (function (t, e, a, n) {
-                            var o = a.chartGeom;
-                            if (o && "kline" === o.mode && a.showAnchor) {
-                              var r = d(),
-                                i = n.plan.code,
-                                s = (r.stock_bars && r.stock_bars[i]) || [],
-                                l = i + "_" + a.kPeriod + "_" + a.kAdj,
-                                c =
-                                  a.periodBarsCache && a.periodBarsCache[l] && a.periodBarsCache[l].length
-                                    ? a.periodBarsCache[l]
-                                    : s.map(function (t) {
-                                        return Object.assign({}, t);
-                                      });
-                              if (c.length) {
-                                var u = a.liveQuotes && a.liveQuotes[i];
-                                if (u && u.price > 0 && "day" === a.kPeriod) {
-                                  var p = Object.assign({}, c[c.length - 1]);
-                                  ((p.c = u.price), (p.h = Math.max(p.h, u.price)), (p.l = Math.min(p.l, u.price)), (c[c.length - 1] = p));
-                                }
-                                var m = o.count || Math.min(a.timeframe || 75, c.length),
-                                  f = Math.max(10, c.length - (a.viewRightOffset || 0)),
-                                  b = Math.max(0, f - m),
-                                  x = c.slice(b, f);
-                                if (x.length) {
-                                  var y = 1 / 0,
-                                    w = -1 / 0;
-                                  x.forEach(function (t) {
-                                    (t.h > w && (w = t.h),
-                                      t.l < y && (y = t.l),
-                                      a.showMA &&
-                                        [t.ma5, t.ma10, t.ma20, t.ma50].forEach(function (t) {
-                                          t && (t < y && (y = t), t > w && (w = t));
-                                        }));
-                                  });
-                                  var S = 0.08 * (w - y || 1);
-                                  ((y -= S), (w += S));
-                                  var k = o.padL,
-                                    L = o.padT,
-                                    T = o.plotW,
-                                    A = o.mainH,
-                                    F = function (t) {
-                                      return k + ((t + 0.5) / x.length) * T;
-                                    },
-                                    E = function (t) {
-                                      return L + (1 - (t - y) / (w - y)) * A;
-                                    },
-                                    C = n.plan,
-                                    M = g(C, C.px);
-                                  (e.save(),
-                                    e.beginPath(),
-                                    e.rect(k + 1, L + 1, T - 2, A - 2),
-                                    e.clip(),
-                                    M.forEach(function (t) {
-                                      if (t.bandLow && t.bandHigh && t.bg) {
-                                        var a = Math.max(L, Math.min(L + A, E(t.bandHigh))),
-                                          n = Math.max(L, Math.min(L + A, E(t.bandLow)));
-                                        Math.abs(n - a) >= 1.5 &&
-                                          ((e.fillStyle = t.bg), e.fillRect(k + 1, Math.min(a, n), T - 2, Math.max(2, Math.abs(n - a))));
-                                      }
-                                    }));
-                                  var P = [];
-                                  (M.forEach(function (t) {
-                                    if (t.price >= y && t.price <= w) {
-                                      var a = E(t.price);
-                                      (e.save(),
-                                        (e.strokeStyle = t.color),
-                                        (e.lineWidth = "hard_stop" === t.key ? 1.35 : 1.15),
-                                        e.setLineDash(t.dash || [4, 3]),
-                                        e.beginPath(),
-                                        e.moveTo(k + 2, a),
-                                        e.lineTo(k + T - 4, a),
-                                        e.stroke(),
-                                        e.restore(),
-                                        P.push(Object.assign({ y: a }, t)));
-                                    }
-                                  }),
-                                    v(P, L + 2, L + A - 2, 18).forEach(function (t) {
-                                      (Math.abs(t.labelY - t.y) > 2.5 &&
-                                        (e.save(),
-                                        (e.strokeStyle = t.color),
-                                        (e.lineWidth = 0.9),
-                                        e.beginPath(),
-                                        e.moveTo(k + T - 148, t.y),
-                                        e.lineTo(k + T - 138, t.labelY),
-                                        e.stroke(),
-                                        e.restore()),
-                                        h(e, t.label, k + T - 5, t.labelY, t.pillBg));
-                                    }));
-                                  for (var R = -1, B = -1, I = Math.max(0, x.length - 18); I < x.length; I++) {
-                                    var _ = x[I];
-                                    (_.l <= 1.003 * C.buyHigh && _.c >= C.hardStop && (R < 0 || _.l <= x[R].l) && (R = I),
-                                      _.h >= 0.998 * C.t1TrimLow && (B < 0 || _.h >= x[B].h) && (B = I));
-                                  }
-                                  if (
-                                    ((e.font = '700 10px "PingFang SC", "JetBrains Mono", sans-serif'),
-                                    (e.textAlign = "center"),
-                                    R >= 0 && "VETO_TRAP" !== C.state)
-                                  ) {
-                                    var N = Math.max(k + 28, Math.min(k + T - 90, F(R))),
-                                      j = Math.min(L + A - 6, E(x[R].l) + 13);
-                                    ((e.fillStyle = "#1F6B52"), e.fillText("▲低吸点", N, j));
-                                  }
-                                  if (B >= 0 && B !== R) {
-                                    var H = Math.max(k + 28, Math.min(k + T - 95, F(B))),
-                                      O = Math.max(L + 11, E(x[B].h) - 7);
-                                    ((e.fillStyle = "#B57214"), e.fillText("▼减仓点", H, O));
-                                  }
-                                  if ("ROLLOVER_DEFENSE" === C.state && x.length >= 1) {
-                                    var V = Math.max(k + 36, Math.min(k + T - 145, F(x.length - 1) - 18)),
-                                      D = Math.max(L + 14, E(x[x.length - 1].h) - 9);
-                                    ((e.fillStyle = "#B83A2A"), e.fillText("⚠回落守" + C.hardStop.toFixed(2), V, D));
-                                  }
-                                  e.restore();
-                                }
-                              }
-                            }
-                          })(0, a, n, u);
-                    } catch (t) {
-                    } finally {
-                      l = !1;
-                    }
-                  }
-                }
-              })));
-        };
-      }
+    // 4.1：不再劫持 mainCanvas 的 clearRect。战术线交给 GuanChaoChart 的 tactical / rail 图层，
+    // 这里只负责提供数据（计划 + 线），并在每帧画完后刷新图表上方的行动条。
+    var e = t.GuanChaoChart;
+    if (e && !f.__wired) {
+      f.__wired = !0;
+      e.setTacticalProvider(function (t) {
+        var e = s();
+        if (!e || e.elderMode) return null;
+        var a = p(t && t.code);
+        return a ? { plan: a.plan, lines: g(a.plan, (t && t.px) || a.plan.px) } : null;
+      });
+      var a = "";
+      e.onRendered(function () {
+        var t = s();
+        if (t && !t.elderMode && "viewChart" === t.activeView) {
+          var e = p(),
+            n = (e ? e.plan.code + "|" + e.plan.state + "|" + e.plan.px : "idx") + "|" + t.chartMode + "|" + t.activeCode;
+          n !== a && ((a = n), m(e));
+        }
+      });
+      t.dispatchEvent(new Event("resize"));
     }
   }
   function b(t, e) {

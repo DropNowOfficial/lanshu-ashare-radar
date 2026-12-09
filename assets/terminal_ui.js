@@ -116,7 +116,35 @@
       elderSpeaking: !1,
       prevPrices: {},
       chartGeom: null,
+      klineRetryAt: {},
+      klineRejected: {},
+      altDown: !1,
+      railHover: !1,
+      tipMode: "off",
     };
+  /* ── 证券身份（GC-01）：指数的状态键一律带交易所前缀，裸 6 位码永远是个股 ── */
+  const SYMS = window.GuanChaoSymbols,
+    GCC = window.GuanChaoChart,
+    SSE = "sh000001",
+    IDX_KEYS = SYMS.INDEX_KEYS.slice(),
+    IDX_INFO = {
+      sh000001: { name: "上证综合指数", seed: "sse", shock: 1 },
+      sz399001: { name: "深证成指", seed: "szse", shock: 1.08 },
+      sz399006: { name: "创业板指", seed: "chinext", shock: 1.22 },
+      sh000300: { name: "沪深300", seed: "csi300", shock: 0.96 },
+    },
+    isIdxKey = (e) => SYMS.isIndexKey(e),
+    idxBarsOf = (e) => (s.data.index_bars && s.data.index_bars[e]) || [];
+  !(function () {
+    // 静态数据集把深成指/创业板指/沪深300 的K线放在 stock_bars 的裸码键下，启动时一次性迁到带前缀的 index_bars
+    const e = s.data;
+    ((e.index_bars = { [SSE]: e.sse_bars || [] }),
+      IDX_KEYS.forEach((t) => {
+        const n = t.slice(2);
+        t !== SSE && e.stock_bars && Array.isArray(e.stock_bars[n]) && ((e.index_bars[t] = e.stock_bars[n]), delete e.stock_bars[n]);
+      }));
+    s.tipMode = GCC.loadTipMode();
+  })();
   function a() {
     try {
       (localStorage.setItem("lanshu_pro_stars", JSON.stringify(Array.from(s.stars))),
@@ -429,7 +457,7 @@
   }
   function x() {
     const e = s.shockPct / 100,
-      t = s.liveQuotes["000001"],
+      t = s.liveQuotes[SSE],
       n = t ? t.price : s.data.sse_latest.close,
       a = t ? t.pct : s.data.sse_latest.ret1_pct,
       o = +(n * (1 + e)).toFixed(2),
@@ -439,17 +467,13 @@
       m = +(s.data.sse_latest.ma10 + r / 10).toFixed(2),
       u = +(s.data.sse_latest.ma20 + r / 20).toFixed(2),
       p = o >= u,
-      g = p || (o >= m && d >= m),
-      h = o < 3455.04;
-    let v = "yellow",
-      f = `黄灯≤35% · MA10 ${o - m >= 0 ? "+" : ""}${l(o - m)}`,
-      x = "≤25%~35%";
-    p && o >= 3674.49
-      ? ((v = "green"), (f = `破颈线绿灯 · 仓位≤75% · +${l(o - 3674.49)}`), (x = "≤60%~75%"))
-      : p
-        ? ((v = "green"), (f = `右侧绿灯 · 仓位≤50% · MA20 +${l(o - u)}`), (x = "≤50%"))
-        : g ||
-          ((v = "red"), (f = h ? `破左脚证伪 · 清仓红灯 (${l(o - 3455.04)})` : `跌破MA10断路器 · 空仓0% (${l(o - m)})`), (x = "0%(空仓)"));
+      idxStruct = GCC.computeIndexStructure(s.data.sse_bars, { excludeLast: !0 }),
+      idxRegime = GCC.classifyIndexRegime({ close: o, ma5: d, ma10: m, ma20: u, structure: idxStruct }),
+      h = "below_low20" === idxRegime.key,
+      g = !h && (p || (o >= m && d >= m));
+    const v = "unknown" === idxRegime.tone ? "yellow" : idxRegime.tone,
+      f = idxRegime.text,
+      x = idxRegime.cap;
     const $ = s.data.watchlist.map((t) => {
         const n = s.data.stock_bars[t.code] || [],
           a = calcWilderRsi(n, 6),
@@ -576,6 +600,8 @@
       simMa5: d,
       simMa10: m,
       simMa20: u,
+      idxStruct: idxStruct,
+      idxRegime: idxRegime,
       gateOpen: g,
       brokenL1: h,
       regimeState: v,
@@ -593,12 +619,10 @@
   }
   function w(e) {
     const t = s.shockPct / 100,
-      n = {
-        "000001": { px: e.simSseClose, pct: e.simSseRet1 },
-        399001: $("399001", s.data.indices_1207.szse, 1.08 * t),
-        399006: $("399006", s.data.indices_1207.chinext, 1.22 * t),
-        "000300": $("000300", s.data.indices_1207.csi300, 0.96 * t),
-      };
+      n = {};
+    IDX_KEYS.forEach((a) => {
+      n[a] = a === SSE ? { px: e.simSseClose, pct: e.simSseRet1 } : $(a, s.data.indices_1207[IDX_INFO[a].seed], IDX_INFO[a].shock * t);
+    });
     (Object.keys(n).forEach((e) => {
       const t = document.getElementById("idxPx_" + e),
         s = document.getElementById("idxPct_" + e);
@@ -1050,19 +1074,85 @@
       e.fillText(t, c + r / 2, d + 8 + 0.5),
       e.restore());
   }
+  /* ── 图表辅助（GC-02/03/08）── */
+  function chartTactical(e) {
+    if (!GCC) return null;
+    if (e.isIndex) {
+      const t = GCC.buildIndexLines(e.structure, e.px);
+      return t.length ? { lines: t, plan: null } : null;
+    }
+    return GCC.getTactical({ code: e.code, px: e.px });
+  }
+  function hudRow2Html(e) {
+    return (
+      '<div class="hud-row hud-row2">' +
+      e.map((e) => `<span class="hud-cell">${e.label} <strong class="${e.tone || ""}">${e.text}</strong></span>`).join("") +
+      "</div>"
+    );
+  }
+  function hideChartTip(e) {
+    e && e.classList.remove("show");
+  }
+  function placeChartTip(e, t) {
+    if (!e) return;
+    const n = s.tipMode;
+    if (!GCC.shouldShowTip({ mode: n, hovering: !0, altKey: s.altDown })) return hideChartTip(e);
+    const a = "mini" === n;
+    ((e.className = "chart-tip num " + (a ? "mini" : "full")), (e.innerHTML = a ? t.miniHtml : t.fullHtml), e.classList.add("show"));
+    const o = { width: e.offsetWidth || (a ? GCC.MINI_TIP.maxWidth : 190), height: e.offsetHeight || (a ? 62 : 128) },
+      i = GCC.pickTipCorner({ plot: t.plot, card: o, hoverX: t.hoverX, occupied: t.occupied });
+    ((e.style.left = i.left + "px"), (e.style.top = i.top + "px"));
+  }
+  function drawChartNotice(e, t, n, a, o, i, r) {
+    // 没有真实数据时的诚实空态：只画边框和说明，不画任何推算出来的曲线或K线
+    ((s.chartGeom = null), hideChartTip(document.getElementById("mainTip")));
+    document.getElementById("ohlcStrip").innerHTML =
+      `<div class="hud-row"><strong>${o.shortName}[${o.isIndex ? SYMS.toVendorCode(o.code) : o.code}]</strong><span class="muted">${i}</span></div><div class="hud-row hud-row2"><span class="muted">${r}</span></div>`;
+    (e.save(),
+      (e.strokeStyle = a.cRule),
+      e.strokeRect(58.5, 14.5, Math.max(40, t - 72), Math.max(40, n - 36)),
+      (e.fillStyle = a.cInk2),
+      (e.font = '600 13px "PingFang SC", "Microsoft YaHei", sans-serif'),
+      (e.textAlign = "center"),
+      (e.textBaseline = "middle"),
+      e.fillText(i, t / 2, n / 2 - 12),
+      (e.fillStyle = a.cMuted),
+      (e.font = '11px "PingFang SC", "Microsoft YaHei", sans-serif'));
+    const l = Math.max(12, Math.floor((t - 120) / 11.5));
+    for (let s = 0, a = 0; s < r.length && a < 3; s += l, a++) e.fillText(r.slice(s, s + l), t / 2, n / 2 + 10 + 16 * a);
+    e.restore();
+  }
+  function klineTouchMarkers(e, t, n, a, o, i) {
+    // 近 18 根里最贴近低吸带/减仓线的那一根，只标一个小三角（4.0 是"▲低吸点/▼减仓点"文字压在K线上）
+    if (!t || !e.length) return [];
+    let l = -1,
+      r = -1;
+    for (let n = Math.max(0, e.length - 18); n < e.length; n++) {
+      const s = e[n];
+      (s.l <= 1.003 * t.buyHigh && s.c >= t.hardStop && (l < 0 || s.l <= e[l].l) && (l = n),
+        s.h >= 0.998 * t.t1TrimLow && (r < 0 || s.h >= e[r].h) && (r = n));
+    }
+    const c = [];
+    return (
+      l >= 0 && "VETO_TRAP" !== t.state && c.push({ glyph: "▲", color: "#1F6B52", x: n(l), y: Math.min(o + i - 6, a(e[l].l) + 9) }),
+      r >= 0 && r !== l && c.push({ glyph: "▼", color: "#B57214", x: n(r), y: Math.max(o + 6, a(e[r].h) - 8) }),
+      c
+    );
+  }
   function B(e) {
     if (s.elderMode) return;
     const t = document.getElementById("mainCanvas");
     if (!t) return;
     const n = (function (e) {
       const t = s.activeCode;
-      if (["000001", "399001", "399006", "000300"].includes(t)) {
-        const n = { "000001": "上证综合指数", 399001: "深证成指", 399006: "创业板指", "000300": "沪深300" },
+      if (isIdxKey(t)) {
+        const n = IDX_INFO[t],
           a = s.liveQuotes[t],
-          o = "399001" === t ? "szse" : "399006" === t ? "chinext" : "csi300",
-          i = "000001" === t ? e.simSseClose : a ? a.price : s.data.indices_1207[o].close_1207,
-          r = "000001" === t ? e.simSseRet1 : a ? a.pct : s.data.indices_1207[o].ret1_pct,
-          c = ("000001" === t ? s.data.sse_bars : s.data.stock_bars[t] || s.data.sse_bars).map((e) => Object.assign({}, e));
+          o = s.data.indices_1207[n.seed],
+          i = t === SSE ? e.simSseClose : a ? a.price : o.close_1207,
+          r = t === SSE ? e.simSseRet1 : a ? a.pct : o.ret1_pct,
+          c = idxBarsOf(t).map((e) => Object.assign({}, e)),
+          idxSt = GCC.computeIndexStructure(idxBarsOf(t));
         if (c.length && (a || 0 !== s.shockPct)) {
           const e = c[c.length - 1];
           ((e.c = i), (e.h = Math.max(e.h, i)), (e.l = Math.min(e.l, i)), g(c, !0));
@@ -1081,12 +1171,15 @@
         return {
           isIndex: !0,
           code: t,
-          shortName: n[t],
-          title: `${n[t]} (${t})`,
+          shortName: n.name,
+          title: `${n.name} (${SYMS.toVendorCode(t)})`,
           px: i,
           pct: r,
           prevClose: a ? a.prevClose : +(i / (1 + r / 100)).toFixed(2),
-          meta: "000001" === t ? `W底左脚 3455.04 · 颈线 3674.49 · MA10 ${l(e.simMa10)} · MA20 ${l(e.simMa20)}` : "核心宽基指数实时盯盘",
+          meta: idxSt.ok
+            ? `近20日高 ${l(idxSt.high20.price)} · 低 ${l(idxSt.low20.price)} · MA20 ${l(idxSt.ma20)}`
+            : "核心宽基指数 · K线未就绪",
+          structure: idxSt,
           slowLbl: "MA60",
           fullBars: cUse,
           startOffset: d,
@@ -1140,7 +1233,11 @@
           chPxEl.classList.add(n.px > prevCh ? "px-flash-up" : "px-flash-down")));
     }
     const a = document.getElementById("chPct");
-    ((a.textContent = c(n.pct)), (a.className = "ch-pct num " + m(n.pct)), (document.getElementById("chMeta").textContent = n.meta));
+    ((a.textContent = c(n.pct)),
+      (a.className = "ch-pct num " + m(n.pct)),
+      (document.getElementById("chMeta").textContent = s.klineRejected[n.code]
+        ? n.meta + " · 最新K线未通过身份/合理性校验已拒收，当前为本地快照"
+        : n.meta));
     const o = t.parentElement.getBoundingClientRect(),
       i = window.devicePixelRatio || 1,
       u = Math.max(310, o.width),
@@ -1167,75 +1264,44 @@
     (h.clearRect(0, 0, u, p),
       "minute" === s.chartMode
         ? (function (e, t, n, a, o) {
-            let i = s.minuteCache[a.code];
-            (i && i.points && i.points.length) ||
-              ((i = (function (e, t) {
-                const n = s.liveQuotes[e],
-                  a = n ? n.prevClose : +(t.px / (1 + (t.pct || 0) / 100)).toFixed(2),
-                  o = n ? n.open : a,
-                  i = n ? n.high : Math.max(o, t.px),
-                  l = n ? n.low : Math.min(o, t.px),
-                  r = t.px,
-                  c = n && n.vol > 0 ? n.vol : 85e3,
-                  d = [
-                    [0, o],
-                    [28, +(o + 0.85 * (l - o)).toFixed(2)],
-                    [65, +(0.5 * (o + i)).toFixed(2)],
-                    [112, i],
-                    [168, +(0.5 * (i + r)).toFixed(2)],
-                    [210, +(0.998 * r).toFixed(2)],
-                    [240, r],
-                  ],
-                  m = [];
-                let u = 0,
-                  p = 0,
-                  g = a;
-                for (let e = 0; e <= 240; e++) {
-                  let t = d[0],
-                    n = d[d.length - 1];
-                  for (let s = 0; s < d.length - 1; s++)
-                    if (e >= d[s][0] && e <= d[s + 1][0]) {
-                      ((t = d[s]), (n = d[s + 1]));
-                      break;
-                    }
-                  const s = Math.max(1, n[0] - t[0]),
-                    a = (e - t[0]) / s,
-                    o = +Math.min(i, Math.max(l, t[1] + (n[1] - t[1]) * a)).toFixed(2),
-                    r = e <= 120 ? 570 + e : e - 120 + 780,
-                    h = String(Math.floor(r / 60)).padStart(2, "0"),
-                    v = String(r % 60).padStart(2, "0"),
-                    f = Math.max(10, Math.round((c / 241) * (e < 15 || e > 225 ? 1.65 : 0.88)));
-                  ((u += f), (p += o * f));
-                  const y = o > g ? 1 : o < g ? -1 : 0;
-                  ((g = o), m.push({ t: `${h}:${v}`, px: o, vwap: +(p / u).toFixed(2), vol: f, dir: y }));
-                }
-                return { date: "2026-12-08", prevClose: a, points: m, live: !1, synthetic: !0 };
-              })(a.code, a)),
-              (s.minuteCache[a.code] = i));
+            const i = s.minuteCache[a.code];
+            if (!(i && i.points && i.points.length))
+              return void drawChartNotice(
+                e,
+                t,
+                n,
+                o,
+                a,
+                "暂无真实分时数据",
+                "非交易时段、数据源未连接，或该证券尚未返回逐分行情。这里不绘制任何拟合曲线，日K线不受影响。",
+              );
             const r = i.points,
-              u = i.prevClose > 0 ? i.prevClose : a.prevClose || r[0].px;
+              u = i.prevClose > 0 ? i.prevClose : a.prevClose || r[0].px,
+              hasVol = !i.noVolume;
             let p = 0.0065,
               g = 10,
               h = -1 / 0,
               v = 1 / 0;
-            (r.forEach((e) => {
-              ((p = Math.max(p, Math.abs(e.px - u) / u, Math.abs(e.vwap - u) / u)),
-                e.vol > g && (g = e.vol),
-                e.px > h && (h = e.px),
-                e.px < v && (v = e.px));
-            }),
-              (p = Math.max(0.006, 1.12 * p)));
+            r.forEach((e) => {
+              (e.vol > g && (g = e.vol), e.px > h && (h = e.px), e.px < v && (v = e.px));
+            });
+            // 量程优先服务真实分时与均价；战术线只有"近且不压扁曲线"时才画进来，其余折成边缘方向条
+            const tac = s.showAnchor ? chartTactical(a) : null,
+              mr = GCC.computeMinuteRange({ points: r, prevClose: u, lines: tac ? tac.lines : [] }),
+              railW = tac ? GCC.RAIL_WIDTH : 0;
+            p = mr.halfRangePct / 100;
             const f = u * (1 - p),
               y = u * (1 + p),
               x = 58,
-              $ = 58,
+              $ = 58 + railW,
               w = 12,
               S = 22,
               b = t - x - $,
               k = n - w - S,
-              E = s.showVol ? 0.72 * k : k,
+              showVolPane = s.showVol && hasVol,
+              E = showVolPane ? 0.72 * k : k,
               M = w + E + 14,
-              I = s.showVol ? Math.max(36, n - S - M) : 0,
+              I = showVolPane ? Math.max(36, n - S - M) : 0,
               B = Math.max(241, r.length),
               C = (e) => x + (e / (B - 1)) * b,
               _ = (e) => w + (1 - (e - f) / (y - f)) * E;
@@ -1251,7 +1317,9 @@
               volH: I,
               totalSlots: B,
               count: r.length,
+              railW: railW,
             };
+            s.railHover = !!(railW && s.hoverPos && s.hoverPos.x > x + b && s.hoverPos.x <= x + b + railW && s.hoverPos.y >= w && s.hoverPos.y <= w + E);
             let A = r.length - 1,
               T = !1;
             if (s.hoverPos && s.hoverPos.x >= x && s.hoverPos.x <= t - $) {
@@ -1262,8 +1330,23 @@
               R = +(F.px - u).toFixed(2),
               P = u > 0 ? +(100 * (F.px / u - 1)).toFixed(2) : 0,
               N = u > 0 ? +(((h - v) / u) * 100).toFixed(2) : 0;
+            const srcLbl = i.live ? "腾讯逐分直连" : i.label || "历史分时回放",
+              vwapDev = hasVol && F.vwap > 0 ? 100 * (F.px / F.vwap - 1) : null,
+              planM = tac && tac.plan,
+              trimPx = planM ? ("ROLLOVER_DEFENSE" === planM.state ? planM.reboundTrimLow : planM.t1TrimLow) : null,
+              stopPx = planM ? planM.hardStop : null;
             ((document.getElementById("ohlcStrip").innerHTML =
-              `\n      <strong>${a.shortName}[${a.code}]</strong>\n      <span>${i.date} <strong>${F.t}</strong></span>\n      <span>价格 <strong class="${m(R)}">${l(F.px)}</strong></span>\n      <span>均价 <strong class="ma-b10">${l(F.vwap)}</strong></span>\n      <span>涨跌 <strong class="${m(R)}">${R >= 0 ? "+" : ""}${l(R)}</strong></span>\n      <span>涨幅 <strong class="${m(P)}">${c(P)}</strong></span>\n      <span>现手 <strong>${F.vol}手</strong></span>\n      <span>振幅 <strong>${l(N)}%</strong></span>\n      <span class="muted" style="margin-left:auto;">${i.live ? "腾讯逐分直连" : i.synthetic ? "日内锚点拟合参考线(公网自动切真实逐分)" : "12-08实盘分时回放"}</span>\n    `),
+              `<div class="hud-row"><strong>${a.shortName}[${a.isIndex ? SYMS.toVendorCode(a.code) : a.code}]</strong><span>${i.date} <strong>${F.t}</strong></span><span>价格 <strong class="${m(R)}">${l(F.px)}</strong></span><span>均价 <strong class="ma-b10">${hasVol ? l(F.vwap) : "--"}</strong></span><span>涨跌 <strong class="${m(R)}">${R >= 0 ? "+" : ""}${l(R)}</strong></span><span>涨幅 <strong class="${m(P)}">${c(P)}</strong></span><span>现手 <strong>${hasVol ? F.vol + "手" : "--"}</strong></span><span>振幅 <strong>${l(N)}%</strong></span><span class="muted hud-src">${srcLbl}</span></div>` +
+              hudRow2Html(
+                GCC.buildHudRow2({
+                  mode: "minute",
+                  vwapDevPct: vwapDev,
+                  trimPrice: trimPx,
+                  trimDistPct: trimPx > 0 ? 100 * (trimPx / F.px - 1) : null,
+                  stopPrice: stopPx,
+                  stopDistPct: stopPx > 0 ? 100 * (stopPx / F.px - 1) : null,
+                }),
+              )),
               e.save(),
               (e.strokeStyle = o.cRuleS),
               e.strokeRect(x, w, b, E),
@@ -1288,7 +1371,7 @@
                 (e.textAlign = "right"),
                 e.fillText(n >= 1e3 ? n.toFixed(1) : n.toFixed(2), x - 5, a),
                 (e.textAlign = "left"),
-                e.fillText(`${s > 0.001 ? "+" : ""}${s.toFixed(2)}%`, x + b + 5, a));
+                e.fillText(`${s > 0.001 ? "+" : ""}${s.toFixed(2)}%`, x + b + railW + 5, a));
             }
             if (
               ([
@@ -1306,7 +1389,7 @@
                   e.beginPath(),
                   e.moveTo(i, w),
                   e.lineTo(i, w + E),
-                  s.showVol && (e.moveTo(i, M), e.lineTo(i, M + I)),
+                  showVolPane && (e.moveTo(i, M), e.lineTo(i, M + I)),
                   e.stroke(),
                   e.restore()),
                   (e.fillStyle = o.cMuted),
@@ -1340,17 +1423,18 @@
                 0 === n ? e.moveTo(s, a) : e.lineTo(s, a);
               }),
               e.stroke(),
-              (e.strokeStyle = "#D48817"),
-              (e.lineWidth = 1.25),
-              e.beginPath(),
-              r.forEach((t, n) => {
-                const s = C(n),
-                  a = _(t.vwap);
-                0 === n ? e.moveTo(s, a) : e.lineTo(s, a);
-              }),
-              e.stroke(),
+              hasVol &&
+                ((e.strokeStyle = "#D48817"),
+                (e.lineWidth = 1.25),
+                e.beginPath(),
+                r.forEach((t, n) => {
+                  const s = C(n),
+                    a = _(t.vwap);
+                  0 === n ? e.moveTo(s, a) : e.lineTo(s, a);
+                }),
+                e.stroke()),
               e.restore(),
-              s.showVol && I > 0)
+              showVolPane && I > 0)
             ) {
               (e.save(),
                 (e.strokeStyle = o.cRuleS),
@@ -1371,6 +1455,25 @@
               }),
                 e.restore());
             }
+            tac &&
+              GCC.runLayers(
+                {
+                  ctx: e,
+                  mode: "minute",
+                  code: a.code,
+                  px: mr.lastPrice,
+                  plot: { left: x, top: w, width: b, height: E },
+                  rail: { left: x + b, top: w, bottom: w + E, width: railW },
+                  yOf: _,
+                  lo: f,
+                  hi: y,
+                  inView: mr.inView,
+                  offView: mr.offView,
+                  expanded: s.railHover,
+                  theme: { panel: o.cPanel, ink2: o.cInk2, muted: o.cMuted },
+                },
+                ["tactical", "rail"],
+              );
             const D = document.getElementById("mainTip");
             const fmtVolMin = d,
               maxVolMin = g;
@@ -1387,7 +1490,7 @@
                 e.setLineDash([3, 3]),
                 e.beginPath(),
                 e.moveTo(n, w),
-                e.lineTo(n, s.showVol ? M + I : w + E),
+                e.lineTo(n, showVolPane ? M + I : w + E),
                 e.moveTo(x, d),
                 e.lineTo(x + b, d),
                 e.stroke(),
@@ -1398,25 +1501,45 @@
                 e.fill(),
                 e.restore(),
                 L(e, p >= 1e3 ? p.toFixed(1) : p.toFixed(2), x - 2, d, 54, "right"),
-                L(e, `${g > 0 ? "+" : ""}${g.toFixed(2)}%`, x + b + 2, d, 54, "left"),
+                L(e, `${g > 0 ? "+" : ""}${g.toFixed(2)}%`, x + b + railW + 2, d, 54, "left"),
                 L(e, F.t, Math.max(x + 24, Math.min(x + b - 24, n)), w + E + 8, 46, "center"));
-              if (s.showVol && I > 0) {
+              if (showVolPane && I > 0) {
                 const inVol = a >= M && a <= M + I,
                   volVal = inVol ? Math.max(0, Math.round((1 - (a - M) / I) * maxVolMin)) : F.vol,
                   volY = inVol ? a : Math.max(M + 8, M + I - Math.max(2, (F.vol / Math.max(1, maxVolMin)) * (I - 4)));
                 L(e, typeof fmtVolMin === "function" ? fmtVolMin(volVal) : String(volVal), x - 2, volY, 54, "right");
               }
-              const h = F.vwap > 0 ? 100 * (F.px / F.vwap - 1) : 0;
-              ((D.innerHTML = `\n        <div class="tip-head"><span>${i.date} ${F.t}</span><span class="${m(P)}">${c(P)}</span></div>\n        <div class="tip-row"><span class="muted">成交价</span><strong class="${m(R)}">${l(F.px)}</strong></div>\n        <div class="tip-row"><span class="muted">均价(VWAP)</span><strong style="color:#D48817;">${l(F.vwap)}</strong></div>\n        <div class="tip-row"><span class="muted">价均偏离</span><strong class="${m(h)}">${c(h, 2)}</strong></div>\n      `),
-                D.classList.add("show"),
-                (D.style.left = `${n > 0.54 * t ? Math.max(x + 6, n - 188) : Math.min(t - $ - 184, n + 12)}px`),
-                (D.style.top = "14px"));
-            } else D.classList.remove("show");
+              const h = hasVol && F.vwap > 0 ? 100 * (F.px / F.vwap - 1) : null;
+              placeChartTip(D, {
+                hoverX: n,
+                plot: { left: x, top: w, width: b, height: E },
+                occupied: (e) => {
+                  const t = Math.round(((e - x) / b) * (B - 1));
+                  if (t < 0 || t >= r.length) return null;
+                  const n = _(r[t].px),
+                    s = hasVol ? _(r[t].vwap) : n;
+                  return { top: Math.min(n, s) - 6, bottom: Math.max(n, s) + 6 };
+                },
+                miniHtml: `<div class="tip-head"><span>${F.t}</span><span class="${m(P)}">${c(P)}</span></div><div class="tip-row"><span class="muted">价</span><strong class="${m(R)}">${l(F.px)}</strong></div><div class="tip-row"><span class="muted">均</span><strong>${hasVol ? l(F.vwap) : "--"}</strong></div>`,
+                fullHtml: `<div class="tip-head"><span>${i.date} ${F.t}</span><span class="${m(P)}">${c(P)}</span></div><div class="tip-row"><span class="muted">成交价</span><strong class="${m(R)}">${l(F.px)}</strong></div><div class="tip-row"><span class="muted">均价(VWAP)</span><strong style="color:#D48817;">${hasVol ? l(F.vwap) : "--"}</strong></div><div class="tip-row"><span class="muted">价均偏离</span><strong class="${null === h ? "" : m(h)}">${null === h ? "--" : c(h, 2)}</strong></div>`,
+              });
+            } else hideChartTip(D);
           })(h, u, p, n, f)
         : (function (e, t, n, a, o) {
             const i = a.bars,
               r = a.fullBars;
-            if (!i || !i.length) return;
+            if (!i || !i.length)
+              return void drawChartNotice(
+                e,
+                t,
+                n,
+                o,
+                a,
+                "暂无K线数据",
+                s.klineRejected[a.code]
+                  ? "数据源返回的K线未通过身份/合理性校验（疑似串码或脏数据），已拒收，不会画出来。"
+                  : "等待数据源返回该证券的K线；本地快照里没有它的历史行情。",
+              );
             const u = (function (e) {
                 const t = e.length,
                   n = new Array(t).fill(0),
@@ -1478,8 +1601,10 @@
               })(r),
               p = a.startOffset,
               g = 58,
+              tac = s.showAnchor ? chartTactical(a) : null,
+              railW = tac ? GCC.RAIL_WIDTH : 0,
               h = !a.isIndex && s.showChip ? 68 : 0,
-              v = 14 + h,
+              v = 14 + h + railW,
               f = 14,
               y = 22,
               x = Math.max(120, t - g - v),
@@ -1509,7 +1634,9 @@
               subTop: M,
               subH: I,
               count: i.length,
+              railW: railW,
             };
+            s.railHover = !!(railW && s.hoverPos && s.hoverPos.x > g + x && s.hoverPos.x <= g + x + railW && s.hoverPos.y >= f && s.hoverPos.y <= f + b);
             let B = i.length - 1,
               C = !1;
             s.hoverPos &&
@@ -1523,7 +1650,7 @@
               R = T.c > 0 ? +(100 * (_.c / T.c - 1)).toFixed(2) : 0,
               P = T.c > 0 ? +(((_.h - _.l) / T.c) * 100).toFixed(2) : 0,
               N = a.isIndex ? _.ma60 : _.ma50;
-            document.getElementById("ohlcStrip").innerHTML =
+            const hudRow1 =
               `\n      <span>日期 <strong>${_.d}</strong></span>\n      <span>开 <strong class="${m(_.o - T.c)}">${l(_.o)}</strong></span>\n      <span>高 <strong class="${m(_.h - T.c)}">${l(_.h)}</strong></span>\n      <span>低 <strong class="${m(_.l - T.c)}">${l(_.l)}</strong></span>\n      <span>收 <strong class="${m(F)}">${l(_.c)} (${c(R)})</strong></span>\n      <span class="ma-b5">MA5:${l(_.ma5)}</span>\n      <span class="ma-b10">MA10:${l(_.ma10)}</span>\n      <span class="ma-b20">MA20:${l(_.ma20)}</span>\n      <span class="ma-b50">${a.slowLbl}:${l(N)}</span>\n      <span>RSI14:<strong>${l(u.rsi14[A], 1)}</strong></span>\n    `;
             let D = 1 / 0,
               j = -1 / 0,
@@ -1543,7 +1670,7 @@
                   }),
                 (e.v || 0) > O && (O = e.v));
             }),
-              "000001" === a.code && s.showAnchor && ((D = Math.min(D, 3440)), (j = Math.max(j, 3695))));
+              0);
             const V = i[q].h,
               U = i[z].l,
               W = 0.08 * (j - D || 1);
@@ -1572,56 +1699,7 @@
                 (e.fillStyle = o.cMuted),
                 e.fillText(n >= 1e3 ? n.toFixed(0) : n.toFixed(2), g - 5, s));
             }
-            if ((e.restore(), s.showAnchor))
-              if ("000001" === a.code) {
-                const t = Q(3565),
-                  n = Q(3505);
-                (e.save(),
-                  (e.fillStyle = o.cCelBg),
-                  e.fillRect(g + 1, t, x - 2, Math.max(2, n - t)),
-                  (e.fillStyle = o.cCel),
-                  (e.font = "10px sans-serif"),
-                  e.fillText("右脚支撑带 3505-3565", g + 6, t + 10));
-                const s = Q(3674.49);
-                ((e.strokeStyle = o.cMuted),
-                  e.setLineDash([5, 4]),
-                  e.beginPath(),
-                  e.moveTo(g, s),
-                  e.lineTo(g + x, s),
-                  e.stroke(),
-                  (e.fillStyle = o.cMuted),
-                  e.fillText("颈线 3674.49", g + 6, s - 6));
-                const a = Q(3455.04);
-                ((e.strokeStyle = o.cCin),
-                  (e.lineWidth = 1.1),
-                  e.setLineDash([4, 3]),
-                  e.beginPath(),
-                  e.moveTo(g, a),
-                  e.lineTo(g + x, a),
-                  e.stroke(),
-                  (e.fillStyle = o.cCin),
-                  e.fillText("左脚证伪线 3455.04", g + 6, a - 6),
-                  e.restore());
-              } else if (a.stock && "688121" !== a.stock.code) {
-                const t = a.stock,
-                  n = Q(1.03 * t.simMa20),
-                  s = Q(0.98 * t.simMa20);
-                (e.save(), (e.fillStyle = o.cCelBg), e.fillRect(g + 1, n, x - 2, Math.max(2, s - n)));
-                const i = Math.max(0.935 * t.px, 0.98 * t.simMa20);
-                if (i >= D && i <= j) {
-                  const t = Q(i);
-                  ((e.strokeStyle = o.cCin),
-                    e.setLineDash([4, 3]),
-                    e.beginPath(),
-                    e.moveTo(g, t),
-                    e.lineTo(g + x, t),
-                    e.stroke(),
-                    (e.fillStyle = o.cCin),
-                    (e.font = '10px "JetBrains Mono", Consolas, monospace'),
-                    e.fillText(`硬止损 ${l(i)}`, g + 6, t - 5));
-                }
-                e.restore();
-              }
+            e.restore();
             const K = Math.max(2.4, Math.min(11, (x / i.length) * 0.64));
             if (
               (i.forEach((t, n) => {
@@ -1728,7 +1806,7 @@
                   profitPct: c > 0 ? +((d / c) * 100).toFixed(1) : 50,
                 };
               })(r, A, D, j, 36);
-              const t = g + x + 3,
+              const t = g + x + railW + 3,
                 n = h - 8;
               (e.save(),
                 (e.strokeStyle = o.cRule),
@@ -1972,6 +2050,41 @@
               const s = 1 === ae ? 0 : Math.round((t / (ae - 1)) * (i.length - 1));
               e.fillText(i[s].d.slice(2), J(s), n - 7);
             }
+            if (tac) {
+              const t = GCC.splitByRange(tac.lines, D, j, a.px);
+              GCC.runLayers(
+                {
+                  ctx: e,
+                  mode: "kline",
+                  code: a.code,
+                  px: a.px,
+                  plot: { left: g, top: f, width: x, height: b },
+                  rail: { left: g + x, top: f, bottom: f + b, width: railW },
+                  yOf: Q,
+                  lo: D,
+                  hi: j,
+                  inView: t.inView,
+                  offView: t.offView,
+                  markers: klineTouchMarkers(i, tac.plan, J, Q, f, b),
+                  expanded: s.railHover,
+                  theme: { panel: o.cPanel, ink2: o.cInk2, muted: o.cMuted },
+                },
+                ["tactical", "rail"],
+              );
+            }
+            document.getElementById("ohlcStrip").innerHTML =
+              `<div class="hud-row">${hudRow1}</div>` +
+              hudRow2Html(
+                GCC.buildHudRow2({
+                  mode: "kline",
+                  amplitudePct: P,
+                  bias20: _.ma20 ? 100 * (_.c / _.ma20 - 1) : null,
+                  rsi6: u.rsi6[A],
+                  rsi12: u.rsi12[A],
+                  rsi24: u.rsi24[A],
+                  chipProfitPct: te ? te.profitPct : null,
+                }),
+              );
             const oe = document.getElementById("mainTip");
             const fullBarsRef = r,
               fmtVolRef = d;
@@ -1998,7 +2111,7 @@
                 e.fill(),
                 e.restore(),
                 L(e, d >= 1e3 ? d.toFixed(1) : d.toFixed(2), g - 2, r, 54, "right"),
-                0 === h
+                0 === h && 0 === railW
                   ? L(e, `${p > 0 ? "+" : ""}${p.toFixed(2)}%`, g + x + 2, r, 52, "left")
                   : L(e, `${p > 0 ? "+" : ""}${p.toFixed(1)}%`, g + x, r, 46, "right"),
                 L(e, _.d, Math.max(g + 34, Math.min(g + x - 34, t)), n - 9, 68, "center"));
@@ -2044,12 +2157,29 @@
                 y = te
                   ? `<div class="tip-row"><span class="muted">获利盘/均本</span><strong>${te.profitPct}% / ${l(te.avgCost)}</strong></div>`
                   : "";
-              ((oe.innerHTML = `\n        <div class="tip-head"><span>${_.d}</span><span class="${m(R)}">${c(R)}</span></div>\n        <div class="tip-row"><span class="muted">开 / 收</span><strong>${l(_.o)} / <span class="${m(F)}">${l(_.c)}</span></strong></div>\n        <div class="tip-row"><span class="muted">高 / 低</span><strong>${l(_.h)} / ${l(_.l)}</strong></div>\n        <div class="tip-row"><span class="muted">涨跌 / 振幅</span><strong class="${m(F)}">${F >= 0 ? "+" : ""}${l(F)} (${l(P, 1)}%)</strong></div>\n        <div class="tip-row"><span class="muted">RSI(6/12/14/24)</span><strong>${l(u.rsi6[A], 1)}/${l(u.rsi12[A], 1)}/${l(u.rsi14[A], 1)}/${l(u.rsi24[A], 1)}</strong></div>\n        <div class="tip-row"><span class="muted">Bias20乖离</span><strong class="${m(v)}">${c(v, 2)}</strong></div>\n        ${y}\n      `),
-                oe.classList.add("show"),
-                (oe.style.left = `${t > g + 0.52 * x ? Math.max(g + 6, t - 196) : Math.min(g + x - 192, t + 12)}px`),
-                (oe.style.top = "14px"));
-            } else oe.classList.remove("show");
-          })(h, u, p, n, f));
+              placeChartTip(oe, {
+                hoverX: t,
+                plot: { left: g, top: f, width: x, height: b },
+                occupied: (e) => {
+                  const t = Math.floor(((e - g) / x) * i.length);
+                  if (t < 0 || t >= i.length) return null;
+                  const n = i[t];
+                  let a = n.h,
+                    o = n.l;
+                  return (
+                    s.showMA &&
+                      [n.ma5, n.ma10, n.ma20].forEach((e) => {
+                        e && ((a = Math.max(a, e)), (o = Math.min(o, e)));
+                      }),
+                    { top: Q(a) - 4, bottom: Q(o) + 4 }
+                  );
+                },
+                miniHtml: `<div class="tip-head"><span>${_.d.slice(5)}</span><span class="${m(R)}">${c(R)}</span></div><div class="tip-row"><span class="muted">收</span><strong class="${m(F)}">${l(_.c)}</strong></div><div class="tip-row"><span class="muted">高</span><strong>${l(_.h)}</strong></div><div class="tip-row"><span class="muted">低</span><strong>${l(_.l)}</strong></div>`,
+                fullHtml: `<div class="tip-head"><span>${_.d}</span><span class="${m(R)}">${c(R)}</span></div><div class="tip-row"><span class="muted">开 / 收</span><strong>${l(_.o)} / <span class="${m(F)}">${l(_.c)}</span></strong></div><div class="tip-row"><span class="muted">高 / 低</span><strong>${l(_.h)} / ${l(_.l)}</strong></div><div class="tip-row"><span class="muted">涨跌 / 振幅</span><strong class="${m(F)}">${F >= 0 ? "+" : ""}${l(F)} (${l(P, 1)}%)</strong></div><div class="tip-row"><span class="muted">RSI(6/12/14/24)</span><strong>${l(u.rsi6[A], 1)}/${l(u.rsi12[A], 1)}/${l(u.rsi14[A], 1)}/${l(u.rsi24[A], 1)}</strong></div><div class="tip-row"><span class="muted">Bias20乖离</span><strong class="${m(v)}">${c(v, 2)}</strong></div>${y}`,
+              });
+            } else hideChartTip(oe);
+          })(h, u, p, n, f),
+      GCC.emitRendered({ mode: s.chartMode, code: n.code, isIndex: n.isIndex }));
   }
   function C(e) {
     const t = new Set(e.stocks.map((e) => e.sw_industry));
@@ -2438,10 +2568,10 @@
         const t = e.stocks.filter((e) => e.allSix).length,
           n = e.stocks.filter((e) => e.isHoldingGuard).length;
         ((document.getElementById("stressAdvice").innerHTML = e.brokenL1
-          ? '<strong class="cinnabar">跌破左脚 3,455.04 证伪：</strong>W底结构失效，全池触发清仓红灯，建议 0% 空仓防守。'
+          ? `<strong class="cinnabar">跌破近20日低点 ${e.idxStruct.ok ? l(e.idxStruct.low20.price) : "--"}：</strong>阶段支撑失守，暂停全部新开仓，持仓按各自止损线执行。`
           : e.gateOpen
             ? `<strong class="celadon">${e.regimeShort}：</strong>当前跨行业池中 <strong>${t} 只</strong>实时满足 6/6 新买点、<strong>${n} 只</strong>前序买点持仓守线，严守总仓上限 ${e.posCap}。`
-            : `<strong class="ochre">跌破 MA10(${l(e.simMa10)}) 断路器触发：</strong>暂停全部新开仓，等待 3,505~3,565 右脚缩量企稳。`),
+            : `<strong class="ochre">跌破 MA10(${l(e.simMa10)}) 断路器触发：</strong>暂停全部新开仓，等指数重新站回 MA10 再评估。`),
           (document.getElementById("riskCalContainer").innerHTML = v
             .map(
               (e) =>
@@ -2459,23 +2589,28 @@
       e.stocks.forEach((e) => {
         s.prevPrices[e.code] = e.px;
       }),
-      ["000001", "399001", "399006", "000300"].forEach((ic) => {
+      IDX_KEYS.forEach((ic) => {
         const iq = s.liveQuotes[ic];
         iq && (s.prevPrices[ic] = iq.price);
       }));
   }
   async function T(e) {
-    if (e && "688121" !== e && !s.enrichedKlineSet.has(e) && window.LanShuFeed) {
+    if (e && "688121" !== e && !s.enrichedKlineSet.has(e) && window.LanShuFeed && !(Date.now() < (s.klineRetryAt[e] || 0))) {
       s.enrichedKlineSet.add(e);
       try {
-        const t = await window.LanShuFeed.fetchDailyKline(e, 120);
+        // 用实时现价当基准收盘过合理性闸门：末根K线离现价超过 指数12% / 个股35% 就是串码或脏数据，拒收
+        const q = s.liveQuotes[e],
+          t = await window.LanShuFeed.fetchDailyKline(e, 120, "day", "qfq", { refClose: q && !q.isSeed && q.price > 0 ? q.price : void 0 });
         if (t && t.length >= 30) {
-          (g(t, ["000001", "399001", "399006", "000300"].includes(e)),
-            "000001" === e ? (s.data.sse_bars = t) : (s.data.stock_bars[e] = t),
+          (g(t, isIdxKey(e)),
+            isIdxKey(e) ? ((s.data.index_bars[e] = t), e === SSE && (s.data.sse_bars = t)) : (s.data.stock_bars[e] = t),
+            delete s.klineRejected[e],
             s.activeCode === e && A());
         }
       } catch (t) {
-        s.enrichedKlineSet.delete(e);
+        (s.enrichedKlineSet.delete(e), (s.klineRetryAt[e] = Date.now() + 6e4));
+        const n = String((t && t.message) || "");
+        /^(instrument_mismatch|sanity_gate)/.test(n) && ((s.klineRejected[e] = n), s.activeCode === e && B(x()));
       }
     }
   }
@@ -2484,7 +2619,8 @@
       !window.LanShuFeed ||
       !window.LanShuFeed.fetchRecentTicksTencent ||
       !code ||
-      ["000001", "399001", "399006", "000300", "688121"].includes(code)
+      isIdxKey(code) ||
+      "688121" === code
     )
       return;
     if (s.tickFetchedSet.has(code)) return;
@@ -2561,7 +2697,7 @@
   async function F(e) {
     if (!window.LanShuFeed) return;
     if (s.quoteScheduler) return s.quoteScheduler.triggerNow(Boolean(e));
-    const t = ["000001", "399001", "399006", "000300", ...s.data.watchlist.filter((e) => "688121" !== e.code).map((e) => e.code)],
+    const t = [...IDX_KEYS, ...s.data.watchlist.filter((e) => "688121" !== e.code).map((e) => e.code)],
       n = await window.LanShuFeed.fetchBatchQuotes(t);
     applyQuoteBatchResult(n, { isManual: Boolean(e), elapsedMs: n.rttMs || 0, backoffActive: !n.ok });
   }
@@ -2594,13 +2730,7 @@
           defaultPollMs: s.pollMs,
           hiddenPollMs: 1e4,
           fetchFn: () => {
-            const codes = [
-              "000001",
-              "399001",
-              "399006",
-              "000300",
-              ...s.data.watchlist.filter((e) => "688121" !== e.code).map((e) => e.code),
-            ];
+            const codes = [...IDX_KEYS, ...s.data.watchlist.filter((e) => "688121" !== e.code).map((e) => e.code)];
             return window.LanShuFeed.fetchBatchQuotes(codes);
           },
           onResult: (res, meta) => applyQuoteBatchResult(res, meta),
@@ -2794,7 +2924,7 @@
   function H(e) {
     e &&
       ((s.activeCode = e),
-      ["000001", "399001", "399006", "000300"].includes(e) ||
+      isIdxKey(e) ||
         ((s.selectedStock = e), s.tickFetchedSet.delete(e), s.feedOnline && ensureTickDetailLoaded(e)),
       (s.hoverPos = null),
       (s.viewRightOffset = 0),
@@ -2925,14 +3055,15 @@
       "intl" === document.documentElement.getAttribute("data-polarity") &&
         (document.getElementById("btnPolarity").textContent = "绿涨红跌"),
       (function () {
-        Object.keys(t).forEach((e) => {
-          const n = t[e],
+        Object.keys(t).forEach((seedKey) => {
+          const n = t[seedKey],
+            e = (n && n.sym && SYMS.stateKeyOf(n.sym)) || seedKey,
             a =
               window.LanShuFeed && window.LanShuFeed.calcBoardLimits
                 ? window.LanShuFeed.calcBoardLimits(e, n.name, n.prevClose)
                 : { limitUp: null, limitDown: null },
             o =
-              !["000001", "399001", "399006", "000300"].includes(e) && n.vol > 0 && n.amountYi > 0
+              !isIdxKey(e) && n.vol > 0 && n.amountYi > 0
                 ? +((1e8 * n.amountYi) / (100 * n.vol)).toFixed(2)
                 : +((n.open + n.high + n.low + n.price) / 4).toFixed(2),
             i = o >= 0.96 * n.low && o <= 1.04 * n.high ? o : +((n.high + n.low + n.price) / 3).toFixed(2);
@@ -2985,7 +3116,9 @@
           }
           g(e, n);
         };
-        (e(s.data.sse_bars, s.liveQuotes["000001"], !0),
+        (IDX_KEYS.forEach((t) => {
+          e(idxBarsOf(t), s.liveQuotes[t], !0);
+        }),
           Object.keys(s.data.stock_bars).forEach((t) => {
             e(s.data.stock_bars[t], s.liveQuotes[t], !1);
           }),
@@ -3486,7 +3619,7 @@
             const t = e.target.closest("[data-idx]");
             t && H(t.getAttribute("data-idx"));
           }),
-          document.getElementById("btnBackSse").addEventListener("click", () => H("000001")),
+          document.getElementById("btnBackSse").addEventListener("click", () => H(SSE)),
           document.getElementById("btnAddStock").addEventListener("click", O),
           document.getElementById("inpAddCode").addEventListener("keydown", (e) => {
             "Enter" === e.key && O();
@@ -3580,6 +3713,26 @@
           e.addEventListener("mouseleave", () => {
             ((s.hoverPos = null), B(x()));
           }),
+          (function () {
+            const e = document.getElementById("tipModeGroup"),
+              t = () => e && e.querySelectorAll("[data-tip]").forEach((e) => e.classList.toggle("active", e.getAttribute("data-tip") === s.tipMode));
+            (t(),
+              e &&
+                e.addEventListener("click", (e) => {
+                  const n = e.target.closest("[data-tip]");
+                  n && ((s.tipMode = GCC.saveTipMode(n.getAttribute("data-tip"))), t(), B(x()));
+                }));
+            const n = (e) => {
+              s.altDown !== e && ((s.altDown = e), "alt" === s.tipMode && s.hoverPos && B(x()));
+            };
+            (window.addEventListener("keydown", (e) => {
+              "Alt" === e.key && ("alt" === s.tipMode && e.preventDefault(), n(!0));
+            }),
+              window.addEventListener("keyup", (e) => {
+                "Alt" === e.key && n(!1);
+              }),
+              window.addEventListener("blur", () => n(!1)));
+          })(),
           document.getElementById("alertList").addEventListener("click", (e) => {
             const t = e.target.closest("[data-jump]");
             t && H(t.getAttribute("data-jump"));
@@ -3645,18 +3798,12 @@
           }),
           (window.__LANSHU_ZOOM_CHART__ = function (dir, clientX) {
             const curData = x(),
-              isIdx = ["000001", "399001", "399006", "000300"].includes(s.activeCode);
-            let totalLen = (
-              isIdx
-                ? "000001" === s.activeCode
-                  ? s.data.sse_bars
-                  : s.data.stock_bars[s.activeCode] || s.data.sse_bars
-                : s.data.stock_bars[s.activeCode] || []
-            ).length;
+              isIdx = isIdxKey(s.activeCode);
+            let totalLen = (isIdx ? idxBarsOf(s.activeCode) : s.data.stock_bars[s.activeCode] || []).length;
             const cKey = `${s.activeCode}_${s.kPeriod}_${s.kAdj}`;
             if (s.periodBarsCache[cKey] && s.periodBarsCache[cKey].length) totalLen = s.periodBarsCache[cKey].length;
             else if (("week" === s.kPeriod || "month" === s.kPeriod) && window.MacroAuctionEngine) {
-              const rawB = isIdx ? s.data.sse_bars : s.data.stock_bars[s.activeCode] || [];
+              const rawB = isIdx ? idxBarsOf(s.activeCode) : s.data.stock_bars[s.activeCode] || [];
               totalLen = window.MacroAuctionEngine.aggregateBars(rawB, s.kPeriod).length;
             }
             if ("reset" === dir) {

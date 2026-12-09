@@ -31,8 +31,11 @@ function loadStaticDataset() {
   const ctx = { window: {} };
   ctx.globalThis = ctx.window;
   vm.createContext(ctx);
-  fs.readdirSync(path.join(ROOT, "data")).filter((f) => f.endsWith(".js")).sort().forEach((f) => {
-    vm.runInContext(fs.readFileSync(path.join(ROOT, "data", f), "utf8"), ctx);
+  // 数据分片有先后依赖，按 index.html 里的 <script> 顺序加载。
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const order = Array.from(html.matchAll(/<script src="(data\/[^"]+\.js)"/g)).map((m) => m[1]);
+  order.forEach((rel) => {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx);
   });
   return ctx.window.RAW_DATASET;
 }
