@@ -1475,6 +1475,14 @@
                 ["tactical", "rail"],
               );
             const D = document.getElementById("mainTip");
+            // 角标避让用：某个横坐标上分时线/均价线占了哪段纵向空间（定义在十字线代码块之外，避免被其局部变量遮蔽）
+            const occMin = (e) => {
+              const t = Math.round(((e - x) / b) * (B - 1));
+              if (t < 0 || t >= r.length) return null;
+              const n = _(r[t].px),
+                s = hasVol ? _(r[t].vwap) : n;
+              return { top: Math.min(n, s) - 6, bottom: Math.max(n, s) + 6 };
+            };
             const fmtVolMin = d,
               maxVolMin = g;
             if (T && s.hoverPos) {
@@ -1513,13 +1521,7 @@
               placeChartTip(D, {
                 hoverX: n,
                 plot: { left: x, top: w, width: b, height: E },
-                occupied: (e) => {
-                  const t = Math.round(((e - x) / b) * (B - 1));
-                  if (t < 0 || t >= r.length) return null;
-                  const n = _(r[t].px),
-                    s = hasVol ? _(r[t].vwap) : n;
-                  return { top: Math.min(n, s) - 6, bottom: Math.max(n, s) + 6 };
-                },
+                occupied: occMin,
                 miniHtml: `<div class="tip-head"><span>${F.t}</span><span class="${m(P)}">${c(P)}</span></div><div class="tip-row"><span class="muted">价</span><strong class="${m(R)}">${l(F.px)}</strong></div><div class="tip-row"><span class="muted">均</span><strong>${hasVol ? l(F.vwap) : "--"}</strong></div>`,
                 fullHtml: `<div class="tip-head"><span>${i.date} ${F.t}</span><span class="${m(P)}">${c(P)}</span></div><div class="tip-row"><span class="muted">成交价</span><strong class="${m(R)}">${l(F.px)}</strong></div><div class="tip-row"><span class="muted">均价(VWAP)</span><strong style="color:#D48817;">${hasVol ? l(F.vwap) : "--"}</strong></div><div class="tip-row"><span class="muted">价均偏离</span><strong class="${null === h ? "" : m(h)}">${null === h ? "--" : c(h, 2)}</strong></div>`,
               });
@@ -2086,6 +2088,20 @@
                 }),
               );
             const oe = document.getElementById("mainTip");
+            const occK = (e) => {
+              const t = Math.floor(((e - g) / x) * i.length);
+              if (t < 0 || t >= i.length) return null;
+              const n = i[t];
+              let a = n.h,
+                o = n.l;
+              return (
+                s.showMA &&
+                  [n.ma5, n.ma10, n.ma20].forEach((e) => {
+                    e && ((a = Math.max(a, e)), (o = Math.min(o, e)));
+                  }),
+                { top: Q(a) - 4, bottom: Q(o) + 4 }
+              );
+            };
             const fullBarsRef = r,
               fmtVolRef = d;
             if (C && s.hoverPos) {
@@ -2160,20 +2176,7 @@
               placeChartTip(oe, {
                 hoverX: t,
                 plot: { left: g, top: f, width: x, height: b },
-                occupied: (e) => {
-                  const t = Math.floor(((e - g) / x) * i.length);
-                  if (t < 0 || t >= i.length) return null;
-                  const n = i[t];
-                  let a = n.h,
-                    o = n.l;
-                  return (
-                    s.showMA &&
-                      [n.ma5, n.ma10, n.ma20].forEach((e) => {
-                        e && ((a = Math.max(a, e)), (o = Math.min(o, e)));
-                      }),
-                    { top: Q(a) - 4, bottom: Q(o) + 4 }
-                  );
-                },
+                occupied: occK,
                 miniHtml: `<div class="tip-head"><span>${_.d.slice(5)}</span><span class="${m(R)}">${c(R)}</span></div><div class="tip-row"><span class="muted">收</span><strong class="${m(F)}">${l(_.c)}</strong></div><div class="tip-row"><span class="muted">高</span><strong>${l(_.h)}</strong></div><div class="tip-row"><span class="muted">低</span><strong>${l(_.l)}</strong></div>`,
                 fullHtml: `<div class="tip-head"><span>${_.d}</span><span class="${m(R)}">${c(R)}</span></div><div class="tip-row"><span class="muted">开 / 收</span><strong>${l(_.o)} / <span class="${m(F)}">${l(_.c)}</span></strong></div><div class="tip-row"><span class="muted">高 / 低</span><strong>${l(_.h)} / ${l(_.l)}</strong></div><div class="tip-row"><span class="muted">涨跌 / 振幅</span><strong class="${m(F)}">${F >= 0 ? "+" : ""}${l(F)} (${l(P, 1)}%)</strong></div><div class="tip-row"><span class="muted">RSI(6/12/14/24)</span><strong>${l(u.rsi6[A], 1)}/${l(u.rsi12[A], 1)}/${l(u.rsi14[A], 1)}/${l(u.rsi24[A], 1)}</strong></div><div class="tip-row"><span class="muted">Bias20乖离</span><strong class="${m(v)}">${c(v, 2)}</strong></div>${y}`,
               });
