@@ -565,7 +565,7 @@
   }
 
   global.MacroAuctionEngine = {
-    VERSION: '3.3.0',
+    VERSION: '3.4.0',
     MACRO_BASELINE: MACRO_BASELINE,
     CAUSAL_RULES: CAUSAL_RULES,
     computeRetailOverheatScore: computeRetailOverheatScore,

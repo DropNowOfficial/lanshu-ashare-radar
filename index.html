@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>澜枢 · A股全市场波段实时盯盘终端 v3.3（外盘估值联动 · 竞价大单 · 老股民极简适老版）</title>
+  <title>澜枢 · A股全市场波段实时盯盘终端 v3.4（收束箱体波段 · 板块题材共振 · 中美官方情绪 · 开源量化因子实验室）</title>
   <link rel="stylesheet" href="assets/terminal.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
   <header class="topbar">
     <div class="brand-cluster">
       <div class="brand-seal">枢</div>
-      <span class="brand-title">澜枢终端 <small class="ver-tag num">v3.3</small></span>
+      <span class="brand-title">澜枢终端 <small class="ver-tag num">v3.4</small></span>
       <button type="button" class="feed-pill" id="btnManualSync" title="点击立即刷新全市场实时行情">
         <span class="live-dot pulse" id="feedDot"></span>
         <span id="feedStatus">连接实时行情...</span>
@@ -73,6 +73,7 @@
   <!-- Mobile Pane Switcher -->
   <nav class="mobile-nav" id="mobileNav">
     <button type="button" class="active" data-mob="paneCenter">图表与快讯</button>
+    <button type="button" class="data-mob-btn" data-mob="paneLeft" style="display:none;"></button>
     <button type="button" data-mob="paneLeft">波段池(<span id="mobWlCount">50</span>)</button>
     <button type="button" data-mob="paneRight">盘口与门控</button>
   </nav>
@@ -100,16 +101,19 @@
       </div>
       <div class="watchlist-scroll" id="watchlistContainer"></div>
     </aside>
+    <div class="pane-resizer v-resizer" id="resizerLeft" title="左右拖拽调节左栏宽度（双击恢复默认宽度）" aria-label="左栏宽度分隔条"></div>
 
     <!-- Center Stage -->
     <section class="pane mob-active" id="paneCenter">
       <div class="center-tabs">
         <div class="tab-group" id="centerTabs">
           <button type="button" class="c-tab active" data-view="viewChart">行情图表</button>
-          <button type="button" class="c-tab" data-view="viewMacroAuction">外盘/估值 &amp; 竞价大单</button>
+          <button type="button" class="c-tab" data-view="viewThemes">板块题材 &amp; 波段提醒 <span class="tab-pill num">整手点位</span></button>
+          <button type="button" class="c-tab" data-view="viewQuantLab">量化因子 &amp; 相似K线</button>
+          <button type="button" class="c-tab" data-view="viewMacroAuction">外盘/情绪 &amp; 竞价大单</button>
           <button type="button" class="c-tab" data-view="viewNews">金十快讯 &amp; 研判 <span class="tab-pill num" id="newsTabCount">LIVE</span></button>
           <button type="button" class="c-tab" data-view="viewPortfolio">记忆持仓 &amp; 排雷 <span class="tab-pill num" id="portTabCount">2</span></button>
-          <button type="button" class="c-tab" data-view="viewScreener">全市场扫描(51)</button>
+          <button type="button" class="c-tab" data-view="viewScreener">全市场扫描(57)</button>
           <button type="button" class="c-tab" data-view="viewBacktest">回测与样本外</button>
           <button type="button" class="c-tab" data-view="viewStress">压力推演 &amp; 日历</button>
         </div>
@@ -168,6 +172,7 @@
           <div class="chart-tip num" id="mainTip"></div>
         </div>
 
+        <div class="pane-resizer h-resizer" id="resizerDock" title="上下拖拽调节K线图与底部提醒栏高度（双击恢复默认高度）" aria-label="底部信号栏高度分隔条"></div>
         <div class="alert-dock">
           <div class="dock-head">
             <span>实时定量信号、记忆持仓风控与因果快讯流（点击跳转查验）</span>
@@ -177,10 +182,102 @@
         </div>
       </div>
 
+      <!-- View v3.4-A: Sector & Theme Rotation + Exact Lot-Sized Swing Action Alerts -->
+      <div class="view-panel" id="viewThemes">
+        <div class="v340-scroll-pane">
+          <div class="v330-card">
+            <div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
+              <span>单一主轴「20日趋势箱体 + ATR14包络」持仓与焦点股精确整手买卖提醒台</span>
+              <span class="v330-badge ok">消除多流派自相矛盾 · 精确到100股整手与成数</span>
+            </div>
+            <div class="v330-sub-txt" style="margin-bottom:10px;">
+              收束原则：砍掉“追突破”与“左侧接飞刀”一切互相打架的口号，全站统一只做一件事——<strong>回踩20日箱体下沿缩量企稳低吸、涨至第一/第二压力带分批减仓3~5成锁利、冲高单边回落退守下沿严禁盲补、跌破 0.98×MA20 无条件止损</strong>。
+            </div>
+            <div class="v340-holding-grid" id="v340HoldingActionGrid"></div>
+          </div>
+
+          <div id="v340ThemeMatrixBox" style="display:flex;flex-direction:column;gap:13px;"></div>
+        </div>
+      </div>
+
+      <!-- View v3.4-B: Empirical Quant Lab — Historical K-NN Pattern Matcher & GitHub Open-Source 8-Factor Builder -->
+      <div class="view-panel" id="viewQuantLab">
+        <div class="v340-scroll-pane">
+          <div class="v330-card">
+            <div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
+              <span>历史相似 K 线条件捕捉引擎（符合历史上相似波段特征 → 统计 T+1 锁仓后 1/3/5/10 日真实胜率）</span>
+              <span class="v330-badge indigo">零未来函数 · 11日禁运 · 扣0.30%税费滑点</span>
+            </div>
+            <div class="v340-lab-toolbar">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <label class="muted" style="font-size:11.5px;" for="v340KnnStockSelect">目标标的：</label>
+                <select class="ctrl-select num" id="v340KnnStockSelect" style="height:27px;min-width:190px;"></select>
+                <button type="button" class="v330-qbtn" data-knn-quick="002081">002081 金螳螂</button>
+                <button type="button" class="v330-qbtn" data-knn-quick="000400">000400 许继电气</button>
+                <button type="button" class="v330-qbtn" data-knn-quick="688111">688111 金山办公</button>
+                <button type="button" class="v330-qbtn" data-knn-quick="688041">688041 海光信息</button>
+                <button type="button" class="v330-qbtn" data-knn-quick="601088">601088 中国神华</button>
+              </div>
+              <div class="seg-group" title="调节五维标准化特征欧氏距离半径">
+                <button type="button" class="seg-btn" data-knn-dist="0.65">严格相似(≤0.65σ)</button>
+                <button type="button" class="seg-btn active" data-knn-dist="0.85">标准相似(≤0.85σ)</button>
+                <button type="button" class="seg-btn" data-knn-dist="1.10">宽泛样本(≤1.10σ)</button>
+              </div>
+            </div>
+            <div id="v340KnnResultBox"></div>
+          </div>
+
+          <div class="v330-card">
+            <div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
+              <span>GitHub 开源经典低共线性 8 因子实时诊断（Microsoft Qlib Alpha158 / WorldQuant Alpha101 / TA）</span>
+              <span class="v330-badge ok">纯单标日线时序 · 附开源源码出处</span>
+            </div>
+            <div id="v340FactorTableBox"></div>
+          </div>
+
+          <div class="v330-card">
+            <div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
+              <span>自定义多因子组合捕捉 &amp; Bailey-López de Prado 防过拟合回测台</span>
+              <span class="v330-badge warn">自动追踪多重假设探索次数 M</span>
+            </div>
+            <div class="v340-preset-row">
+              <button type="button" class="v330-qbtn active" data-factor-preset="box_dip_cmf">预设①：箱体下沿 + CMF暗盘吸筹（高胜率主战）</button>
+              <button type="button" class="v330-qbtn" data-factor-preset="alpha54_pinbar">预设②：WorldQuant Alpha#54 探底承接 + 低波</button>
+              <button type="button" class="v330-qbtn" data-factor-preset="oversold_er_revert">预设③：RSI14≤36 极低位超跌均值回归</button>
+              <button type="button" class="v330-qbtn" data-factor-preset="overfit_demo_warn">预设④：【过拟合反例】堆砌6条件触发红灯</button>
+            </div>
+            <div class="v340-builder-bar">
+              <strong>+ 添加自定义因子条件：</strong>
+              <select class="ctrl-select num" id="selNewFactorName" style="height:26px;">
+                <option value="RSV20">RSV20 (20日箱体分位 0~1)</option>
+                <option value="RESI20">RESI20 (OLS去斜率残差 -0.1~+0.1)</option>
+                <option value="IMXD20">IMXD20 (高低极值时序差 -1~+1)</option>
+                <option value="ER20">ER20 (考夫曼效率比 0~1)</option>
+                <option value="CORD20">CORD20 (量价变动相关度 -1~+1)</option>
+                <option value="WVMA20">WVMA20 (量价冲击变异度 0.3~2.5)</option>
+                <option value="CMF20">CMF20 (20日佳庆资金流 -1~+1)</option>
+                <option value="ALPHA54">ALPHA54 (探底承接反转因子 0~1.5)</option>
+                <option value="RSI14">RSI14 (Wilder 14日强弱 0~100)</option>
+                <option value="BIAS20">BIAS20 (20日乖离率 小数如 -0.02)</option>
+              </select>
+              <select class="ctrl-select num" id="selNewFactorOp" style="height:26px;">
+                <option value="<=">&lt;= (上限过滤)</option>
+                <option value=">=">&gt;= (下限过滤)</option>
+              </select>
+              <input type="number" class="input-box num" id="inpNewFactorVal" value="0.35" step="0.01" style="max-width:96px;height:26px;">
+              <button type="button" class="ctrl-btn primary" id="btnAddCustomFactorRule">加入组合并实测</button>
+              <span class="v330-sub-txt">（建议保持 ≤3~4 项低相关核心因子，超过 4 项将自动评估自由度过拟合惩罚）</span>
+            </div>
+            <div id="v340ComboResultBox"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- View: Macro Valuation, Anti-Trap, Korea Pre-Market & Call Auction / Order Flow (v3.3.0) -->
       <div class="view-panel" id="viewMacroAuction">
         <div class="v330-wrap">
           <div class="v330-macro-grid" id="v330MacroCards"></div>
+          <div id="v340SentimentSection"></div>
           <div class="v330-card">
             <div class="v330-card-hd"><span>抖音/短视频荐股 4 条硬避坑红线（零幻觉防割指南）</span><span class="v330-badge danger">散户避坑</span></div>
             <div class="v330-rules-grid" id="v330DouyinRules"></div>
@@ -231,13 +328,15 @@
           <button type="button" class="ctrl-btn" id="btnPresetDelhi">测新德里建筑</button>
           <button type="button" class="ctrl-btn" id="btnResetFlashes">还原电报流</button>
         </div>
-        <div id="regimeDecisionDeck"></div>
-        <div class="news-desk">
-          <div class="news-stream" id="newsTimelineList"></div>
-          <div class="news-quant-rail">
-            <div class="sub-card" id="newsThermoBox"></div>
-            <div class="sub-card" id="newsResonanceBox"></div>
-            <div class="sub-card" id="newsRiskBox"></div>
+        <div class="news-full-scroll">
+          <div id="regimeDecisionDeck"></div>
+          <div class="news-desk">
+            <div class="news-stream" id="newsTimelineList"></div>
+            <div class="news-quant-rail">
+              <div class="sub-card" id="newsThermoBox"></div>
+              <div class="sub-card" id="newsResonanceBox"></div>
+              <div class="sub-card" id="newsRiskBox"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -464,6 +563,7 @@
         </div>
       </div>
     </section>
+    <div class="pane-resizer v-resizer" id="resizerRight" title="左右拖拽调节右栏宽度（双击恢复默认宽度）" aria-label="右栏宽度分隔条"></div>
 
     <!-- Right Rail: Honest L1 Order Book + Microstructure + 9-Factor Diagnostics + Stock News -->
     <aside class="pane" id="paneRight">
@@ -488,7 +588,8 @@
         </div>
 
         <div class="card-sec">
-          <div class="sec-title"><span>波段执行指令与九因子质量评估</span></div>
+          <div class="sec-title"><span>统一箱体波段点位与整手执行指令</span><button type="button" class="tele-mini-btn" onclick="window.LanShuApp&&window.LanShuApp.switchView('viewThemes')">波段台 →</button></div>
+          <div id="rUnifiedSwingPlanBox"></div>
           <div class="exec-box" id="execBoxCard">
             <div class="exec-verdict">
               <span id="rVerdictLabel">持仓守线中</span>
@@ -525,7 +626,7 @@
     <div class="elder-brand">
       <span class="elder-seal">枢</span>
       <div>
-        <div class="elder-title">澜枢 · 老股民极简看盘台 v3.3</div>
+        <div class="elder-title">澜枢 · 老股民极简看盘台 v3.4</div>
         <div class="elder-sub">贴合中国银河证券 &amp; 同花顺习惯 · 只看持仓止损、外盘防坑与硬核公告</div>
       </div>
     </div>
@@ -657,13 +758,18 @@
 <script src="data/radar_bars_2.js"></script>
 <script src="data/radar_bars_3.js"></script>
 <script src="data/radar_bars_4.js"></script>
+<script src="data/radar_v340_a.js"></script>
+<script src="data/radar_v340_b.js"></script>
+<script src="data/radar_v340_c.js"></script>
 <script src="assets/feed_engine.js"></script>
 <script src="assets/news_engine.js"></script>
 <script src="assets/ashare_ledger.js"></script>
 <script src="assets/macro_auction_engine.js"></script>
+<script src="assets/regime_advisor.js"></script>
+<script src="assets/swing_quant_engine.js"></script>
 <script src="assets/terminal_ui.js"></script>
 <script src="assets/coach_daxiao.js"></script>
 <script src="assets/v330_controller.js"></script>
-<script src="assets/regime_advisor.js"></script>
+<script src="assets/v340_controller.js"></script>
 </body>
 </html>

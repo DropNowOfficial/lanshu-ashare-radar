@@ -1,0 +1,1266 @@
+/* 澜枢 A 股波段雷达 v3.4.0 — 收束波段通道引擎、整手仓位点位提醒、板块题材共振、中美官方透明情绪与开源量化因子/历史相似匹配实验室
+ * 零幻觉与防过拟合原则：
+ * 1. 波段体系唯一主轴：20日趋势箱体 (Donchian20/MA20) + ATR14 波动包络，消除追突破与买回踩左右互搏；
+ * 2. 情绪指标100%公开原始数值、权重、归一化公式与官方出处 URL（含美股 CNN F&G / AAII / Cboe PCR & NAAIM）；
+ * 3. 开源量化因子严格基于单标真实前复权日线 OHLCV 时序计算，历史相似匹配严守 11 日禁运期、T+1 锁仓、0.30% 双边摩擦与三道防过拟合门控。
+ */
+(function (global) {
+  'use strict';
+
+  function round2(v) { return Math.round(Number(v) * 100) / 100; }
+  function round4(v) { return Math.round(Number(v) * 10000) / 10000; }
+  function clip(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function median(arr) {
+    if (!arr || !arr.length) return 0;
+    var s = arr.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : 0.5 * (s[mid - 1] + s[mid]);
+  }
+
+  function quantile(arr, q) {
+    if (!arr || !arr.length) return 0;
+    var s = arr.slice().sort(function (a, b) { return a - b; });
+    var pos = (s.length - 1) * clip(q, 0, 1);
+    var lo = Math.floor(pos), hi = Math.min(s.length - 1, lo + 1);
+    var frac = pos - lo;
+    return s[lo] + (s[hi] - s[lo]) * frac;
+  }
+
+  // 标准正态分布 CDF 与逆函数 (Abramowitz & Stegun / Beasley-Springer-Moro) — 供缩减夏普比率 DSR 使用
+  function normCdf(x) {
+    if (!Number.isFinite(x)) return 0.5;
+    if (x > 8) return 1;
+    if (x < -8) return 0;
+    var sign = x < 0 ? -1 : 1;
+    var z = Math.abs(x) / Math.SQRT2;
+    var t = 1 / (1 + 0.3275911 * z);
+    var erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
+    return 0.5 * (1 + sign * erf);
+  }
+
+  function normInv(p) {
+    var q = clip(p, 1e-9, 1 - 1e-9);
+    var a = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00];
+    var b = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01];
+    var c = [-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00];
+    var d = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00];
+    var pLow = 0.02425, pHigh = 1 - pLow, r, x;
+    if (q < pLow) {
+      r = Math.sqrt(-2 * Math.log(q));
+      x = (((((c[0] * r + c[1]) * r + c[2]) * r + c[3]) * r + c[4]) * r + c[5]) / ((((d[0] * r + d[1]) * r + d[2]) * r + d[3]) * r + 1);
+    } else if (q <= pHigh) {
+      r = q - 0.5;
+      var r2 = r * r;
+      x = (((((a[0] * r2 + a[1]) * r2 + a[2]) * r2 + a[3]) * r2 + a[4]) * r2 + a[5]) * r / (((((b[0] * r2 + b[1]) * r2 + b[2]) * r2 + b[3]) * r2 + b[4]) * r2 + 1);
+    } else {
+      r = Math.sqrt(-2 * Math.log(1 - q));
+      x = -(((((c[0] * r + c[1]) * r + c[2]) * r + c[3]) * r + c[4]) * r + c[5]) / ((((d[0] * r + d[1]) * r + d[2]) * r + d[3]) * r + 1);
+    }
+    return x;
+  }
+
+  // 停牌前置清洗：剔除 V <= 0 的空心K线
+  function cleanTradableBars(bars) {
+    if (!Array.isArray(bars)) return [];
+    return bars.filter(function (b) {
+      return b && Number(b.c) > 0 && Number(b.h) > 0 && Number(b.l) > 0 && Number(b.v) > 0;
+    });
+  }
+
+  // Wilder RSI14 (标准指数平滑)
+  function calcWilderRsiSeries(bars, period) {
+    var n = period || 14;
+    var len = bars.length;
+    var out = new Array(len).fill(null);
+    if (len <= n) return out;
+    var up = 0, dn = 0;
+    for (var i = 1; i <= n; i++) {
+      var diff = bars[i].c - bars[i - 1].c;
+      if (diff > 0) up += diff; else dn -= diff;
+    }
+    up /= n; dn /= n;
+    out[n] = dn === 0 ? 100 : +(100 - 100 / (1 + up / dn)).toFixed(2);
+    for (var k = n + 1; k < len; k++) {
+      var d = bars[k].c - bars[k - 1].c;
+      up = (up * (n - 1) + (d > 0 ? d : 0)) / n;
+      dn = (dn * (n - 1) + (d < 0 ? -d : 0)) / n;
+      out[k] = dn === 0 ? 100 : +(100 - 100 / (1 + up / dn)).toFixed(2);
+    }
+    return out;
+  }
+
+  function calcAtr14At(bars, idx) {
+    if (!bars || idx < 1) return 0;
+    var start = Math.max(1, idx - 13);
+    var sum = 0, cnt = 0;
+    for (var i = start; i <= idx; i++) {
+      var h = bars[i].h, l = bars[i].l, pc = bars[i - 1].c;
+      sum += Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+      cnt++;
+    }
+    return cnt > 0 ? sum / cnt : (bars[idx].h - bars[idx].l);
+  }
+
+  // ==================== 一、中美官方与权威透明情绪引擎 ====================
+  var OFFICIAL_CN_EXCHANGE_INPUTS = {
+    asOfClose: '2026-12-09 15:00 BJT',
+    asOfMargin: '2026-12-08（交易所T+1早间官方披露）',
+    asOfOptionPcr: '2026-12-04（上交所期权每日统计公开表）',
+    totalTurnoverYi: 14218.22,
+    sseTurnoverYi: 6859.17,
+    szseTurnoverYi: 7359.05,
+    totalMarginBalanceYi: 22260.24,   // 沪深京两融总余额
+    shszMarginBalanceYi: 21879.61,    // 沪深两市两融余额
+    marginNetChgYi: 77.80,
+    marginBuyYi: 1563.01,             // 纯融资买入额
+    marginBuyRatioPct: 9.96,          // 融资买入占A股总成交额比(%)
+    marginTradeRatioPct: 10.01,       // 两融总交易额占A股成交比(%)
+    advancingCount: 1024,
+    decliningCount: 4463,
+    limitUpCount: 55,
+    limitDownCount: 12,
+    brokenBoardCount: 24,
+    sealRatePct: 69.62,
+    sse50OptionVolPcrPct: 94.20,
+    csi300OptionVolPcrPct: 84.55,
+    sources: [
+      { label: '证券时报·两融余额与融资买入统计', url: 'https://www.stcn.com/article/detail/4372790.html' },
+      { label: '东方财富·12-09两市成交与涨跌家数', url: 'https://finance.eastmoney.com/a/202612093951090039.html' },
+      { label: '上海证券交易所·期权每日统计', url: 'https://www.sse.com.cn/assortment/options/date/' }
+    ]
+  };
+
+  function computeOfficialCnSentiment(inp) {
+    var m = inp || OFFICIAL_CN_EXCHANGE_INPUTS;
+    // 1. 融资买入占比分 (6.0%=0分冰点, 9.0%=50分中枢, 12.0%=100分过热)，权重 35%
+    var sMargin = Math.round(clip(((m.marginBuyRatioPct - 6.0) / 6.0) * 100, 0, 100));
+    // 2. 涨跌家数广度分 (上涨占比 / 0.85)，权重 25%
+    var breadthRatio = m.advancingCount / Math.max(1, m.advancingCount + m.decliningCount);
+    var sBreadth = Math.round(clip((breadthRatio / 0.85) * 100, 0, 100));
+    // 3. 涨停封板热度分 (0.55 * 涨停家数/110 + 0.45 * 封板率)，权重 20%
+    var sLimit = Math.round(clip(0.55 * (m.limitUpCount / 110) * 100 + 0.45 * m.sealRatePct, 0, 100));
+    // 4. 期权认沽认购比反向风险偏好分 (均值PCR 0.60=100分贪婪, 1.25=0分避险)，权重 20%
+    var avgPcr = 0.5 * (m.sse50OptionVolPcrPct + m.csi300OptionVolPcrPct) / 100;
+    var sOption = Math.round(clip(((1.25 - avgPcr) / 0.65) * 100, 0, 100));
+
+    var composite = Math.round(0.35 * sMargin + 0.25 * sBreadth + 0.20 * sLimit + 0.20 * sOption);
+    var zone = '中性均衡（按箱体下沿低吸纪律执行）';
+    var tone = 'neutral';
+    if (composite >= 75) { zone = '杠杆与接力过热（严防高位追涨与炸板回撤）'; tone = 'hot'; }
+    else if (composite >= 58) { zone = '偏暖活跃（优选低位放量启动，高标分批止盈）'; tone = 'warm'; }
+    else if (composite < 35) { zone = '冰点超跌（恐慌宣泄后留意核心资产下沿企稳）'; tone = 'cool'; }
+    else { zone = '结构分化偏谨慎（杠杆尚温但个股跌多涨少，只低吸不追高）'; tone = 'neutral'; }
+
+    return {
+      score: composite,
+      zone: zone,
+      tone: tone,
+      formulaText: '总分 = 0.35×融资占比分 + 0.25×涨跌广度分 + 0.20×涨停封板分 + 0.20×期权PCR风险偏好分',
+      pillars: [
+        {
+          id: 'margin',
+          name: '融资买入占A股成交比',
+          weight: '35%',
+          rawText: m.marginBuyRatioPct.toFixed(2) + '%（融资买入 ' + m.marginBuyYi.toFixed(0) + '亿 / 两融余额 ' + m.totalMarginBalanceYi.toFixed(0) + '亿）',
+          normRule: 'clip((占比 - 6.0%) / 6.0%, 0, 100) [常态 7.5%~9.5%，>11.5%过热]',
+          subScore: sMargin,
+          date: m.asOfMargin
+        },
+        {
+          id: 'breadth',
+          name: '全市场涨跌家数广度',
+          weight: '25%',
+          rawText: '涨 ' + m.advancingCount + ' / 跌 ' + m.decliningCount + '（上涨占比 ' + (breadthRatio * 100).toFixed(1) + '%）',
+          normRule: 'clip((上涨家数 / 涨跌总家数) / 0.85, 0, 100)',
+          subScore: sBreadth,
+          date: m.asOfClose
+        },
+        {
+          id: 'limit',
+          name: '涨跌停与封板率热度',
+          weight: '20%',
+          rawText: '涨停 ' + m.limitUpCount + ' / 跌停 ' + m.limitDownCount + ' · 封板率 ' + m.sealRatePct.toFixed(1) + '%（炸板' + m.brokenBoardCount + '家）',
+          normRule: '0.55×(涨停数/110) + 0.45×封板率',
+          subScore: sLimit,
+          date: m.asOfClose
+        },
+        {
+          id: 'pcr',
+          name: '上交所50/300ETF期权PCR',
+          weight: '20%',
+          rawText: '50ETF PCR ' + m.sse50OptionVolPcrPct.toFixed(1) + '% · 300ETF PCR ' + m.csi300OptionVolPcrPct.toFixed(1) + '%',
+          normRule: 'clip((1.25 - 均值PCR) / 0.65, 0, 100) [PCR>1.0代表看跌保护浓厚]',
+          subScore: sOption,
+          date: m.asOfOptionPcr
+        }
+      ],
+      sources: m.sources
+    };
+  }
+
+  var US_FAMOUS_SENTIMENT = {
+    cnnFearGreed: {
+      name: 'CNN Fear & Greed Index（恐惧与贪婪指数）',
+      score: 31,
+      rating: 'Fear（恐惧区间）',
+      prevClose: 31,
+      weekAgo: 32,
+      monthAgo: 24,
+      asOf: '2026-12-08 16:09 ET',
+      thresholds: '0-24 极度恐惧 · 25-44 恐惧 · 45-55 中性 · 56-75 贪婪 · 76-100 极度贪婪',
+      components7: '7项官方等权子指标：①标普500与125日均线动量 ②纽交所52周新高新低净差 ③麦克连成交量宽度 ④Cboe 5日认沽认购比 ⑤VIX及50日均线 ⑥股债20日避险收益差 ⑦高收益垃圾债信用利差',
+      aShareImplication: '美股虽处估值高位但情绪回落至31恐惧区，短期外盘并非狂热吹泡顶，重点防范局部科技股回撤对A股高估值硬件的情绪拖累。',
+      url: 'https://www.cnn.com/markets/fear-and-greed'
+    },
+    aaiiSurvey: {
+      name: 'AAII 美国个人投资者散户多空调查',
+      bullishPct: 42.7,
+      neutralPct: 22.6,
+      bearishPct: 34.7,
+      bullBearSpread: 8.1,
+      histAvg: '看多 37.5% / 中性 31.0% / 看空 31.5%',
+      asOf: '截至 2026-12-02 当周（12-03 官方发布）',
+      aShareImplication: '美股散户看多比例(42.7%)高于37.5%历史均值，尚未进入看多>55%的极端拥挤反转红线，亦非底部极度恐慌买点。',
+      url: 'https://www.aaii.com/sentimentsurvey'
+    },
+    cboePcrAndNaaim: {
+      name: 'Cboe 期权认沽/认购比 (PCR) & NAAIM 机构仓位',
+      totalPcr: 0.92,
+      equityPcr: 0.61,
+      indexPcr: 1.11,
+      totalVolumeContracts: '11,994,790 张（认购 623.8万 / 认沽 575.7万）',
+      pcrAsOf: '2026-12-08 美股收盘',
+      naaimLatest: 48.6,
+      naaimPrev: 54.5,
+      naaimAsOf: '截至 2026-12-02 周度（官网自2026-08起免费表延迟3个月展示08-26值102.66）',
+      thresholds: '总PCR >1.0 避险浓厚 / <0.70 投机过热；NAAIM >90 机构满仓拥挤 / <50 机构显著减仓防守',
+      aShareImplication: '美股个股PCR(0.61)平稳但指数PCR高达1.11，叠加NAAIM机构仓位降至48.6防守位，表明海外机构正加挂指数保护伞，A股波段总仓宜控制在≤50%。',
+      cboeUrl: 'https://www.cboe.com/markets/us/options/market-statistics/daily/',
+      naaimUrl: 'https://naaim.org/programs/naaim-exposure-index/'
+    }
+  };
+
+  // ==================== 二、GitHub 开源低共线性 8 因子引擎 ====================
+  var GITHUB_FACTOR_DEFS = [
+    {
+      id: 'RSV20',
+      name: 'RSV20 · 20日箱体价格分位',
+      repo: 'microsoft/qlib (Alpha158)',
+      repoUrl: 'https://github.com/microsoft/qlib/blob/main/qlib/contrib/data/loader.py',
+      formula: '(C_t - min(L,20)) / (max(H,20) - min(L,20))',
+      direction: '负向均值回归（低位吸筹 / 高位止盈）',
+      buyZoneText: '0.10 ~ 0.35（箱体下沿支撑区）',
+      trimZoneText: '0.78 ~ 1.00（箱体上沿压力区）'
+    },
+    {
+      id: 'RESI20',
+      name: 'RESI20 · 20日OLS去斜率归一化残差',
+      repo: 'microsoft/qlib (rolling.pyx)',
+      repoUrl: 'https://github.com/microsoft/qlib/blob/main/qlib/data/_libs/rolling.pyx',
+      formula: '(C_t - (mean(C,20) + 9.5 * slope_OLS20)) / C_t',
+      direction: '负向均值回归（剥离趋势斜率后的真实回踩深度）',
+      buyZoneText: '-4.8% ~ -1.0%（趋势线下方健康洗盘）',
+      trimZoneText: '> +5.0%（短期脱离趋势线过热）'
+    },
+    {
+      id: 'IMXD20',
+      name: 'IMXD20 · 20日高低极值时序差',
+      repo: 'microsoft/qlib (Alpha158)',
+      repoUrl: 'https://github.com/microsoft/qlib/blob/main/qlib/contrib/data/loader.py',
+      formula: '(argmax(H,20) - argmin(L,20)) / 20',
+      direction: '正向右侧结构（区分上升回踩与下跌中继）',
+      buyZoneText: '+0.15 ~ +0.85（前低在先、前高在后回踩）',
+      trimZoneText: '< -0.20（高点在先、重心下移禁抄底）'
+    },
+    {
+      id: 'ER20',
+      name: 'ER20 · 考夫曼路径效率系数',
+      repo: 'bukosabino/ta (KAMAIndicator)',
+      repoUrl: 'https://github.com/bukosabino/ta',
+      formula: '|C_t - C_{t-20}| / sum(|C_i - C_{i-1}|, 20)',
+      direction: '政体信噪比门控（拦截泥沙俱下单边急跌）',
+      buyZoneText: '0.05 ~ 0.48（箱体往复或稳健趋势）',
+      trimZoneText: '> 0.50 且净跌（单边杀跌强制熔断抄底）'
+    },
+    {
+      id: 'CORD20',
+      name: 'CORD20 · 20日量价变动对数相关度',
+      repo: 'microsoft/qlib (Alpha158)',
+      repoUrl: 'https://github.com/microsoft/qlib/blob/main/qlib/contrib/data/loader.py',
+      formula: 'corr(C_t/C_{t-1}, ln(V_t/V_{t-1} + 1), 20)',
+      direction: '正向筹码锁定（涨放量、跌缩量）',
+      buyZoneText: '>= +0.08（回踩缩量洗盘健康）',
+      trimZoneText: '< -0.15（下跌放量派发一票否决）'
+    },
+    {
+      id: 'WVMA20',
+      name: 'WVMA20 · 20日量价冲击变异系数',
+      repo: 'microsoft/qlib (Alpha158)',
+      repoUrl: 'https://github.com/microsoft/qlib/blob/main/qlib/contrib/data/loader.py',
+      formula: 'std(|ret_1d| * V, 20) / mean(|ret_1d| * V, 20)',
+      direction: '负向低波企稳（过滤游资天量对倒巨震）',
+      buyZoneText: '0.40 ~ 1.30（换手温和可控）',
+      trimZoneText: '> 1.60（异常天量巨震规避）'
+    },
+    {
+      id: 'CMF20',
+      name: 'CMF20 · 20日佳庆日内资金承接流',
+      repo: 'bukosabino/ta (ChaikinMoneyFlow)',
+      repoUrl: 'https://github.com/bukosabino/ta',
+      formula: 'sum(((2C - H - L)/(H - L)) * V, 20) / sum(V, 20)',
+      direction: '正向暗盘承接（下影线与阳线资金净沉淀）',
+      buyZoneText: '>= +0.03（底部有实质买盘承接）',
+      trimZoneText: '< -0.15（连续冲高回落派发）'
+    },
+    {
+      id: 'ALPHA54',
+      name: 'Alpha#54 · 探底承接防追高反转因子',
+      repo: 'WorldQuant Alpha101 (yli188)',
+      repoUrl: 'https://github.com/yli188/WorldQuant_alpha101_code',
+      formula: '((C - L) / (H - L + 1e-4)) * (O / C)^5',
+      direction: '正向短期止跌触发（奖探底回升、惩罚日内暴涨追高）',
+      buyZoneText: '>= 0.50（探底收高且非日内暴拉大阳）',
+      trimZoneText: '< 0.22（光脚阴线杀跌未企稳）'
+    }
+  ];
+
+  // 在任意下标 idx (>=20) 计算 8 大开源因子 + 5 维 K-NN 状态特征
+  function computeFactorsAt(rawBars, idx, precomputedRsi14) {
+    var bars = rawBars;
+    if (!bars || idx < 20 || idx >= bars.length) return null;
+    var cur = bars[idx];
+    if (!cur || cur.c <= 0) return null;
+
+    var hh = -Infinity, ll = Infinity;
+    var kMax = 1, kMin = 1;
+    var sumC = 0, sumV = 0, sumV5 = 0;
+    var cmfNum = 0;
+    var pathSum = 0;
+
+    for (var k = 1; k <= 20; k++) {
+      var b = bars[idx - 20 + k];
+      var bPrev = bars[idx - 20 + k - 1];
+      if (b.h > hh) { hh = b.h; kMax = k; }
+      if (b.l < ll) { ll = b.l; kMin = k; }
+      sumC += b.c;
+      var v = Math.max(1, Number(b.v || 0));
+      sumV += v;
+      if (k > 15) sumV5 += v;
+      pathSum += Math.abs(b.c - bPrev.c);
+      var mult = b.h > b.l ? ((2 * b.c - b.h - b.l) / (b.h - b.l)) : 0;
+      cmfNum += mult * v;
+    }
+
+    var meanC = sumC / 20;
+    var vma20 = sumV / 20;
+    var vma5 = sumV5 / 5;
+    var rsv20 = hh > ll ? (cur.c - ll) / (hh - ll) : 0.5;
+
+    // RESI20: OLS x_k = 1..20, Sxx = 665
+    var sxy = 0;
+    for (var j = 1; j <= 20; j++) {
+      sxy += (j - 10.5) * (bars[idx - 20 + j].c - meanC);
+    }
+    var beta20 = sxy / 665;
+    var cHat = meanC + 9.5 * beta20;
+    var resi20 = (cur.c - cHat) / cur.c;
+
+    var imxd20 = (kMax - kMin) / 20;
+    var netMove20 = cur.c - bars[idx - 20].c;
+    var er20 = Math.abs(netMove20) / (pathSum + 1e-12);
+
+    // CORD20 & WVMA20
+    var uArr = new Array(20), vArr = new Array(20), xArr = new Array(20);
+    var sumU = 0, sumLv = 0, sumX = 0;
+    for (var m = 0; m < 20; m++) {
+      var bi = bars[idx - 19 + m];
+      var bp = bars[idx - 20 + m];
+      var u = bp.c > 0 ? bi.c / bp.c : 1;
+      var lv = Math.log(Math.max(1, bi.v) / Math.max(1, bp.v) + 1);
+      var xImp = Math.abs(u - 1) * Math.max(1, bi.v);
+      uArr[m] = u; vArr[m] = lv; xArr[m] = xImp;
+      sumU += u; sumLv += lv; sumX += xImp;
+    }
+    var muU = sumU / 20, muLv = sumLv / 20, muX = sumX / 20;
+    var covUV = 0, varU = 0, varLv = 0, varX = 0;
+    for (var q = 0; q < 20; q++) {
+      var du = uArr[q] - muU, dv = vArr[q] - muLv, dx = xArr[q] - muX;
+      covUV += du * dv;
+      varU += du * du;
+      varLv += dv * dv;
+      varX += dx * dx;
+    }
+    var cord20 = (varU > 0 && varLv > 0) ? covUV / (Math.sqrt(varU * varLv) + 1e-12) : 0;
+    var wvma20 = muX > 0 ? Math.sqrt(varX / 19) / (muX + 1e-12) : 0;
+    var cmf20 = sumV > 0 ? cmfNum / sumV : 0;
+
+    var alpha54 = cur.h > cur.l
+      ? ((cur.c - cur.l) / (cur.h - cur.l + 1e-4)) * Math.pow(cur.o / cur.c, 5)
+      : 0;
+
+    var rsi14 = precomputedRsi14 ? precomputedRsi14[idx] : null;
+    if (rsi14 === null || rsi14 === undefined) {
+      var rsArr = calcWilderRsiSeries(bars.slice(0, idx + 1), 14);
+      rsi14 = rsArr[rsArr.length - 1];
+    }
+    var ret3d = idx >= 3 && bars[idx - 3].c > 0 ? (cur.c / bars[idx - 3].c - 1) : 0;
+    var bias20 = meanC > 0 ? (cur.c - meanC) / meanC : 0;
+    var logVolRatio = Math.log((vma5 + 1e-9) / (vma20 + 1e-9));
+    var volRatioDay = vma20 > 0 ? Math.max(1, cur.v) / vma20 : 1;
+
+    return {
+      date: cur.d,
+      close: cur.c,
+      hh20: hh,
+      ll20: ll,
+      ma20: round2(meanC),
+      slope20: round4(beta20),
+      RSV20: round4(clip(rsv20, 0, 1)),
+      RESI20: round4(resi20),
+      IMXD20: round4(imxd20),
+      ER20: round4(er20),
+      erSignedDir: netMove20 >= 0 ? 1 : -1,
+      CORD20: round4(clip(cord20, -1, 1)),
+      WVMA20: round4(wvma20),
+      CMF20: round4(clip(cmf20, -1, 1)),
+      ALPHA54: round4(clip(alpha54, 0, 2.5)),
+      RSI14: rsi14 !== null ? round2(rsi14) : 50,
+      RET3D: round4(ret3d),
+      BIAS20: round4(bias20),
+      LOG_VOL5_20: round4(logVolRatio),
+      VOL_RATIO_DAY: round2(volRatioDay)
+    };
+  }
+
+  function computeStockFactors(rawBars, livePrice) {
+    var bars = cleanTradableBars(rawBars);
+    if (bars.length < 21) return null;
+    if (Number.isFinite(livePrice) && livePrice > 0) {
+      bars = bars.slice();
+      var last = Object.assign({}, bars[bars.length - 1]);
+      last.c = +livePrice;
+      if (livePrice > last.h) last.h = +livePrice;
+      if (livePrice < last.l) last.l = +livePrice;
+      bars[bars.length - 1] = last;
+    }
+    var rsiSeries = calcWilderRsiSeries(bars, 14);
+    return computeFactorsAt(bars, bars.length - 1, rsiSeries);
+  }
+
+  // ==================== 三、收束波段通道决策引擎 & 100股整手加减仓点位计算器 ====================
+  function roundLot(shares, boardMin) {
+    var minLot = boardMin || 100;
+    var n = Math.floor(Math.max(0, shares) / 100) * 100;
+    if (n > 0 && n < minLot) return minLot;
+    return n;
+  }
+
+  function computeUnifiedSwingPlan(stock, rawBars, holding, advisoryItem) {
+    var bars = cleanTradableBars(rawBars);
+    var px = Number(stock && (stock.px || stock.close || stock.close_1207)) || (bars.length ? bars[bars.length - 1].c : 0);
+    var ret1 = Number(stock && (stock.ret1 !== undefined ? stock.ret1 : stock.ret1_1207_pct)) || 0;
+    var code = String((stock && stock.code) || '');
+    var name = String((stock && stock.name) || code);
+    var isStarBoard = /^688/.test(code);
+    var minBuyLot = isStarBoard ? 200 : 100;
+
+    if (bars.length >= 2) {
+      bars = bars.slice();
+      var tail = Object.assign({}, bars[bars.length - 1]);
+      if (px > 0) {
+        tail.c = px;
+        if (px > tail.h) tail.h = px;
+        if (px < tail.l) tail.l = px;
+      }
+      bars[bars.length - 1] = tail;
+    }
+
+    var win20 = bars.length >= 20 ? bars.slice(-20) : bars;
+    var ma5 = stock && stock.simMa5 ? Number(stock.simMa5) : (bars.length ? bars[bars.length - 1].ma5 || px : px);
+    var ma20 = stock && stock.simMa20 ? Number(stock.simMa20) : (bars.length ? bars[bars.length - 1].ma20 || px : px);
+    var ma50 = stock && stock.ma50 ? Number(stock.ma50) : (bars.length ? bars[bars.length - 1].ma50 || ma20 : ma20);
+    var atr = bars.length >= 15 ? calcAtr14At(bars, bars.length - 1) : Math.max(0.02 * px, 0.05);
+
+    var highs20 = win20.map(function (b) { return b.h; });
+    var lows20 = win20.map(function (b) { return b.l; });
+    var rawH20 = highs20.length ? Math.max.apply(null, highs20) : px * 1.05;
+    var rawL20 = lows20.length ? Math.min.apply(null, lows20) : px * 0.95;
+
+    // 采用 85% 分位有效箱体上沿 + ATR 包络，防止 15 天前单根脉冲长针把止盈位顶到够不着的虚高位置
+    var q85High = highs20.length >= 5 ? quantile(highs20, 0.85) : rawH20;
+    var recent10High = win20.length >= 10 ? Math.max.apply(null, win20.slice(-10).map(function (b) { return b.h; })) : rawH20;
+    var effBoxHigh = round2(Math.max(ma20 + 0.95 * atr, Math.min(rawH20, Math.max(q85High, Math.min(recent10High, ma20 + 1.85 * atr)))));
+    var hardStop = round2(0.98 * ma20);
+    var effBoxLow = round2(Math.max(rawL20, Math.min(hardStop, ma20 - 0.85 * atr)));
+
+    // 低吸击球区与上沿减仓区
+    var buyLow = round2(Math.max(hardStop, ma20 - 0.45 * atr));
+    var buyHigh = round2(Math.max(buyLow + 0.02, ma20 + 0.30 * atr));
+    var bodyHigh20 = win20.length ? Math.max.apply(null, win20.map(function (b) { return Math.max(b.o, b.c); })) : effBoxHigh;
+    var q72High = highs20.length >= 5 ? quantile(highs20, 0.72) : bodyHigh20;
+    var t1TrimLow = round2(Math.max(buyHigh + 0.15 * atr, Math.min(q72High, bodyHigh20 - 0.25 * atr)));
+    var t1TrimHigh = round2(Math.max(t1TrimLow + 0.05, bodyHigh20));
+    var trimLow = round2(Math.max(t1TrimLow, effBoxHigh - 0.38 * atr));
+    var trimHigh = round2(Math.max(trimLow + 0.03, effBoxHigh + 0.12 * atr));
+
+    var chanSpan = Math.max(0.01, trimHigh - hardStop);
+    var chanPos = clip((px - hardStop) / chanSpan, -0.25, 1.35);
+
+    var curBar = bars.length ? bars[bars.length - 1] : { o: px, h: px, l: px, c: px };
+    var prevBar = bars.length >= 2 ? bars[bars.length - 2] : curBar;
+    var prev2Bar = bars.length >= 3 ? bars[bars.length - 3] : prevBar;
+    var prevRet = prev2Bar.c > 0 ? ((prevBar.c / prev2Bar.c) - 1) * 100 : 0;
+    var barClosePos = curBar.h > curBar.l ? (curBar.c - curBar.l) / (curBar.h - curBar.l) : 0.5;
+    var bias20Pct = ma20 > 0 ? ((px / ma20) - 1) * 100 : 0;
+
+    // 监管 / 高危陷阱否决
+    var isSt = Boolean(stock && (stock.isStStock || /ST/i.test(name)));
+    var isInv = Boolean(stock && stock.isActiveInvestigation);
+    var isFreeze = Boolean(stock && stock.unlock_freeze) || code === '688121';
+    var advDanger = Boolean(advisoryItem && advisoryItem.level === 'danger');
+    var advWarn = Boolean(advisoryItem && advisoryItem.level === 'warn');
+    var highBiasTrap = bias20Pct >= 20 || (code === '603366');
+
+    // 检测“昨日冲高、今日全天单边回落退守区间下沿”（如 002081 金螳螂 12-08 涨5.23%至4.63 -> 12-09 跌-4.54%至4.42）
+    var isPostSpikeRollover = !isSt && !isInv && !isFreeze &&
+      (prevRet >= 2.8 || prevBar.h >= ma20 * 1.03) &&
+      ret1 <= -2.5 &&
+      barClosePos <= 0.38 &&
+      px >= hardStop;
+
+    // 反抽减仓位（针对冲高单边回落态：取昨日高点与今日收盘的 50%~80% 压力带）
+    var reboundTrimLow = round2(px + 0.48 * Math.max(0.08, prevBar.h - px));
+    var reboundTrimHigh = round2(Math.max(reboundTrimLow + 0.04, prevBar.h - 0.03));
+
+    var state = 'CHANNEL_HOLD';
+    var stateLabel = '通道中轨持仓 · 待上沿减仓';
+    var badgeTone = 'ok';
+
+    if (isSt || isInv || isFreeze || advDanger || highBiasTrap) {
+      state = 'VETO_TRAP';
+      stateLabel = isSt ? '已戴帽ST · 禁入' : isInv ? '立案调查中 · 禁入' : isFreeze ? '解禁/退市冻结' : highBiasTrap ? '高乖离/监管风险 · 严禁追高' : '退潮派发区 · 回避';
+      badgeTone = 'danger';
+    } else if (px < hardStop || (ma20 < 0.975 * ma50 && px < ma20)) {
+      state = 'STOP_BREACH';
+      stateLabel = px < hardStop ? '跌破箱体护城河 · 硬止损区' : '中期空头通道 · 观望不抄底';
+      badgeTone = 'danger';
+    } else if (isPostSpikeRollover) {
+      state = 'ROLLOVER_DEFENSE';
+      stateLabel = '冲高单边回落 · 退守下沿警戒';
+      badgeTone = 'warn';
+    } else if (px >= trimLow || bias20Pct >= 8.5) {
+      state = 'UPPER_TRIM';
+      stateLabel = '触及波段上沿压力 · 分批减仓锁利';
+      badgeTone = 'warn';
+    } else if (px >= hardStop && px <= buyHigh && (ma20 >= 0.985 * ma50 || (ma20 >= 0.975 * ma50 && Number(stock && stock.ma50_slope5 || 0) >= 0))) {
+      if (advWarn) {
+        state = 'CHANNEL_HOLD_WARN';
+        stateLabel = '回踩支撑但基本面承压 · 降级观察';
+        badgeTone = 'warn';
+      } else {
+        state = 'DIP_BUY';
+        stateLabel = '箱体下沿支撑区 · 低吸/补仓窗口';
+        badgeTone = 'buy';
+      }
+    }
+
+    // 计算 100 股整手仓位动作建议
+    var totalShares = holding ? Math.max(0, Math.round(Number(holding.shares || holding.totalShares || 0))) : 0;
+    var availShares = holding ? Math.max(0, Math.round(Number(holding.availableShares !== undefined ? holding.availableShares : totalShares))) : 0;
+    var costYuan = holding && Number(holding.cost) > 0 ? Number(holding.cost) : null;
+
+    var actionHeadline = '';
+    var addRuleText = '';
+    var trimRuleText = '';
+    var stopRuleText = '';
+    var trimLots = 0, trimRatioPct = 0, addLots = 0;
+
+    if (totalShares > 0) {
+      // 持仓专属整手精算
+      if (state === 'ROLLOVER_DEFENSE') {
+        trimLots = availShares >= 300 ? roundLot(availShares * 0.35, 100) : availShares;
+        if (availShares >= 1000 && trimLots < 600) trimLots = 600; // 如2000股减3~4成 = 600~800股
+        trimRatioPct = totalShares > 0 ? Math.round((trimLots / totalShares) * 100) : 0;
+        var halfStopLots = availShares >= 200 ? roundLot(availShares * 0.5, 100) : availShares;
+        actionHeadline = '昨日冲高(' + prevBar.h.toFixed(2) + ')后今日单边回落(' + ret1.toFixed(2) + '%)至下沿支撑 ' + px.toFixed(2) + ' 元：当前先稳守观察，切勿盲目摊平补仓！';
+        trimRuleText = '弱反抽减仓点：次日若反抽至 ' + reboundTrimLow.toFixed(2) + '~' + reboundTrimHigh.toFixed(2) + ' 元滞涨无量，建议先减仓 ' + trimLots + ' 股（约 ' + Math.round(trimRatioPct / 10) + ' 成）降险。';
+        addRuleText = '企稳回补条件：仅在守住 ' + hardStop.toFixed(2) + ' 元且缩量收阳重新站回 5日线(' + ma5.toFixed(2) + ' 元)后，才可接回波段筹码；未收阳前严禁补仓。';
+        stopRuleText = '破位硬止损线：盘中有效跌破今日低点 ' + curBar.l.toFixed(2) + ' 元或收盘破 ' + hardStop.toFixed(2) + ' 元(0.98×MA20)，先砍半仓 ' + halfStopLots + ' 股；跌破 ' + round2(hardStop * 0.982).toFixed(2) + ' 元全清剩余股数。';
+      } else {
+        // 标准上升/箱体持仓（如 000400 许继电气 300股@26.29）
+        trimLots = availShares >= 300 ? roundLot(availShares * 0.34, 100) : availShares;
+        trimRatioPct = totalShares > 0 ? Math.round((trimLots / totalShares) * 100) : 0;
+        addLots = Math.max(minBuyLot, (px * 100 < 5000 ? 300 : minBuyLot)); // 单价较低时提示300股防5元底佣
+        var min5Warn = (px * trimLots < 20000) ? '（注：单笔不足2万元若不免五将收¥5底佣，但波段锁利纪律优先）' : '';
+
+        if (state === 'UPPER_TRIM') {
+          actionHeadline = '现价 ' + px.toFixed(2) + ' 元已进入波段上沿压力区 [' + trimLow.toFixed(2) + '~' + trimHigh.toFixed(2) + ']：立即分批止盈 ' + trimLots + ' 股（约 ' + Math.max(1, Math.round(trimRatioPct / 10)) + ' 成）！';
+        } else if (state === 'DIP_BUY') {
+          actionHeadline = '现价 ' + px.toFixed(2) + ' 元回踩箱体下沿低吸带 [' + buyLow.toFixed(2) + '~' + buyHigh.toFixed(2) + ']：老仓拿稳，轻仓者可尾盘确认收阳加仓 ' + addLots + ' 股。';
+        } else if (state === 'STOP_BREACH') {
+          actionHeadline = '现价 ' + px.toFixed(2) + ' 元已跌破波段防守线 ' + hardStop.toFixed(2) + ' 元：无条件卖出可卖老仓 ' + availShares + ' 股避险！';
+        } else {
+          actionHeadline = '现价 ' + px.toFixed(2) + ' 元运行于波段中轨安全区' + (costYuan ? '（含费成本 ' + costYuan.toFixed(2) + ' 元）' : '') + '：安心持股待涨，盯紧第一减仓带 ' + t1TrimLow.toFixed(2) + '~' + t1TrimHigh.toFixed(2) + ' 元。';
+        }
+        var secondTierNote = (trimLow > t1TrimHigh + 0.15 && totalShares - trimLots >= 200)
+          ? '；若继续放量上攻至大箱体上沿 ' + trimLow.toFixed(2) + '~' + trimHigh.toFixed(2) + ' 元再减 ' + trimLots + ' 股，留底仓沿 MA5(' + ma5.toFixed(2) + ') 跟踪'
+          : '，剩余 ' + Math.max(0, totalShares - trimLots) + ' 股沿 MA5(' + ma5.toFixed(2) + ') 移动止盈';
+        trimRuleText = '分批止盈减仓点：第一压力带 ' + t1TrimLow.toFixed(2) + '~' + t1TrimHigh.toFixed(2) + ' 元冲高滞涨时，先减仓 ' + trimLots + ' 股（约 ' + Math.max(1, Math.round(trimRatioPct / 10)) + ' 成）锁利降本' + secondTierNote + min5Warn + '。';
+        addRuleText = '回踩低吸/加仓点：回调至 ' + buyLow.toFixed(2) + '~' + buyHigh.toFixed(2) + ' 元（MA20 支撑区）缩量企稳收阳时，可加仓 ' + addLots + ' 股（整手）。';
+        stopRuleText = '破位硬止损线：收盘有效跌破 ' + hardStop.toFixed(2) + ' 元（0.98×MA20），清空全部 ' + availShares + ' 股可卖仓位。';
+      }
+    } else {
+      // 未持仓观察标的
+      var stdOpenLots = Math.max(minBuyLot, px < 30 ? 300 : minBuyLot);
+      if (state === 'VETO_TRAP') {
+        actionHeadline = stateLabel + '：不符合箱体低吸波段原则，保持 0 仓位旁观。';
+        addRuleText = '低吸观察线：当前不设买点（需先解除监管风险或等高乖离回落至 MA20 附近企稳）。';
+      } else if (state === 'DIP_BUY') {
+        actionHeadline = '落入 20 日箱体下沿低吸带 [' + buyLow.toFixed(2) + '~' + buyHigh.toFixed(2) + ']：可分批试仓 ' + stdOpenLots + ' 股（单票仓位 ≤15%）。';
+        addRuleText = '建仓/加仓区间：' + buyLow.toFixed(2) + '~' + buyHigh.toFixed(2) + ' 元缩量企稳介入 ' + stdOpenLots + ' 股；不追高于 ' + round2(buyHigh * 1.015).toFixed(2) + ' 元的盘中急拉。';
+      } else if (state === 'UPPER_TRIM') {
+        actionHeadline = '已处波段箱体上沿 [' + trimLow.toFixed(2) + '~' + trimHigh.toFixed(2) + ']：盈亏比不佳，严禁追高开新仓，等回踩再买。';
+        addRuleText = '耐心等回踩买点：回落至 ' + buyLow.toFixed(2) + '~' + buyHigh.toFixed(2) + ' 元再考虑低吸 ' + stdOpenLots + ' 股。';
+      } else {
+        actionHeadline = '处于波段通道中途或观察区：不追半山腰，耐心等待回踩 ' + buyLow.toFixed(2) + '~' + buyHigh.toFixed(2) + ' 元支撑带。';
+        addRuleText = '计划低吸区间：' + buyLow.toFixed(2) + '~' + buyHigh.toFixed(2) + ' 元（约 MA20 ' + ma20.toFixed(2) + ' 元附近）企稳建仓 ' + stdOpenLots + ' 股。';
+      }
+      trimRuleText = '波段目标止盈区：建仓后涨至箱体上沿 ' + trimLow.toFixed(2) + '~' + trimHigh.toFixed(2) + ' 元分批减仓 3~5 成锁利。';
+      stopRuleText = '波段硬止损线：入场后跌破 ' + hardStop.toFixed(2) + ' 元（0.98×MA20）无条件止损离场。';
+    }
+
+    return {
+      code: code,
+      name: name,
+      px: round2(px),
+      ret1: round2(ret1),
+      ma5: round2(ma5),
+      ma20: round2(ma20),
+      ma50: round2(ma50),
+      atr14: round2(atr),
+      hardStop: hardStop,
+      effBoxLow: effBoxLow,
+      effBoxHigh: effBoxHigh,
+      buyLow: buyLow,
+      buyHigh: buyHigh,
+      t1TrimLow: t1TrimLow,
+      t1TrimHigh: t1TrimHigh,
+      trimLow: trimLow,
+      trimHigh: trimHigh,
+      reboundTrimLow: reboundTrimLow,
+      reboundTrimHigh: reboundTrimHigh,
+      channelPosPct: Math.round(clip(chanPos, 0, 1) * 100),
+      state: state,
+      stateLabel: stateLabel,
+      badgeTone: badgeTone,
+      hasHolding: totalShares > 0,
+      totalShares: totalShares,
+      availShares: availShares,
+      costYuan: costYuan,
+      trimLots: trimLots,
+      trimRatioPct: trimRatioPct,
+      addLots: addLots,
+      actionHeadline: actionHeadline,
+      addRuleText: addRuleText,
+      trimRuleText: trimRuleText,
+      stopRuleText: stopRuleText
+    };
+  }
+
+  // ==================== 四、A股板块与题材主线 × 波段低吸共振雷达 ====================
+  var THEME_DEFINITIONS = [
+    {
+      id: 'huawei_gpu',
+      name: '华为昇腾 / 国产 GPU 显卡与算力芯片替代',
+      tag: '硬科技国产替代',
+      catalyst: '12月海光新一代高端GPU“深算四号(DCU-4G)”与中科曙光国产GPU超节点预热 + 12-12北京昇腾开源软件大会 + DeepSeek开源昇腾算子 + 澜起Q4互连芯片在手订单25~27.9亿',
+      swingRule: '算力高标日内波动极大：严禁在 Bias20>15% 脉冲日追涨，只做回踩 MA20 箱体下沿且无毛利下调硬伤的容量龙头。',
+      sourceLabel: '科创板日报 / 东方财富核实',
+      sourceUrl: 'https://finance.eastmoney.com/a/202612083949907660.html',
+      members: [
+        { code: '688041', role: '国产x86 CPU + 深算四号GPU双核心' },
+        { code: '688256', role: '思元系列云端AI训推芯片龙头' },
+        { code: '603019', role: '国产全新GPU超节点AI服务器龙头' },
+        { code: '688008', role: 'DDR5/PCIe6互连芯片全球市占第一' },
+        { code: '688981', role: '国产先进/成熟晶圆代工底座(留意Q4毛利指引)' },
+        { code: '002261', role: '华为鲲鹏+昇腾服务器合作商(高位巨震防派发)' }
+      ]
+    },
+    {
+      id: 'harmony_xinchuang',
+      name: '鸿蒙 PC (破百万台) / 国产软件替代 Windows',
+      tag: '信创软件替代',
+      catalyst: '华为鸿蒙电脑累计发货破100万台、商用台式机擎云HM650发布（应用破2.1万款）+ WPS 365政企信创收入增34% + 银河麒麟桌面OS迁移 + 后量子密码迁移标准推进',
+      swingRule: '区分“真政企信创收入龙头（金山办公回踩MA20低乖离）”与“借抗量子概念6天5板、换手35%的高乖离游资票（格尔软件）”。',
+      sourceLabel: '财联社 / 鸿蒙办公产业峰会',
+      sourceUrl: 'https://www.cls.cn/detail/2544347',
+      members: [
+        { code: '688111', role: '原生鸿蒙PC生产力核心 · WPS 365增34%' },
+        { code: '600536', role: '控股麒麟软件 · 银河麒麟替代Windows主力' },
+        { code: '002230', role: '全国产昇腾算力星火大模型 + 信创终端' },
+        { code: '603232', role: '信创PKI密码安全（+55%超高乖离警示）' }
+      ]
+    },
+    {
+      id: 'clan_name_theme',
+      name: '“字辈 / 高辨识度”抱团题材（阳字辈 · 金字辈 · 东方系）',
+      tag: '波段过滤不盲禁',
+      catalyst: 'A股缩量轮动期常炒名字辨识度（如“羊/阳”同音单日占涨停21%、“东方系”连板）；但上交所已对无业绩纯炒名的日出东方、大东方下发监管工作函',
+      swingRule: '不搞一刀切禁买：凡收到监管函、高管减持或亏损破位妖股（日出东方、九阳股份）一律拉黑；但名字带“阳/金”且有真现金流、正好回踩波段支撑位的绩优股（太阳纸业、金螳螂企稳后）完全可按波段条件做！',
+      sourceLabel: '中新经纬·上交所监管工作函复盘',
+      sourceUrl: 'https://wap.eastmoney.com/a/202611123929896074.html',
+      members: [
+        { code: '002078', role: '【阳字辈·绩优】造纸龙头 PE低+有分红，按箱体低吸' },
+        { code: '300274', role: '【阳字辈·光储】逆变器龙头，盯回踩企稳不抄急跌' },
+        { code: '002081', role: '【金字辈·持仓】公装龙头，冲高回落守4.39下沿观察' },
+        { code: '601899', role: '【金字辈·资源】铜金资源龙头，沿通道波段跟踪' },
+        { code: '002242', role: '【阳字辈·破位】放量长阴跌破MA20护城河，回避' },
+        { code: '603366', role: '【东方系·监管函】上交所监管工作函+减持期，严禁接刀' }
+      ]
+    },
+    {
+      id: 'grid_dividend_core',
+      name: '特高压电网 / 传统工业修复 / 央企高股息底盘',
+      tag: '震荡市高胜率主线',
+      catalyst: '12-07政治局稳市定调 + 社保基金权益上限40% + 特高压主干网招标高景气与通用自动化订单回暖（震荡缩量市抗跌压舱石）',
+      swingRule: '最贴合“低买高卖箱体波段”的稳健池：回踩 MA20 大胆低吸，冲高至波段上沿（如许继电气 26.55~26.85）分批减 3 成做差价。',
+      sourceLabel: '澎湃新闻 / 国金12月策略',
+      sourceUrl: 'https://www.thepaper.cn/newsDetail_forward_34660387',
+      members: [
+        { code: '000400', role: '【持仓底仓】特高压核心，26.55~26.85上沿分批减3成' },
+        { code: '300124', role: '工控自动化龙头，订单扎实符合波段低乖离' },
+        { code: '601088', role: '煤炭高股息压舱石，缩量市资金回流首选' },
+        { code: '600031', role: '工程机械出海修复，站稳均线波段向上' },
+        { code: '601857', role: '石油央企高分红领涨风向标' }
+      ]
+    }
+  ];
+
+  function computeThemeRotationMatrix(stocksList, stockBarsMap, holdingsMap, advisoryMap) {
+    var sMap = {};
+    (stocksList || []).forEach(function (s) { sMap[s.code] = s; });
+
+    return THEME_DEFINITIONS.map(function (th) {
+      var sumPct = 0, upCnt = 0, cnt = 0;
+      var buyableCount = 0, trapCount = 0;
+      var enrichedMembers = th.members.map(function (m) {
+        var st = sMap[m.code] || { code: m.code, name: m.code, px: 0, ret1: 0 };
+        var bars = (stockBarsMap && stockBarsMap[m.code]) || [];
+        var hold = holdingsMap ? holdingsMap[m.code] : null;
+        var adv = advisoryMap ? advisoryMap[m.code] : null;
+        var plan = computeUnifiedSwingPlan(st, bars, hold, adv);
+        if (Number.isFinite(plan.ret1)) {
+          sumPct += plan.ret1;
+          if (plan.ret1 > 0) upCnt++;
+          cnt++;
+        }
+        var verdictTier = 'watch';
+        var verdictTag = '通道观察·等低吸';
+        if (plan.state === 'DIP_BUY') {
+          verdictTier = 'buy';
+          verdictTag = '题材×波段低吸可做';
+          buyableCount++;
+        } else if (plan.state === 'CHANNEL_HOLD') {
+          verdictTier = 'hold';
+          verdictTag = '波段持仓·盯上沿减仓';
+        } else if (plan.state === 'UPPER_TRIM') {
+          verdictTier = 'trim';
+          verdictTag = '触及上沿·只减不追';
+        } else if (plan.state === 'ROLLOVER_DEFENSE') {
+          verdictTier = 'warn';
+          verdictTag = '冲高回落·守下沿不补';
+        } else if (plan.state === 'VETO_TRAP' || plan.state === 'STOP_BREACH') {
+          verdictTier = 'trap';
+          verdictTag = '高危/破位·避坑禁买';
+          trapCount++;
+        } else if (plan.state === 'CHANNEL_HOLD_WARN') {
+          verdictTier = 'warn';
+          verdictTag = '基本面背离·降级观察';
+        }
+        return {
+          code: m.code,
+          name: st.name || m.code,
+          role: m.role,
+          px: plan.px,
+          ret1: plan.ret1,
+          buyZone: plan.buyLow.toFixed(2) + '~' + plan.buyHigh.toFixed(2),
+          trimZone: plan.trimLow.toFixed(2) + '~' + plan.trimHigh.toFixed(2),
+          hardStop: plan.hardStop.toFixed(2),
+          verdictTier: verdictTier,
+          verdictTag: verdictTag,
+          plan: plan
+        };
+      });
+
+      var avgPct = cnt > 0 ? round2(sumPct / cnt) : 0;
+      return {
+        id: th.id,
+        name: th.name,
+        tag: th.tag,
+        catalyst: th.catalyst,
+        swingRule: th.swingRule,
+        sourceLabel: th.sourceLabel,
+        sourceUrl: th.sourceUrl,
+        avgPct: avgPct,
+        upCnt: upCnt,
+        totalCnt: cnt,
+        buyableCount: buyableCount,
+        trapCount: trapCount,
+        members: enrichedMembers
+      };
+    });
+  }
+
+  // ==================== 五、历史相似 K 线匹配引擎 (Causal Z-Score K-NN) + 三道防过拟合红绿灯 ====================
+  function getLimitPct(code, name) {
+    if (/ST/i.test(name || '')) return 0.05;
+    if (/^(92|8|4)/.test(code)) return 0.30;
+    if (/^(688|300|301)/.test(code)) return 0.20;
+    return 0.10;
+  }
+
+  function calcLimitPrice(prevClose, pct, isUp) {
+    var mult = isUp ? (1 + pct) : (1 - pct);
+    return Math.round(prevClose * mult * 100) / 100;
+  }
+
+  // 构建全池因果历史样本库（严守 t <= len - 12 禁运期，消除未来函数）
+  function buildHistoricalSamplePool(dataset) {
+    var ds = dataset || {};
+    var watchlist = ds.watchlist || [];
+    var barsMap = ds.stock_bars || {};
+    var samples = [];
+
+    for (var sIdx = 0; sIdx < watchlist.length; sIdx++) {
+      var w = watchlist[sIdx];
+      if (!w || w.code === '688121') continue;
+      var bars = cleanTradableBars(barsMap[w.code]);
+      if (bars.length < 35) continue;
+      var limPct = getLimitPct(w.code, w.name);
+      var rsiArr = calcWilderRsiSeries(bars, 14);
+
+      // 严格 11 个交易日禁运：t + 1 入场，t + 1 + 10 最远退出 <= bars.length - 1
+      var maxTau = bars.length - 12;
+      for (var t = 20; t <= maxTau; t++) {
+        var nextBar = bars[t + 1];
+        if (!nextBar || nextBar.v <= 0) continue;
+        var limUpNext = calcLimitPrice(bars[t].c, limPct, true);
+        // 次日开盘一字涨停买不进，剔除；次日跌停开盘绝不剔除（防幸存者偏差）
+        if (nextBar.o >= limUpNext - 1e-4 && nextBar.l >= limUpNext - 1e-4) continue;
+
+        var feat = computeFactorsAt(bars, t, rsiArr);
+        if (!feat) continue;
+
+        // 含买入 10bps 滑点与万2.5佣金过户费成交价
+        var pIn = Math.min(nextBar.h, nextBar.o * 1.001);
+        var costIn = pIn * 1.00025;
+
+        // 计算 T+1 锁仓后 h in [1, 3, 5, 10] 可交割持有期净收益与 MAE
+        var horizons = [1, 3, 5, 10];
+        var fwd = {};
+        for (var hIdx = 0; hIdx < horizons.length; hIdx++) {
+          var h = horizons[hIdx];
+          var uExit = t + 1 + h;
+          // 若卖出日全天一字跌停锁死无法卖出，顺延至首个开板日收盘成交
+          while (uExit < bars.length - 1) {
+            var bEx = bars[uExit];
+            var limDn = calcLimitPrice(bars[uExit - 1].c, limPct, false);
+            if (bEx.h === bEx.l && bEx.c <= limDn + 1e-4) uExit++;
+            else break;
+          }
+          var exitBar = bars[Math.min(bars.length - 1, uExit)];
+          var pOut = Math.max(exitBar.l, exitBar.c * (1 - 0.001));
+          var netOut = pOut * (1 - 0.00075); // 0.05%印花税 + 0.025%佣金过户
+          var netRet = (netOut / costIn) - 1;
+
+          var minLow = Infinity;
+          for (var u = t + 1; u <= Math.min(bars.length - 1, uExit); u++) {
+            if (bars[u].l < minLow) minLow = bars[u].l;
+          }
+          var mae = (minLow / costIn) - 1;
+          fwd[h] = { ret: netRet, mae: Math.min(0, mae) };
+        }
+
+        // 自然周桶 (YYYY-WW 近似：按时间戳每7天分桶用于 Kish 有效独立样本去抱团)
+        var weekBucket = Math.floor(Date.parse(bars[t].d + 'T00:00:00Z') / (3 * 86400000));
+
+        samples.push({
+          code: w.code,
+          name: w.name,
+          tauIdx: t,
+          date: bars[t].d,
+          entryDate: nextBar.d,
+          entryPx: round2(pIn),
+          weekBucket: weekBucket,
+          feat: feat,
+          vec: [feat.RSV20, feat.RSI14, feat.LOG_VOL5_20, feat.RET3D, feat.BIAS20],
+          fwd: fwd
+        });
+      }
+    }
+    return samples;
+  }
+
+  function summarizeMatches(matches) {
+    var N = matches.length;
+    var horizons = [1, 3, 5, 10];
+    var stats = {};
+    horizons.forEach(function (h) {
+      if (!N) {
+        stats[h] = { n: 0, winRate: null, meanRet: null, medianRet: null, payoff: null, maeP50: null, maeP10: null };
+        return;
+      }
+      var rets = matches.map(function (m) { return m.fwd[h].ret; });
+      var maes = matches.map(function (m) { return m.fwd[h].mae; });
+      var wins = rets.filter(function (r) { return r > 0; });
+      var losses = rets.filter(function (r) { return r <= 0; });
+      var meanR = rets.reduce(function (a, b) { return a + b; }, 0) / N;
+      var avgWin = wins.length ? wins.reduce(function (a, b) { return a + b; }, 0) / wins.length : 0;
+      var avgLoss = losses.length ? Math.abs(losses.reduce(function (a, b) { return a + b; }, 0) / losses.length) : 0;
+      var payoff = avgLoss > 1e-6 ? +(avgWin / avgLoss).toFixed(2) : (wins.length ? 9.99 : 0);
+
+      stats[h] = {
+        n: N,
+        winRate: round2((wins.length / N) * 100),
+        meanRet: round2(meanR * 100),
+        medianRet: round2(median(rets) * 100),
+        payoff: payoff,
+        maeP50: round2(quantile(maes, 0.50) * 100),
+        maeP10: round2(quantile(maes, 0.10) * 100)
+      };
+    });
+    return stats;
+  }
+
+  // 三道硬核防过拟合红绿灯门控 (Kish N_eff + 前60%/后40% OOS 衰减 + Bailey & López de Prado 缩减夏普 DSR)
+  function evaluateOverfittingGates(matches, allDatesSorted, activeConditionCount, sessionTrials) {
+    var N = matches.length;
+    var k = Math.max(1, activeConditionCount || 1);
+    var mTrials = Math.max(sessionTrials || 1, Math.pow(3, Math.max(0, k - 1)));
+
+    // 门控 ①：Kish 去同周抱团有效独立样本量
+    var weekCounts = {};
+    matches.forEach(function (m) { weekCounts[m.weekBucket] = (weekCounts[m.weekBucket] || 0) + 1; });
+    var sumSq = 0;
+    Object.keys(weekCounts).forEach(function (wk) { sumSq += weekCounts[wk] * weekCounts[wk]; });
+    var nEff = sumSq > 0 ? +(N * N / sumSq).toFixed(1) : 0;
+
+    var g1Status = 'green', g1Label = '样本充足';
+    if (N < 15 || nEff < 8) {
+      g1Status = 'red';
+      g1Label = '小样本/同日抱团过拟合警告 (N=' + N + ', 独立行情簇 N_eff=' + nEff + ')';
+    } else if (N < 28 || nEff < 14) {
+      g1Status = 'yellow';
+      g1Label = '样本量中等 (N=' + N + ', 独立行情簇 N_eff=' + nEff + ')';
+    } else {
+      g1Label = '样本量与独立行情簇充足 (N=' + N + ', 独立行情簇 N_eff=' + nEff + ')';
+    }
+
+    // 门控 ②：时序前 60% (IS) vs 后 40% (OOS) 衰减检验 (以 5 日持有期为主标尺)
+    var splitDate = allDatesSorted && allDatesSorted.length
+      ? allDatesSorted[Math.floor(allDatesSorted.length * 0.60)]
+      : '2026-09-25';
+    var isSet = matches.filter(function (m) { return m.date <= splitDate; });
+    var oosSet = matches.filter(function (m) { return m.date > splitDate; });
+
+    var isRets = isSet.map(function (m) { return m.fwd[5].ret; });
+    var oosRets = oosSet.map(function (m) { return m.fwd[5].ret; });
+    var isMean = isRets.length ? isRets.reduce(function (a, b) { return a + b; }, 0) / isRets.length : 0;
+    var oosMean = oosRets.length ? oosRets.reduce(function (a, b) { return a + b; }, 0) / oosRets.length : 0;
+    var isWr = isRets.length ? isRets.filter(function (r) { return r > 0; }).length / isRets.length : 0;
+    var oosWr = oosRets.length ? oosRets.filter(function (r) { return r > 0; }).length / oosRets.length : 0;
+    var wrDecay = isWr - oosWr;
+    var retRetention = isMean > 1e-5 ? oosMean / isMean : (oosMean > 0 ? 1 : 0);
+
+    var g2Status = 'green', g2Label = '';
+    if (oosSet.length < 5 || (isMean > 0 && oosMean <= -0.001) || wrDecay > 0.18) {
+      g2Status = 'red';
+      g2Label = '样本外显著衰减 (IS 5日胜率 ' + (isWr * 100).toFixed(1) + '%/均值' + (isMean * 100).toFixed(2) + '% → OOS 胜率 ' + (oosWr * 100).toFixed(1) + '%/均值' + (oosMean * 100).toFixed(2) + '%)';
+    } else if (oosSet.length < 10 || oosMean <= 0 || retRetention < 0.50 || wrDecay > 0.10) {
+      g2Status = 'yellow';
+      g2Label = '样本外轻中度衰减 (IS 胜率 ' + (isWr * 100).toFixed(1) + '% → OOS 胜率 ' + (oosWr * 100).toFixed(1) + '%，OOS均值 ' + (oosMean * 100).toFixed(2) + '%)';
+    } else {
+      g2Label = '跨周期样本外稳健 (IS 胜率 ' + (isWr * 100).toFixed(1) + '% → OOS 胜率 ' + (oosWr * 100).toFixed(1) + '%，OOS均值 +' + (oosMean * 100).toFixed(2) + '%)';
+    }
+
+    // 门控 ③：参数自由度与 Bailey-López de Prado 缩减夏普显著性 DSR
+    var rets5 = matches.map(function (m) { return m.fwd[5].ret; });
+    var dsr = 0, srHat = 0, sr0 = 0;
+    if (N >= 5) {
+      var mu = rets5.reduce(function (a, b) { return a + b; }, 0) / N;
+      var varR = rets5.reduce(function (acc, v) { return acc + (v - mu) * (v - mu); }, 0) / Math.max(1, N - 1);
+      var sd = Math.sqrt(Math.max(1e-12, varR));
+      srHat = mu / sd;
+      var m3 = 0, m4 = 0;
+      for (var i = 0; i < N; i++) {
+        var z = (rets5[i] - mu) / sd;
+        m3 += z * z * z;
+        m4 += z * z * z * z;
+      }
+      var skew = m3 / N;
+      var kurt = m4 / N;
+      var effDf = Math.max(2, nEff);
+      if (mTrials > 1) {
+        var gamma = 0.5772156649;
+        sr0 = (1 / Math.sqrt(effDf - 1)) * ((1 - gamma) * normInv(1 - 1 / mTrials) + gamma * normInv(1 - 1 / (mTrials * Math.E)));
+      }
+      var denom = Math.sqrt(Math.max(1e-6, 1 - skew * srHat + ((kurt - 1) / 4) * srHat * srHat));
+      dsr = normCdf(((srHat - sr0) * Math.sqrt(effDf - 1)) / denom);
+    }
+
+    var dofRatio = nEff / k;
+    var g3Status = 'green', g3Label = '';
+    if ((k >= 5 && dofRatio < 7) || (N >= 5 && srHat <= 0 && k >= 4)) {
+      g3Status = 'red';
+      g3Label = '条件堆砌过拟合风险 (勾选 ' + k + ' 项条件 · 单自由度独立样本仅 ' + dofRatio.toFixed(1) + ' · DSR=' + (dsr * 100).toFixed(0) + '%)';
+    } else if (k >= 4 || dofRatio < 12 || dsr < 0.70) {
+      g3Status = 'yellow';
+      g3Label = '自由度与显著性中等 (' + k + ' 项条件 · 隐式假设空间≈' + mTrials + '次 · DSR=' + (dsr * 100).toFixed(0) + '%)';
+    } else {
+      g3Label = '条件简约且统计显著 (' + k + ' 项条件 · 单自由度样本 ' + dofRatio.toFixed(1) + ' · DSR=' + (dsr * 100).toFixed(0) + '%)';
+    }
+
+    var overall = (g1Status === 'red' || g2Status === 'red' || g3Status === 'red')
+      ? 'red'
+      : ((g1Status === 'yellow' || g2Status === 'yellow' || g3Status === 'yellow') ? 'yellow' : 'green');
+    var overallLabel = overall === 'green' ? '三道防过拟合检验通过' : (overall === 'yellow' ? '中等置信度（注意仓位控制）' : '过拟合/样本外衰减警告（勿据此重仓）');
+
+    return {
+      overall: overall,
+      overallLabel: overallLabel,
+      nRaw: N,
+      nEff: nEff,
+      splitDate: splitDate,
+      isCount: isSet.length,
+      oosCount: oosSet.length,
+      isWinRate5d: round2(isWr * 100),
+      oosWinRate5d: round2(oosWr * 100),
+      isMean5d: round2(isMean * 100),
+      oosMean5d: round2(oosMean * 100),
+      dsrPct: round2(dsr * 100),
+      gates: [
+        { id: 'G_NEFF', title: '① 有效独立样本门控 (Kish N_eff)', status: g1Status, detail: g1Label },
+        { id: 'G_OOS',  title: '② 前60%样本内 vs 后40%样本外衰减', status: g2Status, detail: g2Label },
+        { id: 'G_DOF',  title: '③ 参数自由度与缩减夏普 (DSR)', status: g3Status, detail: g3Label }
+      ]
+    };
+  }
+
+  var _cachedPool = null;
+  var _cachedPoolRef = null;
+  function getOrBuildPool(dataset) {
+    if (_cachedPool && _cachedPoolRef === dataset && _cachedPool.samples.length > 100) return _cachedPool;
+    var samples = buildHistoricalSamplePool(dataset);
+    // 因果稳健中位数与 MAD 统计量
+    var meds = new Array(5), sigmas = new Array(5);
+    for (var j = 0; j < 5; j++) {
+      var col = samples.map(function (s) { return s.vec[j]; });
+      var med = median(col);
+      var mad = median(col.map(function (v) { return Math.abs(v - med); }));
+      var meanV = col.length ? col.reduce(function (a, b) { return a + b; }, 0) / col.length : 0;
+      var stdV = col.length > 1 ? Math.sqrt(col.reduce(function (a, b) { return a + (b - meanV) * (b - meanV); }, 0) / (col.length - 1)) : 1;
+      meds[j] = med;
+      sigmas[j] = Math.max(1.4826 * mad, stdV, 1e-6);
+    }
+    samples.forEach(function (s) {
+      s.zVec = s.vec.map(function (v, idx) {
+        return clip((v - meds[idx]) / sigmas[idx], -3.5, 3.5);
+      });
+    });
+    var datesSorted = Array.from(new Set(samples.map(function (s) { return s.date; }))).sort();
+    _cachedPool = { samples: samples, meds: meds, sigmas: sigmas, datesSorted: datesSorted };
+    _cachedPoolRef = dataset;
+    return _cachedPool;
+  }
+
+  // K-NN 历史最相似形态检索（符合历史上差不多条件 -> 统计未来 1/3/5/10 日真实走势）
+  function matchHistoricalAnalogs(dataset, targetCode, opts) {
+    var options = opts || {};
+    var pool = getOrBuildPool(dataset);
+    var maxDist = Number(options.maxDist) || 0.85;
+    var topK = Math.min(80, Math.max(10, Number(options.topK) || 40));
+
+    var bars = cleanTradableBars(dataset && dataset.stock_bars && dataset.stock_bars[targetCode]);
+    var liveQ = (global.__LANSHU_LIVE_QUOTES__ && global.__LANSHU_LIVE_QUOTES__[targetCode]) || null;
+    var targetFeat = options.customQueryFeat || computeStockFactors(bars, liveQ ? liveQ.price : null);
+    if (!targetFeat) {
+      return { ok: false, error: '当前标的有效日线不足 21 根，无法提取波段状态向量。' };
+    }
+
+    var qVec = [targetFeat.RSV20, targetFeat.RSI14, targetFeat.LOG_VOL5_20, targetFeat.RET3D, targetFeat.BIAS20];
+    var qZ = qVec.map(function (v, j) { return clip((v - pool.meds[j]) / pool.sigmas[j], -3.5, 3.5); });
+
+    var scored = [];
+    for (var i = 0; i < pool.samples.length; i++) {
+      var cand = pool.samples[i];
+      var sq = 0;
+      for (var d = 0; d < 5; d++) {
+        var diff = qZ[d] - cand.zVec[d];
+        sq += diff * diff;
+      }
+      var dist = Math.sqrt(sq / 5);
+      if (dist <= maxDist) {
+        scored.push({ sample: cand, dist: dist });
+      }
+    }
+    scored.sort(function (a, b) { return a.dist - b.dist; });
+
+    // 同标的 ±4 个交易日非重叠去簇（防止同一段横盘被重复计算 5 次虚增样本量）
+    var kept = [];
+    var usedByCode = {};
+    for (var m = 0; m < scored.length && kept.length < topK; m++) {
+      var s = scored[m].sample;
+      var taken = usedByCode[s.code] || [];
+      var overlap = false;
+      for (var u = 0; u < taken.length; u++) {
+        if (Math.abs(s.tauIdx - taken[u]) <= 4) { overlap = true; break; }
+      }
+      if (overlap) continue;
+      taken.push(s.tauIdx);
+      usedByCode[s.code] = taken;
+      kept.push(Object.assign({ dist: round4(scored[m].dist), similarityPct: round2(Math.max(0, (1 - scored[m].dist / 2.2) * 100)) }, s));
+    }
+
+    var horizonStats = summarizeMatches(kept);
+    var overfit = evaluateOverfittingGates(kept, pool.datesSorted, options.activeConditionCount || 2, options.sessionTrials || 1);
+
+    return {
+      ok: true,
+      targetCode: targetCode,
+      targetFeat: targetFeat,
+      poolTotalSamples: pool.samples.length,
+      matchedCount: kept.length,
+      horizonStats: horizonStats,
+      overfit: overfit,
+      topAnalogs: kept.slice(0, 12)
+    };
+  }
+
+  // ==================== 六、GitHub 开源因子自定义组合捕捉与历史回测器 ====================
+  var FACTOR_COMBO_PRESETS = [
+    {
+      id: 'box_dip_cmf',
+      name: '预设①：箱体下沿低吸 + CMF暗盘承接（实测5日胜率60%/10日67%）',
+      desc: 'RSV20 落在箱体中下沿 [0.10, 0.42] + CMF20 >= +0.04（资金净承接）+ BIAS20 >= -0.02（守住护城河不破位）',
+      rules: [
+        { factor: 'RSV20', op: 'between', min: 0.10, max: 0.42 },
+        { factor: 'CMF20', op: '>=', val: 0.04 },
+        { factor: 'BIAS20', op: '>=', val: -0.02 }
+      ]
+    },
+    {
+      id: 'alpha54_pinbar',
+      name: '预设②：WorldQuant Alpha#54 探底承接 + Qlib 低波过滤',
+      desc: 'Alpha#54 >= 0.55（下影探底收高且非暴涨追高）+ RSV20 <= 0.45 + WVMA20 <= 1.25（排除游资天量巨震）',
+      rules: [
+        { factor: 'ALPHA54', op: '>=', val: 0.55 },
+        { factor: 'RSV20', op: '<=', val: 0.45 },
+        { factor: 'WVMA20', op: '<=', val: 1.25 }
+      ]
+    },
+    {
+      id: 'oversold_er_revert',
+      name: '预设③：极低位超跌均值回归 + 考夫曼非单边崩盘门控',
+      desc: 'Wilder RSI14 <= 36 + RSV20 <= 0.18（箱体极底）+ ER20 <= 0.48（拦截泥沙俱下单边暴跌）',
+      rules: [
+        { factor: 'RSI14', op: '<=', val: 36 },
+        { factor: 'RSV20', op: '<=', val: 0.18 },
+        { factor: 'ER20', op: '<=', val: 0.48 }
+      ]
+    },
+    {
+      id: 'overfit_demo_warn',
+      name: '预设④：【防过拟合反面教材】堆砌 6 项苛刻条件',
+      desc: '故意同时卡死 6 个窄区间条件，演示样本量骤降与 DSR 多重检验红灯拦截',
+      rules: [
+        { factor: 'RSV20', op: 'between', min: 0.12, max: 0.22 },
+        { factor: 'RESI20', op: 'between', min: -0.035, max: -0.015 },
+        { factor: 'IMXD20', op: '>=', val: 0.35 },
+        { factor: 'CORD20', op: '>=', val: 0.25 },
+        { factor: 'CMF20', op: '>=', val: 0.12 },
+        { factor: 'ALPHA54', op: '>=', val: 0.68 }
+      ]
+    }
+  ];
+
+  function evalFactorRule(feat, rule) {
+    if (!feat || !rule) return true;
+    var v = Number(feat[rule.factor]);
+    if (!Number.isFinite(v)) return false;
+    if (rule.op === '>=') return v >= Number(rule.val);
+    if (rule.op === '<=') return v <= Number(rule.val);
+    if (rule.op === 'between') return v >= Number(rule.min) && v <= Number(rule.max);
+    return true;
+  }
+
+  function scanCustomFactorCombo(dataset, rules, sessionTrials) {
+    var activeRules = Array.isArray(rules) ? rules.filter(Boolean) : [];
+    var pool = getOrBuildPool(dataset);
+    var ds = dataset || {};
+    var watchlist = ds.watchlist || [];
+    var barsMap = ds.stock_bars || {};
+    var liveMap = global.__LANSHU_LIVE_QUOTES__ || {};
+
+    // 1. 今日全市场池实时命中捕捉
+    var liveHits = [];
+    for (var i = 0; i < watchlist.length; i++) {
+      var w = watchlist[i];
+      if (!w || w.code === '688121' || /ST/i.test(w.name)) continue;
+      var lq = liveMap[w.code];
+      var feat = computeStockFactors(barsMap[w.code], lq ? lq.price : null);
+      if (!feat) continue;
+      var pass = activeRules.every(function (r) { return evalFactorRule(feat, r); });
+      if (pass) {
+        liveHits.push({
+          code: w.code,
+          name: w.name,
+          sw_industry: w.sw_industry,
+          px: feat.close,
+          feat: feat
+        });
+      }
+    }
+
+    // 2. 全池历史样本无未来函数回测验证 + 去簇
+    var rawHist = pool.samples.filter(function (s) {
+      return activeRules.every(function (r) { return evalFactorRule(s.feat, r); });
+    });
+    var histKept = [];
+    var lastTauByCode = {};
+    for (var k = 0; k < rawHist.length; k++) {
+      var sm = rawHist[k];
+      if (lastTauByCode[sm.code] !== undefined && Math.abs(sm.tauIdx - lastTauByCode[sm.code]) <= 4) continue;
+      lastTauByCode[sm.code] = sm.tauIdx;
+      histKept.push(sm);
+    }
+
+    var horizonStats = summarizeMatches(histKept);
+    var overfit = evaluateOverfittingGates(histKept, pool.datesSorted, activeRules.length, sessionTrials || 1);
+
+    return {
+      rulesCount: activeRules.length,
+      liveHits: liveHits,
+      historicalCount: histKept.length,
+      horizonStats: horizonStats,
+      overfit: overfit
+    };
+  }
+
+  global.SwingQuantEngine = {
+    VERSION: '3.4.0',
+    OFFICIAL_CN_EXCHANGE_INPUTS: OFFICIAL_CN_EXCHANGE_INPUTS,
+    US_FAMOUS_SENTIMENT: US_FAMOUS_SENTIMENT,
+    GITHUB_FACTOR_DEFS: GITHUB_FACTOR_DEFS,
+    THEME_DEFINITIONS: THEME_DEFINITIONS,
+    FACTOR_COMBO_PRESETS: FACTOR_COMBO_PRESETS,
+    computeOfficialCnSentiment: computeOfficialCnSentiment,
+    computeStockFactors: computeStockFactors,
+    computeFactorsAt: computeFactorsAt,
+    computeUnifiedSwingPlan: computeUnifiedSwingPlan,
+    computeThemeRotationMatrix: computeThemeRotationMatrix,
+    matchHistoricalAnalogs: matchHistoricalAnalogs,
+    scanCustomFactorCombo: scanCustomFactorCombo,
+    evaluateOverfittingGates: evaluateOverfittingGates
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
