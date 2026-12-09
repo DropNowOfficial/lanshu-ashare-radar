@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>澜枢 · A股全市场波段实时盯盘终端 v3.2（实盘分笔精算 &amp; 适老顺滑长卷版）</title>
+  <title>澜枢 · A股全市场波段实时盯盘终端 v3.3（外盘估值联动 · 竞价大单 · 老股民极简适老版）</title>
   <link rel="stylesheet" href="assets/terminal.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
   <header class="topbar">
     <div class="brand-cluster">
       <div class="brand-seal">枢</div>
-      <span class="brand-title">澜枢终端 <small class="ver-tag num">v3.2</small></span>
+      <span class="brand-title">澜枢终端 <small class="ver-tag num">v3.3</small></span>
       <button type="button" class="feed-pill" id="btnManualSync" title="点击立即刷新全市场实时行情">
         <span class="live-dot pulse" id="feedDot"></span>
         <span id="feedStatus">连接实时行情...</span>
@@ -106,9 +106,10 @@
       <div class="center-tabs">
         <div class="tab-group" id="centerTabs">
           <button type="button" class="c-tab active" data-view="viewChart">行情图表</button>
+          <button type="button" class="c-tab" data-view="viewMacroAuction">外盘/估值 &amp; 竞价大单</button>
           <button type="button" class="c-tab" data-view="viewNews">金十快讯 &amp; 研判 <span class="tab-pill num" id="newsTabCount">LIVE</span></button>
           <button type="button" class="c-tab" data-view="viewPortfolio">记忆持仓 &amp; 排雷 <span class="tab-pill num" id="portTabCount">2</span></button>
-          <button type="button" class="c-tab" data-view="viewScreener">全市场扫描(50)</button>
+          <button type="button" class="c-tab" data-view="viewScreener">全市场扫描(51)</button>
           <button type="button" class="c-tab" data-view="viewBacktest">回测与样本外</button>
           <button type="button" class="c-tab" data-view="viewStress">压力推演 &amp; 日历</button>
         </div>
@@ -141,12 +142,21 @@
             <button type="button" class="tog-btn on" id="togAnchor" title="显示多头回踩击球带与双轨硬止损线">击球/止损</button>
             <button type="button" class="tog-btn on" id="togChip" title="显示右侧 CYQ 筹码峰分布与获利盘比例">筹码峰</button>
             <button type="button" class="tog-btn on" id="togVol" title="显示成交量柱与 MA5/MA10 均量线">成交量</button>
+            <div class="seg-group v330-chart-ext" id="periodGroup" title="切换日K/周K/月K/15m/30m/60m与五日分时">
+              <button type="button" class="seg-btn active" data-period="day">日K</button><button type="button" class="seg-btn" data-period="week">周K</button><button type="button" class="seg-btn" data-period="month">月K</button><button type="button" class="seg-btn" data-period="15m">15m</button><button type="button" class="seg-btn" data-period="30m">30m</button><button type="button" class="seg-btn" data-period="60m">60m</button><button type="button" class="seg-btn" data-period="5d">五日分时</button>
+            </div>
+            <div class="seg-group v330-chart-ext" id="adjGroup" title="切换前复权/后复权/不复权">
+              <button type="button" class="seg-btn active" data-adj="qfq">前复权</button><button type="button" class="seg-btn" data-adj="hfq">后复权</button><button type="button" class="seg-btn" data-adj="none">不复权</button>
+            </div>
+            <div class="seg-group v330-chart-ext" id="zoomGroup" title="滚轮光标锚定缩放或按钮缩放">
+              <button type="button" class="seg-btn" data-zoom="in" title="放大">+</button><button type="button" class="seg-btn" data-zoom="out" title="缩小">-</button><button type="button" class="seg-btn" data-zoom="reset" title="重置">重置</button>
+            </div>
             <div class="seg-group" id="subIndGroup" title="切换底部专业技术指标副图（默认Wilder标准RSI）">
               <button type="button" class="seg-btn" data-sub="macd">MACD</button>
               <button type="button" class="seg-btn active" data-sub="rsi">RSI</button>
               <button type="button" class="seg-btn" data-sub="kdj">KDJ</button>
               <button type="button" class="seg-btn" data-sub="bias">BIAS</button>
-              <button type="button" class="seg-btn" data-sub="none">关副图</button>
+              <button type="button" class="seg-btn" data-sub="wr">W%R</button><button type="button" class="seg-btn" data-sub="dmi">DMI</button><button type="button" class="seg-btn" data-sub="obv">OBV</button><button type="button" class="seg-btn" data-sub="cci">CCI</button><button type="button" class="seg-btn" data-sub="roc">ROC</button><button type="button" class="seg-btn" data-sub="none">关副图</button>
             </div>
           </div>
         </div>
@@ -164,6 +174,33 @@
             <span class="num muted" id="lastTickTime">最近同步：核验基线</span>
           </div>
           <div class="alert-list" id="alertList"></div>
+        </div>
+      </div>
+
+      <!-- View: Macro Valuation, Anti-Trap, Korea Pre-Market & Call Auction / Order Flow (v3.3.0) -->
+      <div class="view-panel" id="viewMacroAuction">
+        <div class="v330-wrap">
+          <div class="v330-macro-grid" id="v330MacroCards"></div>
+          <div class="v330-card">
+            <div class="v330-card-hd"><span>抖音/短视频荐股 4 条硬避坑红线（零幻觉防割指南）</span><span class="v330-badge danger">散户避坑</span></div>
+            <div class="v330-rules-grid" id="v330DouyinRules"></div>
+          </div>
+          <div class="v330-card">
+            <div class="v330-card-hd"><span>开盘前 1 小时跨市场传导雷达（韩国 KOSPI / 芯片 / 日经 / 隔夜美股）</span><span class="v330-sub-txt" id="v330GlobalStatus">加载中...</span></div>
+            <div id="v330CausalAlerts"></div>
+            <table class="v330-table">
+              <thead><tr><th>外盘指标</th><th>最新点位</th><th>涨跌幅</th><th>传导板块</th><th>精准关联A股（点击切图）</th><th>数据时点</th></tr></thead>
+              <tbody id="v330CrossMarketBody"></tbody>
+            </table>
+          </div>
+          <div class="v330-card">
+            <div class="v330-card-hd"><span>盘前集合竞价（09:15-09:25）/ 尾盘竞价（14:57-15:00）/ 盘后固定价（15:05-15:30）</span><span class="v330-badge ok">实时状态机</span></div>
+            <div id="v330AuctionBox"></div>
+          </div>
+          <div class="v330-card">
+            <div class="v330-card-hd"><span>四档大单与主动手数统计（同花顺/东方财富口径：≥100万特大 / 20-100万大 / 4-20万中 / &lt;4万小）</span><span class="v330-badge warn">无真实逐笔显示 --</span></div>
+            <div id="v330OrderFlowBox"></div>
+          </div>
         </div>
       </div>
 
@@ -486,8 +523,8 @@
     <div class="elder-brand">
       <span class="elder-seal">枢</span>
       <div>
-        <div class="elder-title">澜枢 · 长辈安心看盘与研报精读台</div>
-        <div class="elder-sub">贴合中国银河证券电脑版 &amp; 同花顺阅读习惯 · 一页长卷顺滑下拉 + 右侧大按钮翻页</div>
+        <div class="elder-title">澜枢 · 老股民极简看盘台 v3.3</div>
+        <div class="elder-sub">贴合中国银河证券 &amp; 同花顺习惯 · 只看持仓止损、外盘防坑与硬核公告</div>
       </div>
     </div>
     <div class="elder-top-actions">
@@ -499,8 +536,9 @@
 
   <nav class="elder-nav" id="elderNavTabs" aria-label="长辈版章节快速电梯定位">
     <button type="button" class="elder-tab active" data-etab="elderHoldings">① 家庭持仓与大盘温度 ↓</button>
-    <button type="button" class="elder-tab" data-etab="elderNews">② 今日大事与研报大白话 ↓</button>
-    <button type="button" class="elder-tab" data-etab="elderSafety">③ 公告防雷与防敲错代码 ↓</button>
+    <button type="button" class="elder-tab" data-etab="elderAntiTrap">② 外盘与防坑 ↓</button>
+    <button type="button" class="elder-tab" data-etab="elderNews">③ 硬核大事 ↓</button>
+    <button type="button" class="elder-tab" data-etab="elderSafety">④ 防雷核验 ↓</button>
   </nav>
 
   <div class="elder-read-anchor" id="elderReadAnchor" aria-hidden="true">▲ 刚才读到这里（为您保留上屏末尾几行，接着往下看）</div>
@@ -515,15 +553,19 @@
       <div class="elder-bluechip-grid" id="elderBluechipGrid"></div>
     </section>
 
-    <!-- Section 2: Plain-Spoken News & Research Digest -->
+    <section class="elder-panel active" id="elderAntiTrap">
+      <div class="elder-section-heading">二、盘前外盘风向与避坑指标（巴菲特指标 · 韩国芯片传导 · 防短视频荐股坑）</div>
+      <div id="elderAntiTrapPanel"></div>
+    </section>
+
     <section class="elder-panel active" id="elderNews">
-      <div class="elder-section-heading">二、今日重要财经大事与机构研报（大白话精读 · 点击可语音慢速播报）</div>
+      <div class="elder-section-heading">三、今日重要财经大事与机构研报（大白话精读 · 点击可语音慢速播报）</div>
       <div class="elder-cards-stack" id="elderNewsList"></div>
     </section>
 
     <!-- Section 3: Plain-Spoken Announcement Risk & Code Anti-Confusion Checker -->
     <section class="elder-panel active" id="elderSafety">
-      <div class="elder-section-heading">三、证监会公告防雷与防敲错代码查询（大白话版）</div>
+      <div class="elder-section-heading">四、证监会公告防雷与防敲错代码查询（大白话版）</div>
       <div class="elder-search-card">
         <div style="font-weight:700;margin-bottom:8px;">查一查股票有没有立案调查、戴帽（ST）或容易看串行的代码：</div>
         <div class="elder-search-row">
@@ -616,7 +658,9 @@
 <script src="assets/feed_engine.js"></script>
 <script src="assets/news_engine.js"></script>
 <script src="assets/ashare_ledger.js"></script>
+<script src="assets/macro_auction_engine.js"></script>
 <script src="assets/terminal_ui.js"></script>
 <script src="assets/coach_daxiao.js"></script>
+<script src="assets/v330_controller.js"></script>
 </body>
 </html>

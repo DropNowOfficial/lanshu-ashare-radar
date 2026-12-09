@@ -97,7 +97,6 @@
     }
   };
 
-  // High-risk easily confused ticker-code pairs (prevents tracking wrong company on manual code import)
   const CODE_DISAMBIGUATION = {
     "603607": {
       code: "603607", name: "京华激光", sw_industry: "轻工制造", sector: "轻工制造-防伪激光包装", board: "主板(±10%)",
@@ -139,7 +138,6 @@
     const c = LEGACY_CODE_REDIRECTS[raw] ? LEGACY_CODE_REDIRECTS[raw].targetCode : raw;
     if (c === "000001" || c === "000300") return "sh" + c;
     if (c === "399001" || c === "399006") return "sz" + c;
-    // Check BSE 920xxx / 8xxxxx / 4xxxxx BEFORE generic 9-prefix SH B-shares!
     if (/^(92|8|4)/.test(c)) return "bj" + c;
     if (/^(6|900|5)/.test(c)) return "sh" + c;
     return "sz" + c;
@@ -176,7 +174,6 @@
     return { byCode, byName, normalizeName };
   }
 
-  // Validates manual stock input to prevent code/name collisions and auto-redirect legacy BSE codes
   function validateAndResolveStockInput(rawInput, watchlist) {
     const raw = String(rawInput || "").trim();
     if (!raw) return { ok: false, error: "请输入 6 位 A 股代码或证券简称（如 000877、920593、京华激光）。" };
@@ -199,13 +196,11 @@
       resolvedCode = red.targetCode;
     }
 
-    // Check if namePart explicitly matches another known A-share ticker
     let nameMatchedCode = null;
     if (normName.length >= 2) {
       if (dir.byName[normName]) {
         nameMatchedCode = dir.byName[normName];
       } else {
-        // Substring check against known canonical names (>=3 chars or exact non-ambiguous)
         const keys = Object.keys(dir.byName);
         for (let i = 0; i < keys.length; i++) {
           if (keys[i].length >= 3 && (normName.includes(keys[i]) || keys[i].includes(normName))) {
@@ -216,7 +211,6 @@
       }
     }
 
-    // Hard block if user entered BOTH a 6-digit code and a stock name that belong to DIFFERENT companies!
     if (resolvedCode && nameMatchedCode && resolvedCode !== nameMatchedCode) {
       const codeOwner = dir.byCode[resolvedCode] ? dir.byCode[resolvedCode].name : "其他证券";
       const nameOwnerCode = nameMatchedCode;
@@ -297,7 +291,6 @@
     });
   }
 
-  // Updated for 2026-07-06 Shanghai/Shenzhen Main-Board ST 10% limit reform (exact integer-cent half-up)
   function calcBoardLimits(code, name, prevClose) {
     if (!prevClose || prevClose <= 0) return { limitUp: null, limitDown: null, ratioPct: null, limitPct: null };
     const c = String(code || "").trim();
@@ -408,7 +401,6 @@
       : (Number.isFinite(pct) ? pct : (prevClose > 0 ? ((effPrice / prevClose) - 1) * 100 : 0));
     const isIdx = ["000001", "399001", "399006", "000300"].includes(code);
 
-    // G-L1-05: Strict anti-hallucination VWAP/OHLC rule — never substitute effPrice when pre-open or non-L1 without turnover
     let avgPx = null;
     if (!isIdx && !isPreOpen && vol > 0) {
       if (Number.isFinite(avgPxRaw) && avgPxRaw > 0) {
@@ -477,7 +469,6 @@
     };
   }
 
-  // Monotonic anti-regression guard: prevents out-of-order responses from rolling back exchange time or cumulative volume
   function shouldAcceptQuote(prevQ, nextQ) {
     if (!nextQ) return false;
     if (!prevQ || prevQ.isSeed) return true;
@@ -499,7 +490,6 @@
     return true;
   }
 
-  // Synthesize real incremental L1 tick delta between consecutive 1s snapshots when cumulative volume advances
   function synthesizeIncrementalTick(prevQ, nextQ) {
     if (!prevQ || !nextQ || prevQ.isSeed || nextQ.isSeed) return null;
     const prevTs = Number(prevQ.exchangeTs) || 0;
@@ -735,7 +725,6 @@
     }
   }
 
-  // Real Tencent detail tick fetcher (fills #tickDetailBox immediately on stock selection when online)
   async function fetchRecentTicksTencent(code, prevClose) {
     const c = String(code || "").trim();
     if (["000001", "399001", "399006", "000300", "688121"].includes(c)) return [];
@@ -753,7 +742,6 @@
     const parsed = [];
     rows.forEach((seg) => {
       const p = seg.split("/");
-      // Format: index/HH:MM:SS/price/chg/volHands/amountYuan/B|S|M
       if (p.length >= 7) {
         const t = p[1];
         const px = parseFloat(p[2]);
@@ -777,7 +765,6 @@
     return parsed.slice(-16).reverse();
   }
 
-  // Single-Flight 1s High-Frequency Scheduler with Monotonic SeqId, Tab Visibility Throttle & Failure Backoff
   function createSingleFlightQuoteScheduler(opts) {
     const cfg = Object.assign({
       defaultPollMs: 1000,
@@ -985,10 +972,33 @@
     return { date: dateStr, prevClose, points: pts, live: true };
   }
 
-  async function fetchDailyKline(code, count) {
+  async function fetchDailyKline(code, count, period, adj) {
     const sym = toTxSym(code);
-    const varName = "__txDay_" + sym + "_" + Date.now();
     const n = count || 120;
+    const per = period || "day";
+    const adjMode = adj || "qfq";
+    if (typeof window !== "undefined" && typeof fetch === "function" && window.location && /^https?:/.test(window.location.protocol)) {
+      try {
+        const edgeUrl = `${window.location.origin}/api/kline?code=${encodeURIComponent(code)}&period=${encodeURIComponent(per)}&adj=${encodeURIComponent(adjMode)}&count=${n}`;
+        const r = await fetch(edgeUrl);
+        if (r.ok) {
+          const j = await r.json();
+          if (j && j.ok && Array.isArray(j.bars) && j.bars.length > 0) {
+            const isIdxE = ["000001", "399001", "399006", "000300"].includes(String(code));
+            const eBars = j.bars.map((b) => Object.assign({}, b, { ma5: null, ma10: null, ma20: null, ma50: null, ma60: null }));
+            for (let i = 0; i < eBars.length; i++) {
+              if (i >= 4) { let s = 0; for (let k = i - 4; k <= i; k++) s += eBars[k].c; eBars[i].ma5 = +(s / 5).toFixed(2); }
+              if (i >= 9) { let s = 0; for (let k = i - 9; k <= i; k++) s += eBars[k].c; eBars[i].ma10 = +(s / 10).toFixed(2); }
+              if (i >= 19) { let s = 0; for (let k = i - 19; k <= i; k++) s += eBars[k].c; eBars[i].ma20 = +(s / 20).toFixed(2); }
+              if (i >= 49) { let s = 0; for (let k = i - 49; k <= i; k++) s += eBars[k].c; eBars[i].ma50 = +(s / 50).toFixed(2); }
+              if (isIdxE && i >= 59) { let s = 0; for (let k = i - 59; k <= i; k++) s += eBars[k].c; eBars[i].ma60 = +(s / 60).toFixed(2); }
+            }
+            return eBars;
+          }
+        }
+      } catch (_e) {}
+    }
+    const varName = "__txDay_" + sym + "_" + Date.now();
     const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},day,,,${n},qfq&_var=${varName}`;
     await injectScript(url, "utf-8", 4500);
     const payload = typeof window !== "undefined" ? window[varName] : null;

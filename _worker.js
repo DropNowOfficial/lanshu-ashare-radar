@@ -1,7 +1,8 @@
-// Unified Cloudflare Edge Runtime (Workers Static Assets + Cloudflare Pages _worker.js) — LanShu Radar v3.2.0
+// Unified Cloudflare Edge Runtime (Workers Static Assets + Cloudflare Pages _worker.js) — LanShu Radar v3.3.0
 // Zero GitHub origin dependency · /api/quotes GBK->UTF-8 1s Edge Proxy · /api/portfolio Dual-Key Lossless KV Sync
+// v3.3.0 Additions: /api/global (Eastmoney Global/Korea Pre-Market) · /api/kline (Multi-period & 5d & Adj) · /api/deals (L1 Ticks) · /api/flashes
 
-const VERSION = "3.2.0";
+const VERSION = "3.3.0";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -18,6 +19,16 @@ function jsonResponse(payload, status = 200, extraHeaders = {}) {
       "Cache-Control": "no-store"
     }, CORS_HEADERS, extraHeaders)
   });
+}
+
+function toMarketCode(code) {
+  const raw = String(code || "").trim().toLowerCase();
+  if (/^(?:sh|sz|bj)\d{6}$/.test(raw)) return raw;
+  const c = raw.replace(/^(?:sh|sz|bj)/i, "");
+  if (!/^\d{6}$/.test(c)) return null;
+  if (/^(?:6|5|9)/.test(c) && !/^92/.test(c)) return "sh" + c;
+  if (/^(?:8|4|92)/.test(c)) return "bj" + c;
+  return "sz" + c;
 }
 
 function defaultPortfolioPayload(account) {
@@ -83,7 +94,7 @@ function defaultPortfolioPayload(account) {
         ]
       }
     ],
-    stars: ["300760", "600941", "601857", "000333", "688981", "002081", "000400"],
+    stars: ["300760", "600941", "601857", "000333", "688981", "688008", "002081", "000400"],
     elderMode: false
   };
 }
@@ -152,14 +163,14 @@ function sanitizePortfolioRecord(account, body, prevRev = 0) {
 }
 
 async function handleQuotesProxy(url) {
-  const rawList = String(url.searchParams.get("list") || "").trim();
+  const rawList = String(url.searchParams.get("list") || url.searchParams.get("codes") || "").trim();
   if (!rawList) {
     return jsonResponse({ ok: false, error: "missing_list" }, 400);
   }
   const syms = Array.from(new Set(
     rawList.split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter((s) => /^(?:sh|sz|bj)\d{6}$/.test(s))
+      .map((s) => toMarketCode(s))
+      .filter(Boolean)
   )).slice(0, 80);
 
   if (!syms.length) {
@@ -207,7 +218,7 @@ async function handlePortfolioApi(request, url, env) {
   const acct = sanitizeAccountKey(url.searchParams.get("account"));
   const primaryKey = "acct:" + acct;
   const legacyAltKey = "portfolio:" + acct;
-  const kv = env && env.PORTFOLIO_KV ? env.PORTFOLIO_KV : null;
+  const kv = env && (env.PORTFOLIO_KV || env.LEDGER_KV) ? (env.PORTFOLIO_KV || env.LEDGER_KV) : null;
 
   if (request.method === "GET") {
     if (!kv) return jsonResponse(defaultPortfolioPayload(acct));
@@ -253,6 +264,122 @@ async function handlePortfolioApi(request, url, env) {
   return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
 }
 
+async function handleGlobal() {
+  const secids = "100.KS11,100.N225,100.SOX,100.NDX,100.VIX,104.CN00Y,133.USDCNH";
+  const emUrl = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=${secids}&fields=f2,f3,f4,f12,f14,f18`;
+  try {
+    const r = await fetch(emUrl, { headers: { "Referer": "https://quote.eastmoney.com/" } });
+    const j = await r.json();
+    const diff = (j && j.data && Array.isArray(j.data.diff)) ? j.data.diff : [];
+    const keyMap = {
+      "KS11": { key: "KOSPI", name: "韩国 KOSPI", market: "亚太盘前(08:00开盘)", impactSector: "半导体/存储/AI算力", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
+      "N225": { key: "N225", name: "日经225", market: "亚太盘前(08:00开盘)", impactSector: "亚太风险偏好/出口制造", impactStocks: ["300750 宁德时代", "002594 比亚迪"] },
+      "SOX": { key: "SOX", name: "费城半导体 SOX", market: "隔夜美股", impactSector: "A股半导体全链条", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
+      "NDX": { key: "NDX", name: "纳斯达克100", market: "隔夜美股", impactSector: "AI科技/成长股情绪", impactStocks: ["002230 科大讯飞", "300059 东方财富"] },
+      "VIX": { key: "VIX", name: "Cboe VIX 恐慌指数", market: "隔夜波动率", impactSector: "全球权益风险偏好", impactStocks: ["全市场仓位上限参考"] },
+      "CN00Y": { key: "A50", name: "富时中国 A50 期货", market: "新加坡盘前/夜盘", impactSector: "A股大盘权重开盘风向", impactStocks: ["600519 贵州茅台", "601318 中国平安", "600036 招商银行"] },
+      "USDCNH": { key: "USDCNH", name: "离岸人民币 USDCNH", market: "外汇实时", impactSector: "北向资金与核心资产", impactStocks: ["600519 贵州茅台", "601318 中国平安"] }
+    };
+    const items = diff.map((row) => {
+      const meta = keyMap[row.f12] || { key: row.f12, name: row.f14, market: "全球市场", impactSector: "跨市场情绪", impactStocks: [] };
+      const price = typeof row.f2 === "number" ? row.f2 : null;
+      const chgPct = typeof row.f3 === "number" ? row.f3 : null;
+      return Object.assign({}, meta, { price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, time: "实时边缘抓取" });
+    });
+    return jsonResponse({ ok: true, version: VERSION, updatedAt: new Date().toISOString(), items });
+  } catch (e) {
+    return jsonResponse({ ok: false, error: String(e) }, 502);
+  }
+}
+
+async function handleKline(url) {
+  const code = url.searchParams.get("code") || "";
+  const period = url.searchParams.get("period") || "day";
+  const adj = url.searchParams.get("adj") || "qfq";
+  const count = Math.min(240, Math.max(20, parseInt(url.searchParams.get("count") || "120", 10)));
+  const sym = toMarketCode(code);
+  if (!sym) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+
+  try {
+    if (period === "5d") {
+      const fdUrl = `https://web.ifzq.gtimg.cn/appstock/app/day/query?code=${sym}`;
+      const r = await fetch(fdUrl);
+      const j = await r.json();
+      const stockData = j && j.data && j.data[sym];
+      const days = (stockData && Array.isArray(stockData.data)) ? stockData.data : [];
+      return jsonResponse({ ok: true, code, period: "5d", days });
+    }
+    if (/^(15m|30m|60m)$/.test(period)) {
+      const mMap = { "15m": "m15", "30m": "m30", "60m": "m60" };
+      const mUrl = `https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${sym},${mMap[period]},,${count}`;
+      const r = await fetch(mUrl);
+      const j = await r.json();
+      const rows = (j && j.data && j.data[sym] && j.data[sym][mMap[period]]) || [];
+      const bars = rows.map((a) => ({ d: String(a[0]), o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] }));
+      return jsonResponse({ ok: true, code, period, adj, bars });
+    }
+    const pKey = period === "week" ? "week" : (period === "month" ? "month" : "day");
+    const adjParam = adj === "hfq" ? "hfq" : (adj === "none" ? "" : "qfq");
+    const fqUrl = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},${pKey},,,${count},${adjParam}`;
+    const r = await fetch(fqUrl);
+    const j = await r.json();
+    const node = j && j.data && j.data[sym];
+    const fieldName = adjParam ? (adjParam + pKey) : pKey;
+    const rows = (node && (node[fieldName] || node[pKey])) || [];
+    const bars = rows.map((a) => ({ d: String(a[0]), o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] }));
+    return jsonResponse({ ok: true, code, period: pKey, adj: adjParam || "none", bars });
+  } catch (e) {
+    return jsonResponse({ ok: false, error: String(e) }, 502);
+  }
+}
+
+async function handleDeals(url) {
+  const code = url.searchParams.get("code") || "";
+  const sym = toMarketCode(code);
+  if (!sym) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+  try {
+    const dUrl = `https://stock.gtimg.cn/data/index.php?appn=detail&action=data&c=${sym}&p=0`;
+    const r = await fetch(dUrl, { headers: { "Referer": "https://gu.qq.com/" } });
+    const buf = await r.arrayBuffer();
+    const text = new TextDecoder("gbk").decode(buf);
+    const match = text.match(/,\s*"([^"]+)"\s*\]/);
+    const raw = match ? match[1] : "";
+    const ticks = raw ? raw.split("|").map((item) => {
+      const f = item.split("/");
+      return f.length >= 6 ? { time: f[1], price: parseFloat(f[2]), hands: parseInt(f[3], 10), side: f[5] } : null;
+    }).filter((x) => x && !isNaN(x.price) && x.hands > 0) : [];
+    return jsonResponse({ ok: true, code, count: ticks.length, ticks });
+  } catch (e) {
+    return jsonResponse({ ok: false, ticks: [], error: String(e) }, 502);
+  }
+}
+
+async function handleFlashes() {
+  try {
+    const fUrl = "https://www.cls.cn/nodeapi/telegraphList?app=CailianpressWeb&os=web&sv=7.7.5&rn=15";
+    const r = await fetch(fUrl, { headers: { "Referer": "https://www.cls.cn/", "User-Agent": "Mozilla/5.0" } });
+    const j = await r.json();
+    const list = (j && j.data && Array.isArray(j.data.roll_data)) ? j.data.roll_data : [];
+    const items = list.slice(0, 15).map((x) => {
+      const dt = x.ctime ? new Date(x.ctime * 1000) : new Date();
+      const bjt = new Date(dt.getTime() + 8 * 3600000);
+      return {
+        id: "cls_" + (x.id || Math.random().toString(36).slice(2)),
+        date: bjt.toISOString().slice(0, 10),
+        time: bjt.toISOString().slice(11, 19),
+        title: x.title || (x.brief ? x.brief.slice(0, 48) : ""),
+        content: x.brief || x.content || x.title || "",
+        brief: x.brief || x.content || "",
+        level: x.level || "C",
+        url: x.id ? `https://www.cls.cn/detail/${x.id}` : "https://www.cls.cn/telegraph"
+      };
+    });
+    return jsonResponse({ ok: true, source: "财联社电报", items });
+  } catch (e) {
+    return jsonResponse({ ok: false, items: [], error: String(e) }, 502);
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -268,19 +395,20 @@ export default {
         service: "lanshu-ashare-radar",
         version: VERSION,
         refreshDefaultMs: 1000,
-        kvBound: Boolean(env && env.PORTFOLIO_KV),
+        defaultPollMs: 1000,
+        kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
         assetsBound: Boolean(env && env.ASSETS),
+        endpoints: ["/api/health", "/api/quotes", "/api/portfolio", "/api/global", "/api/kline", "/api/deals", "/api/flashes"],
         ts: new Date().toISOString()
       });
     }
 
-    if (path === "/api/quotes") {
-      return handleQuotesProxy(url);
-    }
-
-    if (path === "/api/portfolio") {
-      return handlePortfolioApi(request, url, env);
-    }
+    if (path === "/api/quotes") return handleQuotesProxy(url);
+    if (path === "/api/portfolio") return handlePortfolioApi(request, url, env);
+    if (path === "/api/global") return handleGlobal();
+    if (path === "/api/kline") return handleKline(url);
+    if (path === "/api/deals") return handleDeals(url);
+    if (path === "/api/flashes") return handleFlashes();
 
     if (path === "/elder" || path === "/elder/") {
       return Response.redirect(`${url.origin}/#/elder`, 302);

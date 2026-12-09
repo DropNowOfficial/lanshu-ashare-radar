@@ -85,8 +85,6 @@
     }
   ];
 
-  // Stage 1: Compound Exclusion Dictionary — masks misleading compound terms BEFORE sector keyword scan
-  // Prevents "投行/投资银行/美银/央行" -> "银行", "黄金右脚/黄金周" -> "黄金", "建筑工地停工(海外)" -> "建筑", etc.
   const COMPOUND_EXCLUSIONS = [
     { phrase: "投资银行", reason: "投行机构词，非A股商业银行" },
     { phrase: "投行", reason: "投行机构词，非A股商业银行" },
@@ -132,7 +130,6 @@
     { phrase: "违章建筑", reason: "市政管理词，非建筑央企利好" }
   ];
 
-  // Overseas markers vs. Domestic A-share anchors
   const OVERSEAS_MARKERS = [
     "英伟达", "NVIDIA", "NVDA", "特斯拉", "TSLA", "苹果公司", "微软", "谷歌", "Meta", "亚马逊",
     "美股", "纳斯达克", "纳指", "道指", "道琼斯", "标普500", "华尔街", "美联储", "硅谷",
@@ -147,7 +144,6 @@
     "社保基金", "中国航展", "珠海航展", "申万", "中字头", "央企"
   ];
 
-  // Guarded Domestic Sector Rules (strictly specific industry multi-char phrases — NO bare ambiguous 2-char traps like bare "银行" or bare "建筑")
   const GUARDED_SECTOR_MAP = [
     { kw: ["晶圆代工", "半导体设备", "国产芯片", "科创50", "光刻机", "先进封装"], sector: "电子", codes: ["688981", "002371"] },
     { kw: ["光模块", "光芯片", "电信运营商", "5G基站", "算力网络"], sector: "通信", codes: ["600941", "300308"] },
@@ -278,7 +274,6 @@
                 if (extObj && Array.isArray(extObj.stocks)) {
                   extObj.stocks.forEach((st) => {
                     const symStr = String(st.symbol || st.code || "");
-                    // Only accept A-share sh/sz/bj 6-digit codes, never US/HK tickers
                     if (/^(sh|sz|bj)\d{6}$/i.test(symStr)) {
                       extCodes.push(symStr.slice(2));
                     }
@@ -315,11 +310,21 @@
     });
   }
 
-  // v3.0 FIX: NEVER mix SEED_FLASHES into live results (prevents 4 bullish seeds from flipping live bearish sentiment!)
   async function fetchMarketTelegraph() {
     const channels = [];
     let merged = [];
-    const results = await Promise.allSettled([fetchJin10Live(), fetchSina7x24()]);
+    const fetchEdgeCls = async () => {
+      if (typeof window === "undefined" || typeof fetch !== "function" || !window.location || !/^https?:/.test(window.location.protocol)) return [];
+      const r = await fetch(window.location.origin + "/api/flashes?_=" + Date.now());
+      if (!r.ok) return [];
+      const j = await r.json();
+      return (j && j.ok && Array.isArray(j.items)) ? j.items.filter((x) => x && x.content) : [];
+    };
+    const results = await Promise.allSettled([fetchJin10Live(), fetchSina7x24(), fetchEdgeCls()]);
+    if (results[2] && results[2].status === "fulfilled" && results[2].value.length) {
+      channels.push("财联社边缘电报");
+      merged = merged.concat(results[2].value);
+    }
     if (results[0].status === "fulfilled" && results[0].value.length) {
       channels.push("金十数据实时");
       merged = merged.concat(results[0].value);
@@ -356,7 +361,6 @@
     const quoteSyncTime = options.quoteSyncTime || "2026-12-08 15:00:00";
     const quoteIsLive = Boolean(options.quoteIsLive);
 
-    // Respect empty array [] strictly — never inject SEED_FLASHES when caller passes an array!
     const inputList = Array.isArray(rawItems) ? rawItems : SEED_FLASHES;
 
     const stockByCode = {};
@@ -377,7 +381,6 @@
       const overseasHits = OVERSEAS_MARKERS.filter((m) => txt.includes(m));
       const domesticHits = DOMESTIC_ANCHORS.filter((m) => txt.includes(m));
 
-      // Step A: Direct Company / Ticker Entity Match (Tier A: Direct Evidence)
       const directCodes = new Set();
       const directTokens = [];
       if (Array.isArray(item.extCodes)) {
@@ -399,7 +402,6 @@
         }
       });
 
-      // Check former/regulatory names if present in global LanShuFeed
       const regLedger = (typeof window !== "undefined" && window.LanShuFeed && window.LanShuFeed.REGULATORY_LEDGER)
         ? window.LanShuFeed.REGULATORY_LEDGER
         : {};
@@ -419,7 +421,6 @@
       const isDirectCompany = directCodes.size > 0;
       const isOverseasOnly = overseasHits.length > 0 && !isDirectCompany && domesticHits.length === 0;
 
-      // Step B: Guarded Sector Clue Scan (ONLY if NOT overseas-only!)
       const sectorClueCodes = new Set();
       const matchedSectors = new Set();
       const sectorTokens = [];
@@ -436,7 +437,6 @@
           if (hitKw.length > 0) {
             matchedSectors.add(rule.sector);
             hitKw.forEach((k) => sectorTokens.push(`${k}→${rule.sector}`));
-            // Only attach sector representative stocks if no direct company was named, capped at 2 healthy G2-passing stocks
             if (!isDirectCompany) {
               let added = 0;
               rule.codes.forEach((c) => {
@@ -451,7 +451,6 @@
         });
       }
 
-      // Step C: Polarity & Macro Classification
       const bullHits = BULL_WORDS.filter((w) => cleanText.includes(w));
       const bearHits = BEAR_WORDS.filter((w) => cleanText.includes(w));
       const macroHits = MACRO_WORDS.filter((w) => txt.includes(w));
@@ -459,7 +458,6 @@
 
       let sentiment = "neutral";
       let sentLabel = "常规资讯";
-      // Recency decay factor: newest items weigh 1.0, older items decay gently to 0.55
       const recencyWeight = Math.max(0.55, 1.0 - idx * 0.03);
 
       if (isOverseasOnly) {
@@ -482,15 +480,14 @@
         macroCount++;
       }
 
-      // Step D: Determine Epistemic Tier & Matched Stocks (Zero False Attribution!)
-      let tier = "unmapped"; // direct | sector_clue | macro | overseas_isolated | unmapped
+      let tier = "unmapped";
       let epistemicBadge = "中性观察";
       let matchedStocks = [];
 
       if (isOverseasOnly) {
         tier = "overseas_isolated";
         epistemicBadge = "外盘隔离 · 0个股映射";
-        matchedStocks = []; // STRICT: Zero A-share stocks attached to overseas news!
+        matchedStocks = [];
       } else if (isDirectCompany) {
         tier = "direct";
         epistemicBadge = "公司直达证据";
@@ -512,13 +509,11 @@
         });
       }
 
-      // Step E: Temporal Anchor Check (preventing ex-post retroactive attribution)
       const flashFullTime = `${item.date || "2026-12-08"} ${item.time || "--:--"}`;
       const temporalTag = quoteIsLive
         ? `盘中实时对齐（快讯 ${item.time} / 行情 ${quoteSyncTime}）`
         : `盘后静态复盘视角（快讯 ${item.time} vs 收盘快照 15:00，严禁事后伪共振归因）`;
 
-      // Step F: Epistemically Honest Quantitative Verdict (Never write "值得查" as "已有利好")
       let gateTag = "盘面中性记录";
       let quantNote = "未命中A股特定上市公司或申万细分催化词，维持既定六维技术门控，不作牵强个股推荐。";
 
@@ -588,7 +583,6 @@
       });
     });
 
-    // Strict Sentiment Temperature Calculation (0 seed contamination; neutral 50° when polar count === 0)
     const totalWeightedPolar = weightedBull + weightedBear;
     let tempScore = 50;
     if (totalWeightedPolar > 0) {
@@ -600,7 +594,6 @@
       .slice(0, 5)
       .map(([name, score]) => ({ name, score: +score.toFixed(1) }));
 
-    // Resonance pool: ONLY direct company bull hits OR allSix stocks with verified domestic sector clue (explicitly tagged!)
     const resonanceStocks = [];
     const trapAlertStocks = [];
     const seenRes = new Set();
@@ -611,7 +604,7 @@
         fl.matchedStocks.forEach((s) => {
           const qualifies = fl.tier === "direct"
             ? (s.simCat === "trig" || s.simCat === "watch")
-            : Boolean(s.allSix); // sector clue alone CANNOT push non-6/6 stocks into resonance!
+            : Boolean(s.allSix);
           if (qualifies && !seenRes.has(s.code)) {
             seenRes.add(s.code);
             resonanceStocks.push({
