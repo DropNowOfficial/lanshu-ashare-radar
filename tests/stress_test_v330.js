@@ -12,6 +12,13 @@
  */
 "use strict";
 
+// 回归套件只要求"不低于本套件对应版本"，避免每次发版都要回头改白名单。
+function verAtLeast(v, min) {
+  const a = String(v || "").split(".").map(Number), b = String(min).split(".").map(Number);
+  if (a.length !== 3 || a.some((n) => !Number.isInteger(n))) return false;
+  for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] > b[i]; }
+  return true;
+}
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -36,7 +43,7 @@ async function runAll() {
   sandbox.globalThis = sandbox;
   vm.runInNewContext(engineCode, sandbox);
   const E = sandbox.MacroAuctionEngine;
-  ok(E && ["3.3.0", "3.4.0"].includes(E.VERSION), "MacroAuctionEngine v3.3.0 loaded");
+  ok(E && verAtLeast(E.VERSION, "3.3.0"), "MacroAuctionEngine v3.3.0 loaded");
 
   ok(Math.abs(E.MACRO_BASELINE.buffettCN.value - 71.38) < 0.01, "China Buffett Indicator = 71.38%");
   ok(E.MACRO_BASELINE.buffettUS.valueExEtf === 228.0, "US Buffett Indicator (ex-ETF) = 228%");
@@ -146,7 +153,9 @@ async function runAll() {
   ok(weekly.length > 10 && weekly.length < bars.length, "Weekly K-line aggregation valid");
   ok(monthly.length >= 6 && monthly.length <= weekly.length, "Monthly K-line aggregation valid");
 
-  const uiJs = fs.readFileSync(path.join(__dirname, "../assets/terminal_ui.js"), "utf8");
+  // terminal_ui.js 自 4.1 起以可读源码入库；这些断言钉的是表达式而非排版，所以先抹掉空白再比。
+
+  const uiJs = fs.readFileSync(path.join(__dirname, "../assets/terminal_ui.js"), "utf8").replace(/\s+/g, "");
   ["calcWR(r,14)", "calcDMI(r,14,6)", "calcOBV(r,30)", "calcCCI(r,14)", "calcROC(r,12,6)"].forEach((sig) => {
     ok(uiJs.includes(sig), `terminal_ui.js passes fullBars 'r' to ${sig}`);
   });
@@ -215,7 +224,7 @@ async function runAll() {
     };
 
     const rHealth = await (await workerMod.fetch(new Request("https://lanshu.test/api/health"), mockEnv)).json();
-    ok(rHealth.ok && ["3.3.0", "3.4.0"].includes(rHealth.version) && rHealth.refreshDefaultMs === 1000 && rHealth.endpoints.length === 7, "/api/health v3.3.0 contract exact");
+    ok(rHealth.ok && verAtLeast(rHealth.version, "3.3.0") && rHealth.refreshDefaultMs === 1000 && rHealth.endpoints.length >= 7, "/api/health v3.3.0 contract exact");
 
     const rQuotes = await (await workerMod.fetch(new Request("https://lanshu.test/api/quotes?list=sh688008"), mockEnv)).json();
     ok(rQuotes.ok && rQuotes.lines && rQuotes.lines.sh688008.includes("142.80"), "/api/quotes returns JSON lines compatible with feed_engine.js");

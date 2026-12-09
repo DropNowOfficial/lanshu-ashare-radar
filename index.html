@@ -23,25 +23,25 @@
 </button>
 </div>
 <div class="index-tape" id="indexTape">
-<div class="idx-chip active" data-idx="000001">
+<div class="idx-chip active" data-idx="sh000001">
 <span class="idx-name">上证</span>
-<span class="idx-px num" id="idxPx_000001">3635.07</span>
-<span class="idx-pct num down" id="idxPct_000001">-0.12%</span>
+<span class="idx-px num" id="idxPx_sh000001">3635.07</span>
+<span class="idx-pct num down" id="idxPct_sh000001">-0.12%</span>
 </div>
-<div class="idx-chip" data-idx="399001">
+<div class="idx-chip" data-idx="sz399001">
 <span class="idx-name">深成</span>
-<span class="idx-px num" id="idxPx_399001">10667.45</span>
-<span class="idx-pct num down" id="idxPct_399001">-0.94%</span>
+<span class="idx-px num" id="idxPx_sz399001">10667.45</span>
+<span class="idx-pct num down" id="idxPct_sz399001">-0.94%</span>
 </div>
-<div class="idx-chip" data-idx="399006">
+<div class="idx-chip" data-idx="sz399006">
 <span class="idx-name">创业板</span>
-<span class="idx-px num" id="idxPx_399006">2304.29</span>
-<span class="idx-pct num down" id="idxPct_399006">-1.35%</span>
+<span class="idx-px num" id="idxPx_sz399006">2304.29</span>
+<span class="idx-pct num down" id="idxPct_sz399006">-1.35%</span>
 </div>
-<div class="idx-chip" data-idx="000300">
+<div class="idx-chip" data-idx="sh000300">
 <span class="idx-name">沪深300</span>
-<span class="idx-px num" id="idxPx_000300">3995.85</span>
-<span class="idx-pct num down" id="idxPct_000300">-0.45%</span>
+<span class="idx-px num" id="idxPx_sh000300">3995.85</span>
+<span class="idx-pct num down" id="idxPct_sh000300">-0.45%</span>
 </div>
 </div>
 <div class="gate-badge green" id="topGateBadge">右侧绿灯 · 仓位≤50% · MA20 +31.01</div>
@@ -55,6 +55,7 @@
 <option value="10000">10s 刷新</option>
 <option value="0">暂停轮询</option>
 </select>
+<button type="button" class="ctrl-btn" id="btnTutorial" title="零基础引导教程与本页速查（快捷键 ?）">? 教程</button>
 <button type="button" class="ctrl-btn coach-toggle" id="btnCoachToggle" title="展开或唤起观潮波段讲堂"><span class="coach-dot"></span>观潮讲堂</button>
 <button type="button" class="ctrl-btn" id="btnPolarity">红涨绿跌</button>
 <button type="button" class="ctrl-btn" id="btnTheme">夜读墨本</button>
@@ -100,6 +101,7 @@
 <div class="tab-group" id="centerTabs">
 <button type="button" class="c-tab active" data-view="viewChart">行情图表</button>
 <button type="button" class="c-tab" data-view="viewPortfolio">我的持仓 <span class="tab-pill num" id="portTabCount">2</span></button>
+<button type="button" class="c-tab" data-view="viewV10">账户与双舱</button>
 <button type="button" class="c-tab" data-view="viewRisk">风险排雷</button>
 <button type="button" class="c-tab" data-view="viewThemes">板块题材 <span class="tab-pill num">24</span></button>
 <button type="button" class="c-tab" data-view="viewMacroAuction">外盘与情绪</button>
@@ -110,7 +112,7 @@
 <button type="button" class="c-tab gc-sec-tab" data-view="viewStress">压力推演</button>
 </div>
 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-<button type="button" class="ctrl-btn" id="btnBackSse">上证W底</button>
+<button type="button" class="ctrl-btn" id="btnBackSse">上证指数</button>
 <button type="button" class="ctrl-btn" id="btnCopyBrief">复制简报</button>
 </div>
 </div>
@@ -136,6 +138,9 @@
 <button type="button" class="tog-btn on" id="togMA" title="显示 MA5 / MA10 / MA20 / MA50 四条均线">均线</button>
 <button type="button" class="tog-btn on" id="togChip" title="显示右侧 CYQ 筹码峰分布">筹码峰</button>
 <button type="button" class="tog-btn on" id="togVol" title="显示成交量柱与均量线">成交量</button>
+<div class="seg-group" id="tipModeGroup" title="十字光标浮窗：默认关闭，读数都在图表上方的信息带与坐标轴上">
+<span class="seg-label">浮窗</span><button type="button" class="seg-btn active" data-tip="off">关</button><button type="button" class="seg-btn" data-tip="mini">极简角标</button><button type="button" class="seg-btn" data-tip="alt">按住Alt显示</button>
+</div>
 <div class="seg-group v330-chart-ext" id="periodGroup" title="切换K线周期">
 <button type="button" class="seg-btn active" data-period="day">日K</button><button type="button" class="seg-btn" data-period="week">周K</button><button type="button" class="seg-btn" data-period="month">月K</button><button type="button" class="seg-btn" data-period="15m">15m</button><button type="button" class="seg-btn" data-period="30m">30m</button><button type="button" class="seg-btn" data-period="60m">60m</button><button type="button" class="seg-btn" data-period="5d">五日</button>
 </div>
@@ -393,7 +398,7 @@
 <div style="display:flex;gap:6px;flex-wrap:wrap;">
 <button type="button" class="v330-qbtn" data-open-view="viewScreener">全池57股矩阵扫描 →</button>
 <button type="button" class="v330-qbtn" data-open-view="viewBacktest">样本外冻结净值回测 →</button>
-<button type="button" class="v330-qbtn" data-open-view="viewStress">W底压力推演与日历 →</button>
+<button type="button" class="v330-qbtn" data-open-view="viewStress">大盘压力推演与风控日历 →</button>
 </div>
 </div>
 <div class="v330-card">
@@ -564,16 +569,26 @@
 </div>
 </div>
 </div>
+<div class="view-panel" id="viewV10">
+<div class="v10-wrap">
+<section class="v10-box" id="v10AccountBox"></section>
+<section class="v10-box" id="v10HoldBox"></section>
+<section class="v10-box" id="v10OrderBox"></section>
+<section class="v10-box" id="v10PodBox"></section>
+<section class="v10-box" id="v10BoardBox"></section>
+<section class="v10-box" id="v10ReplayBox"></section>
+</div>
+</div>
 <div class="view-panel" id="viewStress">
 <div class="scroll-view">
 <div class="sub-card" style="margin-bottom:12px;">
-<div class="sec-title"><span>上证 W 底压力推演器（拖动模拟指数波动，联动全池门控与持仓止损）</span><span class="num cinnabar" id="stressReadout">偏离 0.0%</span></div>
+<div class="sec-title"><span>大盘压力推演与风控日历（拖动模拟指数波动，联动全池门控与持仓止损）</span><span class="num cinnabar" id="stressReadout">偏离 0.0%</span></div>
 <div class="stress-bar">
 <input type="range" id="stressSlider" min="-5.5" max="4.5" step="0.1" value="0">
-<button type="button" class="ctrl-btn" data-sh="-4.9">破左脚 3454</button>
-<button type="button" class="ctrl-btn" data-sh="-2.2">探右脚 3552</button>
+<button type="button" class="ctrl-btn" data-sh="-4.9">指数 -4.9%</button>
+<button type="button" class="ctrl-btn" data-sh="-2.2">指数 -2.2%</button>
 <button type="button" class="ctrl-btn primary" data-sh="0">实盘基线</button>
-<button type="button" class="ctrl-btn" data-sh="1.3">过颈线 3680</button>
+<button type="button" class="ctrl-btn" data-sh="1.3">指数 +1.3%</button>
 </div>
 <div id="stressAdvice" style="font-size:12px;color:var(--ink-2);line-height:1.55;"></div>
 </div>
@@ -706,10 +721,10 @@
 </aside>
 </div>
 <div class="gc-orb-wrap" id="coachOrbWrap">
-<button type="button" class="gc-orb-btn" id="coachFab" title="打开观潮实战讲堂（点击右上 × 可彻底关闭悬浮球）" aria-label="打开观潮波段讲堂">
+<button type="button" class="gc-orb-btn" id="coachFab" title="打开观潮实战讲堂（点击右上 × 停靠到屏幕右缘）" aria-label="打开观潮波段讲堂">
 <img data-gc-art="mentor" alt="观潮导师" class="gc-orb-img">
 </button>
-<button type="button" class="gc-orb-close" id="btnDismissOrb" title="彻底隐藏悬浮球（随时可在顶部「观潮讲堂」重新唤起）" aria-label="关闭悬浮球">×</button>
+<button type="button" class="gc-orb-close" id="btnDismissOrb" title="停靠到屏幕右缘（随时可从右缘书签或顶部「? 教程」拉出）" aria-label="停靠讲堂到右缘">×</button>
 </div>
 <aside class="coach-card gc-academy-card" id="coachCard" aria-label="观潮波段实战讲堂面板">
 <div class="coach-top">
@@ -722,7 +737,7 @@
 <div class="coach-actions">
 <button type="button" class="coach-mini-btn" id="btnCoachVoice" title="开启中文语音朗读">🔈 朗读</button>
 <button type="button" class="coach-mini-btn" id="btnCoachClose" title="收起为右下角小悬浮球">— 收起</button>
-<button type="button" class="coach-mini-btn gc-danger-mini" id="btnCoachHideOrb" title="彻底关闭并隐藏悬浮球">✕ 彻底关闭</button>
+<button type="button" class="coach-mini-btn gc-danger-mini" id="btnCoachHideOrb" title="停靠到屏幕右缘，只留一条窄书签，可随时拉出">停靠右缘</button>
 </div>
 </div>
 <div class="gc-chapter-bar" id="coachChapterPills">
@@ -765,7 +780,7 @@
 <button type="button" data-dk="crosshair">筹码峰CYQ</button>
 <button type="button" data-dk="jin10">电报位置过滤</button>
 <button type="button" data-dk="falsepos">假突破与漏判</button>
-<button type="button" data-dk="wbottom">上证W底坐标</button>
+<button type="button" data-dk="wbottom">大盘关键支撑与阻力结构</button>
 <button type="button" data-dk="rules">低吸vs追高</button>
 <button type="button" data-dk="bias20">Bias20乖离率</button>
 <button type="button" data-dk="orderbook">五档与委比</button>
@@ -785,6 +800,7 @@
 <script src="data/radar_v340_b.js"></script>
 <script src="data/radar_v340_c.js"></script>
 <script src="assets/guanchao_art.js"></script>
+<script src="assets/symbol_resolver.js"></script>
 <script src="assets/feed_engine.js"></script>
 <script src="assets/news_engine.js"></script>
 <script src="assets/ashare_ledger.js"></script>
@@ -792,8 +808,16 @@
 <script src="assets/regime_advisor.js"></script>
 <script src="assets/swing_quant_engine.js"></script>
 <script src="assets/guanchao_boards_risk.js"></script>
+<script src="assets/chart_pipeline.js"></script>
 <script src="assets/terminal_ui.js"></script>
+<script src="assets/account_risk_os.js"></script>
+<script src="assets/value_anchor_engine.js"></script>
+<script src="assets/black_swan_value_os.js"></script>
+<script src="assets/conditional_order_planner.js"></script>
+<script src="assets/stress_replay_engine.js"></script>
+<script src="assets/v10_controller.js"></script>
 <script src="assets/coach_daxiao.js"></script>
+<script src="assets/spotlight_tutorial.js"></script>
 <script src="assets/v330_controller.js"></script>
 <script src="assets/v340_controller.js"></script>
 </body>

@@ -130,8 +130,8 @@ require("./stress_test_v300.js");
 {
   const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf-8");
   const css = fs.readFileSync(path.join(__dirname, "../assets/terminal.css"), "utf-8");
-  const uiJs = fs.readFileSync(path.join(__dirname, "../assets/terminal_ui.js"), "utf-8");
-
+  // terminal_ui.js 自 4.1 起以可读源码入库；这些断言钉的是表达式而非排版，所以先抹掉空白再比。
+  const uiJs = fs.readFileSync(path.join(__dirname, "../assets/terminal_ui.js"), "utf-8").replace(/\s+/g, "");
   check(css.includes("html.elder-active") && css.includes("overflow-y: scroll !important"), "CSS must unlock root html.elder-active overflow-y");
   check(uiJs.includes('document.documentElement.classList.toggle("elder-active"'), "JS must toggle elder-active on document.documentElement (<html>)");
   check(css.includes(".elder-panel") && css.includes("display: block !important"), "All 3 elder panels must be unfolded in single-page newspaper layout");

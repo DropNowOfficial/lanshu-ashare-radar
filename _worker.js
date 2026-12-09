@@ -1,4 +1,4 @@
-const VERSION = "4.0.0";
+const VERSION = "4.1.0";
 const CORS_HEADERS = {
 "Access-Control-Allow-Origin": "*",
 "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
@@ -14,19 +14,281 @@ headers: Object.assign({
 }, CORS_HEADERS, extraHeaders)
 });
 }
+/* @generated:symbol_resolver:begin — 由 scripts/sync_worker.js 从 assets/symbol_resolver.js 生成，勿在此处手改 */
+const GuanChaoSymbols = (function () {
+  const INDEX_REGISTRY = {
+    sh000001: { symbol: "sh000001", exchange: "sh", code: "000001", name: "上证指数", longName: "上证综合指数" },
+    sz399001: { symbol: "sz399001", exchange: "sz", code: "399001", name: "深证成指", longName: "深证成份指数" },
+    sz399006: { symbol: "sz399006", exchange: "sz", code: "399006", name: "创业板指", longName: "创业板指数" },
+    sh000300: { symbol: "sh000300", exchange: "sh", code: "000300", name: "沪深300", longName: "沪深300指数" }
+  };
+  const INDEX_KEYS = ["sh000001", "sz399001", "sz399006", "sh000300"];
+
+  // 单日跳变上限（%）：超过即视为脏数据。指数取 12%，个股取 35%（北交所 ±30% 之上留余量）。
+  const JUMP_LIMIT_PCT = { index: 12, stock: 35 };
+
+  const EM_MARKET = { sh: "1", sz: "0", bj: "0" };
+  const VENDOR_SUFFIX = { sh: "SH", sz: "SZ", bj: "BJ" };
+  const SUFFIX_TO_EXCHANGE = { SH: "sh", SS: "sh", SZ: "sz", BJ: "bj" };
+
+  function fail(reason) {
+    return { ok: false, reason: reason, symbol: null, exchange: null, code: null, kind: null, stateKey: null, emSecid: null, name: null, ambiguous: false };
+  }
+
+  // 沪市 000xxx 与深市 399xxx 号段只发行指数。
+  function isIndexSegment(exchange, code) {
+    return (exchange === "sh" && /^000\d{3}$/.test(code)) || (exchange === "sz" && /^399\d{3}$/.test(code));
+  }
+
+  function exchangeOfStockCode(code) {
+    if (/^92/.test(code) || /^[84]/.test(code)) return "bj";
+    if (/^[659]/.test(code)) return "sh";
+    return "sz";
+  }
+
+  function build(exchange, code, ambiguous) {
+    const symbol = exchange + code;
+    const isIndex = isIndexSegment(exchange, code);
+    const reg = INDEX_REGISTRY[symbol];
+    return {
+      ok: true,
+      reason: null,
+      symbol: symbol,
+      exchange: exchange,
+      code: code,
+      kind: isIndex ? "index" : "stock",
+      stateKey: isIndex ? symbol : code,
+      emSecid: EM_MARKET[exchange] + "." + code,
+      name: reg ? reg.name : null,
+      ambiguous: Boolean(ambiguous)
+    };
+  }
+
+  /**
+   * @param {string|number} raw  "sh000001" | "000001.SZ" | "600519" | 600519 …
+   * @param {{kind?: "index"|"stock", ambiguousDefault?: "index"|"stock"}} [opts]
+   *   kind: 调用方明确知道自己要指数还是个股时传入；
+   *   ambiguousDefault: 裸码 000001/000300 且未给 kind 时的取向，默认 "stock"。
+   */
+  function resolveCanonicalSymbol(raw, opts) {
+    const o = opts || {};
+    let text;
+    if (typeof raw === "number") {
+      if (!Number.isInteger(raw)) return fail("not_a_code");
+      text = String(raw);
+    } else if (typeof raw === "string") {
+      text = raw.trim();
+    } else {
+      return fail("not_a_code");
+    }
+    if (!text) return fail("empty");
+
+    let exchange = null;
+    let code = null;
+    const prefixed = text.match(/^(sh|sz|bj)(\d{6})$/i);
+    const suffixed = text.match(/^(\d{6})\.([A-Za-z]{2})$/);
+    if (prefixed) {
+      exchange = prefixed[1].toLowerCase();
+      code = prefixed[2];
+    } else if (suffixed) {
+      exchange = SUFFIX_TO_EXCHANGE[suffixed[2].toUpperCase()] || null;
+      code = suffixed[1];
+      if (!exchange) return fail("unknown_suffix");
+    } else if (/^\d{6}$/.test(text)) {
+      code = text;
+    } else {
+      return fail("not_a_code");
+    }
+
+    if (exchange) {
+      const res = build(exchange, code, false);
+      if (o.kind && o.kind !== res.kind) return fail("kind_mismatch");
+      return res;
+    }
+
+    // 裸码：399xxx 只可能是深市指数；000xxx 中与沪市指数重号的才有歧义。
+    if (/^399\d{3}$/.test(code)) {
+      if (o.kind === "stock") return fail("kind_mismatch");
+      return build("sz", code, false);
+    }
+    const collidesWithIndex = Boolean(INDEX_REGISTRY["sh" + code]);
+    if (o.kind === "index") {
+      if (!/^000\d{3}$/.test(code)) return fail("kind_mismatch");
+      return build("sh", code, collidesWithIndex);
+    }
+    if (collidesWithIndex && o.kind !== "stock" && o.ambiguousDefault === "index") {
+      return build("sh", code, true);
+    }
+    return build(exchangeOfStockCode(code), code, collidesWithIndex);
+  }
+
+  function isIndexKey(key) {
+    return typeof key === "string" && Object.prototype.hasOwnProperty.call(INDEX_REGISTRY, key);
+  }
+
+  function stateKeyOf(raw) {
+    const r = resolveCanonicalSymbol(raw);
+    return r.ok ? r.stateKey : null;
+  }
+
+  function toTencentSymbol(raw) {
+    const r = resolveCanonicalSymbol(raw);
+    return r.ok ? r.symbol : null;
+  }
+
+  function toVendorCode(raw) {
+    const r = resolveCanonicalSymbol(raw);
+    return r.ok ? r.code + "." + VENDOR_SUFFIX[r.exchange] : null;
+  }
+
+  // 指数没有除权除息，一律走不复权节点；个股默认前复权。
+  function klineAdjFor(raw, requested) {
+    const r = resolveCanonicalSymbol(raw);
+    if (r.ok && r.kind === "index") return "none";
+    return requested === "hfq" || requested === "none" ? requested : "qfq";
+  }
+
+  function isValidBar(b) {
+    if (!b) return false;
+    const vals = [b.o, b.h, b.l, b.c];
+    for (let i = 0; i < vals.length; i++) {
+      if (typeof vals[i] !== "number" || !Number.isFinite(vals[i]) || vals[i] <= 0) return false;
+    }
+    return b.h >= b.l;
+  }
+
+  /**
+   * 写入任何 K 线缓存之前的防呆门卫。
+   * @param {Array<{d:string,o:number,h:number,l:number,c:number}>} bars 升序
+   * @param {{kind?:string, refClose?:number, period?:string, allowJump?:boolean}} opts
+   *   refClose: 已知可信的基准收盘（实时行情昨收，或内置日线末根）；
+   *   allowJump: 新股首日 / 恢复上市等确实不设涨跌幅的情形由调用方显式放行。
+   */
+  function sanityGateBars(bars, opts) {
+    const o = opts || {};
+    const kind = o.kind === "index" ? "index" : "stock";
+    const limit = JUMP_LIMIT_PCT[kind];
+    const result = { ok: true, reason: null, detail: "", kind: kind, limitPct: limit, deviationPct: null, refChecked: false };
+    function reject(reason, detail) {
+      result.ok = false;
+      result.reason = reason;
+      result.detail = detail;
+      return result;
+    }
+    if (!Array.isArray(bars) || bars.length === 0) return reject("empty", "K线序列为空");
+    for (let i = 0; i < bars.length; i++) {
+      if (!isValidBar(bars[i])) return reject("bad_bar", "第 " + (i + 1) + " 根K线含非法价格（" + (bars[i] && bars[i].d) + "）");
+    }
+    const last = bars[bars.length - 1];
+    const ref = Number(o.refClose);
+    if (Number.isFinite(ref) && ref > 0) {
+      result.refChecked = true;
+      result.deviationPct = +((last.c / ref - 1) * 100).toFixed(2);
+      if (!o.allowJump && Math.abs(result.deviationPct) > limit) {
+        return reject(
+          "ref_close_mismatch",
+          "末根收盘 " + last.c + " 相对基准收盘 " + ref + " 偏离 " + result.deviationPct + "%，超过" + (kind === "index" ? "指数" : "个股") + " ±" + limit + "% 门限，疑似串码或脏数据"
+        );
+      }
+    }
+    // 周/月/分钟线的相邻收盘可以合理地超过单日门限，只对日线查序列内跳变。
+    const period = o.period || "day";
+    if (period === "day" && !o.allowJump) {
+      for (let i = 1; i < bars.length; i++) {
+        const movePct = (bars[i].c / bars[i - 1].c - 1) * 100;
+        if (Math.abs(movePct) > limit) {
+          return reject("inner_jump", bars[i].d + " 单日收盘跳变 " + movePct.toFixed(2) + "%（" + bars[i - 1].c + " → " + bars[i].c + "），超过 ±" + limit + "% 门限");
+        }
+      }
+    }
+    return result;
+  }
+
+  // 4.1 起边缘接口在响应里回写解析后的身份；若与请求不符，直接判脏。
+  function assertSameInstrument(requested, response) {
+    const want = resolveCanonicalSymbol(requested);
+    if (!want.ok) return { ok: false, reason: "bad_request_symbol" };
+    const got = response && response.symbol;
+    if (!got) return { ok: true, reason: "identity_absent" };
+    if (String(got).toLowerCase() !== want.symbol) return { ok: false, reason: "identity_mismatch", want: want.symbol, got: String(got) };
+    if (response.kind && response.kind !== want.kind) return { ok: false, reason: "kind_mismatch", want: want.kind, got: response.kind };
+    return { ok: true, reason: null };
+  }
+
+  return {
+    VERSION: "4.1.0",
+    INDEX_REGISTRY: INDEX_REGISTRY,
+    INDEX_KEYS: INDEX_KEYS,
+    JUMP_LIMIT_PCT: JUMP_LIMIT_PCT,
+    resolveCanonicalSymbol: resolveCanonicalSymbol,
+    isIndexKey: isIndexKey,
+    stateKeyOf: stateKeyOf,
+    toTencentSymbol: toTencentSymbol,
+    toVendorCode: toVendorCode,
+    klineAdjFor: klineAdjFor,
+    sanityGateBars: sanityGateBars,
+    assertSameInstrument: assertSameInstrument
+  };
+})();
+/* @generated:symbol_resolver:end */
+// 行情、逐笔等接口：裸码一律按个股解析（指数必须显式带 sh/sz 前缀）。
 function toMarketCode(code) {
-const raw = String(code || "").trim().toLowerCase();
-if (/^(?:sh|sz|bj)\d{6}$/.test(raw)) return raw;
-const c = raw.replace(/^(?:sh|sz|bj)/i, "");
-if (!/^\d{6}$/.test(c)) return null;
-if (/^(?:6|5|9)/.test(c) && !/^92/.test(c)) return "sh" + c;
-if (/^(?:8|4|92)/.test(c)) return "bj" + c;
-return "sz" + c;
+const r = GuanChaoSymbols.resolveCanonicalSymbol(code);
+return r.ok ? r.symbol : null;
 }
-function defaultPortfolioPayload(account) {
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isIsoDate(text) {
+if (!ISO_DATE_RE.test(text)) return false;
+const t = Date.parse(text + "T00:00:00Z");
+return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === text;
+}
+const POD_SWING = "SWING";
+const POD_VALUE = "VALUE_CRISIS";
+function normalizePod(v) {
+return v === POD_VALUE ? POD_VALUE : POD_SWING;
+}
+const LEDGER_LABELS = { "lanshu-master": "主理人实战账本", "family-elder": "外婆/家人关爱账本" };
+function familyPortfolioPayload(account) {
 return {
 schemaVersion: VERSION,
 account,
+label: LEDGER_LABELS["family-elder"],
+rev: 1,
+updatedAt: "2026-12-09T00:00:00.000Z",
+costBasis: "diluted",
+feeConfig: { commRate: 0.00025, waiveMin5: false },
+holdings: [
+{
+code: "688008",
+name: "澜起科技",
+pod: POD_SWING,
+shares: 0,
+totalShares: 0,
+availableShares: 0,
+lockedBuyShares: 0,
+cost: 0,
+bareAvgYuan: 0,
+mwaCostPoolCents: 0,
+buyCostPoolCents: 0,
+cycleBuyCostCents: 0,
+cycleSellNetCents: 0,
+cycleDivNetCents: 0,
+realizedPnlCents: 0,
+symbolUpdatedAt: "2026-12-09T00:00:00.000Z",
+note: "家人代盯持仓 · 股数与成本待登记",
+lots: []
+}
+],
+stars: ["688008"],
+elderMode: true
+};
+}
+function defaultPortfolioPayload(account) {
+if (account === "family-elder") return familyPortfolioPayload(account);
+return {
+schemaVersion: VERSION,
+account,
+label: LEDGER_LABELS[account] || "",
 rev: 1,
 updatedAt: "2026-12-08T18:30:00.000Z",
 costBasis: "diluted",
@@ -35,6 +297,7 @@ holdings: [
 {
 code: "002081",
 name: "金螳螂",
+pod: POD_SWING,
 shares: 2000,
 totalShares: 2000,
 availableShares: 2000,
@@ -65,6 +328,7 @@ note: "初始记忆底仓 2,000 股 @ 4.48 元（含佣金校准锚点）"
 {
 code: "000400",
 name: "许继电气",
+pod: POD_SWING,
 shares: 300,
 totalShares: 300,
 availableShares: 300,
@@ -94,6 +358,23 @@ function sanitizeAccountKey(raw) {
 const cleaned = String(raw || "lanshu-master").trim().replace(/[^a-zA-Z0-9_\-]/g, "").slice(0, 48);
 return cleaned || "lanshu-master";
 }
+function isSmallJson(v, maxLen) {
+if (!v || typeof v !== "object") return false;
+try {
+return JSON.stringify(v).length <= maxLen;
+} catch (_e) {
+return false;
+}
+}
+// 读取时的无损迁移：只补 pod 与账本标签，不改任何股数、成本与分笔明细，也不回写 KV。
+function migratePortfolioRecord(account, parsed) {
+const out = Object.assign({ schemaVersion: VERSION, account }, parsed);
+if (!out.label && LEDGER_LABELS[account]) out.label = LEDGER_LABELS[account];
+if (Array.isArray(out.holdings)) {
+out.holdings = out.holdings.map((h) => (h && typeof h === "object" ? Object.assign({}, h, { pod: normalizePod(h.pod) }) : h));
+}
+return out;
+}
 function sanitizePortfolioRecord(account, body, prevRev = 0) {
 const rawHoldings = Array.isArray(body && body.holdings) ? body.holdings : [];
 const holdings = rawHoldings.slice(0, 120).map((h) => {
@@ -111,9 +392,14 @@ const avail = Number.isFinite(Number(h.availableShares))
 ? Math.max(0, Math.min(shares - locked, Math.round(Number(h.availableShares))))
 : (shares - locked);
 const lots = Array.isArray(h.lots) ? h.lots.slice(-50) : [];
-return {
+const extra = {};
+if (Number.isFinite(Number(h.hardStop)) && Number(h.hardStop) > 0) extra.hardStop = +Number(h.hardStop).toFixed(4);
+if (isSmallJson(h.pyramid, 4000)) extra.pyramid = h.pyramid;
+if (typeof h.contractId === "string" && h.contractId) extra.contractId = h.contractId.slice(0, 64);
+return Object.assign({
 code,
 name: String(h.name || code).slice(0, 24),
+pod: normalizePod(h.pod),
 shares,
 totalShares: shares,
 availableShares: avail,
@@ -129,7 +415,7 @@ realizedPnlCents: Number.isFinite(Number(h.realizedPnlCents)) ? Math.round(Numbe
 symbolUpdatedAt: String(h.symbolUpdatedAt || new Date().toISOString()),
 note: String(h.note || "记忆持仓").slice(0, 160),
 lots
-};
+}, extra);
 }).filter(Boolean);
 const feeCfg = body && body.feeConfig && typeof body.feeConfig === "object"
 ? {
@@ -146,7 +432,11 @@ costBasis: body && body.costBasis === "mwa" ? "mwa" : "diluted",
 feeConfig: feeCfg,
 holdings,
 stars: Array.isArray(body && body.stars) ? body.stars.map((s) => String(s).trim()).filter((s) => /^\d{6}$/.test(s)).slice(0, 120) : [],
-elderMode: Boolean(body && body.elderMode)
+elderMode: Boolean(body && body.elderMode),
+label: LEDGER_LABELS[account] || String((body && body.label) || "").slice(0, 32),
+accountProfile: isSmallJson(body && body.accountProfile, 8000) ? body.accountProfile : null,
+valueContracts: Array.isArray(body && body.valueContracts) && isSmallJson(body.valueContracts, 60000) ? body.valueContracts : [],
+floorHoldings: Array.isArray(body && body.floorHoldings) && isSmallJson(body.floorHoldings, 8000) ? body.floorHoldings : []
 };
 }
 async function handleQuotesProxy(url) {
@@ -202,9 +492,10 @@ return jsonResponse(seed);
 }
 try {
 const parsed = JSON.parse(raw);
-return jsonResponse(Object.assign({ schemaVersion: VERSION, account: acct }, parsed));
+return jsonResponse(migratePortfolioRecord(acct, parsed));
 } catch (_e) {
-return jsonResponse(defaultPortfolioPayload(acct));
+// 损坏的记录原样留在 KV 里等待人工恢复；绝不拿默认账本顶替，以免下一次保存把它覆盖掉。
+return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }, 500);
 }
 }
 if (request.method === "POST" || request.method === "PUT") {
@@ -214,18 +505,49 @@ body = await request.json();
 } catch (_e) {
 return jsonResponse({ ok: false, error: "invalid_json" }, 400);
 }
+if (!body || typeof body !== "object") return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+if (body.holdings !== undefined && !Array.isArray(body.holdings)) return jsonResponse({ ok: false, error: "invalid_holdings" }, 400);
 let prevRev = 0;
+let existingRaw = null;
+let existing = null;
 if (kv) {
-try {
-const existingRaw = await kv.get(primaryKey);
+existingRaw = await kv.get(primaryKey);
+// GET 会回落到旧键，写入时也要认它，否则旧记录会被新键永久遮住
+if (!existingRaw) existingRaw = await kv.get(legacyAltKey);
 if (existingRaw) {
-const existing = JSON.parse(existingRaw);
+try {
+existing = JSON.parse(existingRaw);
 prevRev = Number(existing.rev) || 0;
+} catch (_e) {
+return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }, 500);
 }
-} catch (_e) {}
 }
-const clean = sanitizePortfolioRecord(acct, body, prevRev);
-if (kv) await kv.put(primaryKey, JSON.stringify(clean));
+}
+const existingHoldings = existing && Array.isArray(existing.holdings) ? existing.holdings : [];
+// 请求体里没带的字段沿用已存值：旧版前端不认识 V10 字段，不能因此把它们抹掉。
+const merged = Object.assign({}, body);
+if (existing) {
+for (const k of ["holdings", "stars", "feeConfig", "costBasis", "elderMode", "accountProfile", "valueContracts", "floorHoldings"]) {
+if (merged[k] === undefined && existing[k] !== undefined) merged[k] = existing[k];
+}
+if (merged.accountProfile === null && existing.accountProfile) merged.accountProfile = existing.accountProfile;
+if (!LEDGER_LABELS[acct] && merged.label === undefined && existing.label) merged.label = existing.label;
+}
+// 扩展字段超限就整单拒收；静默清成空值等于替用户删数据
+if ((merged.accountProfile != null && !isSmallJson(merged.accountProfile, 8000)) ||
+(Array.isArray(merged.valueContracts) && !isSmallJson(merged.valueContracts, 60000)) ||
+(Array.isArray(merged.floorHoldings) && !isSmallJson(merged.floorHoldings, 8000))) {
+return jsonResponse({ ok: false, error: "extras_too_large", hint: "accountProfile/floorHoldings 上限 8KB，valueContracts 上限 60KB" }, 413);
+}
+const clean = sanitizePortfolioRecord(acct, merged, prevRev);
+// 以清洗后的结果为准：全是无效代码的列表清洗完也是空的
+if (clean.holdings.length === 0 && existingHoldings.length > 0 && body.confirmEmpty !== true) {
+return jsonResponse({ ok: false, error: "refuse_empty_overwrite", existingHoldings: existingHoldings.length, hint: "清空已有持仓需要显式传 confirmEmpty: true" }, 409);
+}
+if (kv) {
+if (existingRaw) await kv.put("acct-prev:" + acct, existingRaw);
+await kv.put(primaryKey, JSON.stringify(clean));
+}
 return jsonResponse(Object.assign({ ok: true }, clean));
 }
 return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
@@ -297,13 +619,30 @@ return jsonResponse({ ok: false, error: String(e2) }, 502);
 }
 }
 }
+function parseTencentKlineRows(rows) {
+return (Array.isArray(rows) ? rows : [])
+.map((a) => ({ d: String(a[0]), o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] }))
+.filter((b) => Number.isFinite(b.o) && Number.isFinite(b.c) && Number.isFinite(b.h) && Number.isFinite(b.l));
+}
 async function handleKline(url) {
 const code = url.searchParams.get("code") || "";
 const period = url.searchParams.get("period") || "day";
-const adj = url.searchParams.get("adj") || "qfq";
-const count = Math.min(240, Math.max(20, parseInt(url.searchParams.get("count") || "120", 10)));
-const sym = toMarketCode(code);
-if (!sym) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+// 4.1 之前的前端对指数发裸码 000001 / 000300；K 线接口对这两个歧义码按指数解析并在响应里标注，
+// 新前端一律发带前缀的规范符号，不依赖这条兼容分支。
+const inst = GuanChaoSymbols.resolveCanonicalSymbol(code, { ambiguousDefault: "index" });
+if (!inst.ok) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+const sym = inst.symbol;
+const identity = { code, symbol: sym, kind: inst.kind, ambiguous: inst.ambiguous };
+const start = url.searchParams.get("start");
+const end = url.searchParams.get("end");
+const ranged = Boolean(start || end);
+if (ranged && (!start || !end || !isIsoDate(start) || !isIsoDate(end) || start > end)) {
+return jsonResponse({ ok: false, error: "invalid_range" }, 400);
+}
+const count = ranged
+? 800
+: Math.min(240, Math.max(20, parseInt(url.searchParams.get("count") || "120", 10) || 120));
+const asOf = new Date().toISOString();
 try {
 if (period === "5d") {
 const fdUrl = `https://web.ifzq.gtimg.cn/appstock/app/day/query?code=${sym}`;
@@ -311,7 +650,7 @@ const r = await fetch(fdUrl);
 const j = await r.json();
 const stockData = j && j.data && j.data[sym];
 const days = (stockData && Array.isArray(stockData.data)) ? stockData.data : [];
-return jsonResponse({ ok: true, code, period: "5d", days });
+return jsonResponse(Object.assign({ ok: true }, identity, { period: "5d", days, asOf, source: "tencent_day_query" }));
 }
 if (/^(15m|30m|60m)$/.test(period)) {
 const mMap = { "15m": "m15", "30m": "m30", "60m": "m60" };
@@ -319,21 +658,205 @@ const mUrl = `https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${sym},${mMa
 const r = await fetch(mUrl);
 const j = await r.json();
 const rows = (j && j.data && j.data[sym] && j.data[sym][mMap[period]]) || [];
-const bars = rows.map((a) => ({ d: String(a[0]), o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] }));
-return jsonResponse({ ok: true, code, period, adj, bars });
+return jsonResponse(Object.assign({ ok: true }, identity, { period, adj: "none", bars: parseTencentKlineRows(rows), asOf, source: "tencent_mkline" }));
 }
 const pKey = period === "week" ? "week" : (period === "month" ? "month" : "day");
-const adjParam = adj === "hfq" ? "hfq" : (adj === "none" ? "" : "qfq");
-const fqUrl = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},${pKey},,,${count},${adjParam}`;
+const adjMode = GuanChaoSymbols.klineAdjFor(sym, url.searchParams.get("adj") || "qfq");
+const adjParam = adjMode === "none" ? "" : adjMode;
+const fqUrl = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},${pKey},${ranged ? start : ""},${ranged ? end : ""},${count},${adjParam}`;
 const r = await fetch(fqUrl);
 const j = await r.json();
 const node = j && j.data && j.data[sym];
 const fieldName = adjParam ? (adjParam + pKey) : pKey;
 const rows = (node && (node[fieldName] || node[pKey])) || [];
-const bars = rows.map((a) => ({ d: String(a[0]), o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] }));
-return jsonResponse({ ok: true, code, period: pKey, adj: adjParam || "none", bars });
+const payload = Object.assign({ ok: true }, identity, { period: pKey, adj: adjMode, bars: parseTencentKlineRows(rows), asOf, source: "tencent_fqkline" });
+if (ranged) payload.range = { start, end };
+return jsonResponse(payload);
 } catch (e) {
-return jsonResponse({ ok: false, error: String(e) }, 502);
+return jsonResponse(Object.assign({ ok: false }, identity, { error: String(e) }), 502);
+}
+}
+// ===================== 盘后 EOD 管线（GC-09） =====================
+// 两个时点（UTC cron）：北京 15:35 收盘落库；北京 05:15 兜底补抓并覆盖前一日修正值。
+const EOD_CRONS = [
+{ cron: "35 7 * * 1-5", beijing: "15:35", purpose: "A 股收盘后落库" },
+{ cron: "15 21 * * *", beijing: "05:15", purpose: "次日凌晨补抓与校正" }
+];
+const EOD_CORE = ["sh000001", "sz399001", "sz399006", "sh000300", "sh600176", "sh511990", "sh511880"];
+const EOD_MAX_PER_RUN = 40;
+const EOD_KEEP_BARS = 400;
+function eodKv(env) {
+return env && (env.PORTFOLIO_KV || env.LEDGER_KV) ? (env.PORTFOLIO_KV || env.LEDGER_KV) : null;
+}
+function eodResolve(code) {
+// 这里裸码一律是个股；指数必须带交易所前缀。
+const inst = GuanChaoSymbols.resolveCanonicalSymbol(code, { ambiguousDefault: "stock" });
+return inst && inst.ok ? inst : null;
+}
+async function eodFetchDaily(sym, count) {
+const adj = GuanChaoSymbols.klineAdjFor(sym, "qfq");
+const adjParam = adj === "none" ? "" : adj;
+const r = await fetch(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},day,,,${count},${adjParam}`);
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+const j = await r.json();
+const node = j && j.data && j.data[sym];
+const rows = (node && (node[adjParam ? adjParam + "day" : "day"] || node.day)) || [];
+const bars = parseTencentKlineRows(rows).filter((b) => b && isIsoDate(b.d) && b.c > 0);
+if (!bars.length) throw new Error("empty_bars");
+return { adj, bars };
+}
+function eodMergeBars(oldBars, newBars) {
+const byDate = new Map();
+(Array.isArray(oldBars) ? oldBars : []).forEach((b) => b && b.d && byDate.set(b.d, b));
+newBars.forEach((b) => byDate.set(b.d, b));
+return Array.from(byDate.values()).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)).slice(-EOD_KEEP_BARS);
+}
+async function eodReadJson(kv, key, fallback) {
+try {
+const raw = await kv.get(key);
+return raw ? JSON.parse(raw) : fallback;
+} catch (_e) {
+return fallback;
+}
+}
+async function eodStore(kv, inst, fetched, asOf) {
+const key = "eod:" + inst.symbol;
+const prev = await eodReadJson(kv, key, null);
+// 复权口径变了就不与旧序列混拼
+const base = prev && prev.adj === fetched.adj ? prev.bars : [];
+const bars = eodMergeBars(base, fetched.bars);
+const rec = { symbol: inst.symbol, kind: inst.kind, adj: fetched.adj, asOf, lastBarDate: bars[bars.length - 1].d, bars };
+await kv.put(key, JSON.stringify(rec));
+return rec;
+}
+async function eodCollectSymbols(kv) {
+const set = new Set(EOD_CORE);
+for (const acct of Object.keys(LEDGER_LABELS)) {
+const rec = await eodReadJson(kv, "acct:" + acct, null) || defaultPortfolioPayload(acct);
+const codes = [].concat((rec.holdings || []).map((h) => h && h.code), rec.stars || []);
+codes.forEach((c) => {
+const inst = eodResolve(c);
+if (inst) set.add(inst.symbol);
+});
+}
+(await eodReadJson(kv, "eod:watch", [])).forEach((s) => typeof s === "string" && /^[a-z]{2}\d{6}$/.test(s) && set.add(s));
+return Array.from(set);
+}
+async function runEodPipeline(env, cron, scheduledTime) {
+const kv = eodKv(env);
+if (!kv) return { ok: false, error: "kv_not_bound" };
+const asOf = new Date(Number.isFinite(scheduledTime) ? scheduledTime : Date.now()).toISOString();
+const all = await eodCollectSymbols(kv);
+// 超出单次子请求预算时轮转：核心标的每次都抓，其余按游标分批
+const core = all.slice(0, Math.min(all.length, EOD_MAX_PER_RUN));
+let batch = core;
+if (all.length > EOD_MAX_PER_RUN) {
+const rest = all.slice(EOD_CORE.length);
+const room = EOD_MAX_PER_RUN - EOD_CORE.length;
+const cursor = Number((await eodReadJson(kv, "eod:cursor", { i: 0 })).i) || 0;
+const start = cursor % rest.length;
+const pick = [];
+for (let i = 0; i < Math.min(room, rest.length); i++) pick.push(rest[(start + i) % rest.length]);
+batch = EOD_CORE.concat(pick);
+await kv.put("eod:cursor", JSON.stringify({ i: (start + room) % rest.length }));
+}
+let okCount = 0;
+const failed = [];
+for (const sym of batch) {
+const inst = GuanChaoSymbols.resolveCanonicalSymbol(sym, { ambiguousDefault: "stock" });
+try {
+const fetched = await eodFetchDaily(sym, 120);
+await eodStore(kv, inst, fetched, asOf);
+okCount++;
+} catch (e) {
+failed.push({ symbol: sym, error: String(e && e.message ? e.message : e) });
+}
+}
+const meta = { asOf, cron: cron || "manual", total: all.length, attempted: batch.length, ok: okCount, failed };
+await kv.put("eod:meta", JSON.stringify(meta));
+return Object.assign({ ok: true }, meta);
+}
+async function handleEod(url, env) {
+const kv = eodKv(env);
+if (url.pathname === "/api/eod/status") {
+const meta = kv ? await eodReadJson(kv, "eod:meta", null) : null;
+return jsonResponse({ ok: true, kvBound: Boolean(kv), meta, crons: EOD_CRONS });
+}
+const inst = eodResolve(url.searchParams.get("code") || "");
+if (!inst) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+const identity = { symbol: inst.symbol, kind: inst.kind };
+if (kv) {
+const rec = await eodReadJson(kv, "eod:" + inst.symbol, null);
+if (rec && Array.isArray(rec.bars) && rec.bars.length) {
+return jsonResponse(Object.assign({ ok: true }, identity, { adj: rec.adj, bars: rec.bars, asOf: rec.asOf, lastBarDate: rec.lastBarDate, source: "kv_eod" }));
+}
+}
+try {
+const fetched = await eodFetchDaily(inst.symbol, 120);
+const asOf = new Date().toISOString();
+let rec = { adj: fetched.adj, bars: fetched.bars, asOf, lastBarDate: fetched.bars[fetched.bars.length - 1].d };
+if (kv) {
+rec = await eodStore(kv, inst, fetched, asOf);
+const watch = await eodReadJson(kv, "eod:watch", []);
+if (Array.isArray(watch) && !watch.includes(inst.symbol)) {
+watch.push(inst.symbol);
+await kv.put("eod:watch", JSON.stringify(watch.slice(-200)));
+}
+}
+return jsonResponse(Object.assign({ ok: true }, identity, { adj: rec.adj, bars: rec.bars, asOf: rec.asOf, lastBarDate: rec.lastBarDate, source: "on_demand" }));
+} catch (e) {
+return jsonResponse(Object.assign({ ok: false }, identity, { bars: [], error: String(e && e.message ? e.message : e) }), 502);
+}
+}
+// ===================== 板块资金流（GC-20） =====================
+function numOrNull(v) {
+return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+async function handleBoards(url) {
+const kind = url.searchParams.get("kind") === "concept" ? "3" : "2";
+const upstream = "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=120&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m:90+t:" + kind + "&fields=f12,f14,f3,f62,f6,f8";
+try {
+const r = await fetch(upstream, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://data.eastmoney.com/" } });
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+const j = await r.json();
+const diff = j && j.data && Array.isArray(j.data.diff) ? j.data.diff : null;
+if (!diff) throw new Error("empty_payload");
+const items = diff.filter((x) => x && x.f12 && x.f14).map((x) => ({
+code: String(x.f12), name: String(x.f14), pct: numOrNull(x.f3), mainNetInflow: numOrNull(x.f62), amount: numOrNull(x.f6), turnover: numOrNull(x.f8)
+}));
+return jsonResponse({ ok: true, kind: kind === "3" ? "concept" : "industry", source: "eastmoney_clist", asOf: new Date().toISOString(), items }, 200, { "Cache-Control": "public, max-age=20" });
+} catch (e) {
+return jsonResponse({ ok: false, items: [], error: String(e && e.message ? e.message : e) }, 502);
+}
+}
+// 拥挤度原料：板块成交额 / 两市成交额（上证 + 深成）的逐日比例。分位在前端算，接口只给真实序列。
+async function emDailyAmounts(secid, lmt) {
+const u = "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + secid + "&klt=101&fqt=0&lmt=" + lmt + "&end=20500101&fields1=f1,f2,f3&fields2=f51,f57";
+const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://quote.eastmoney.com/" } });
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+const j = await r.json();
+const kl = j && j.data && Array.isArray(j.data.klines) ? j.data.klines : null;
+if (!kl) throw new Error("empty_payload");
+const out = new Map();
+kl.forEach((line) => {
+const parts = String(line).split(",");
+const amt = Number(parts[1]);
+if (isIsoDate(parts[0]) && Number.isFinite(amt) && amt > 0) out.set(parts[0], amt);
+});
+return out;
+}
+async function handleBoardCrowding(url) {
+const code = String(url.searchParams.get("code") || "").toUpperCase();
+if (!/^BK\d{4}$/.test(code)) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+try {
+const [board, sh, sz] = await Promise.all([emDailyAmounts("90." + code, 61), emDailyAmounts("1.000001", 61), emDailyAmounts("0.399001", 61)]);
+const dates = Array.from(board.keys()).filter((d) => sh.has(d) && sz.has(d)).sort();
+if (!dates.length) throw new Error("no_overlapping_dates");
+const shares = dates.map((d) => ({ d, share: board.get(d) / (sh.get(d) + sz.get(d)) }));
+const last = shares[shares.length - 1];
+return jsonResponse({ ok: true, code, asOf: new Date().toISOString(), lastDate: last.d, shareToday: last.share, shareHistory: shares.slice(0, -1).slice(-60).map((x) => x.share), source: "eastmoney_kline" }, 200, { "Cache-Control": "public, max-age=300" });
+} catch (e) {
+return jsonResponse({ ok: false, code, shareToday: null, shareHistory: [], error: String(e && e.message ? e.message : e) }, 502);
 }
 }
 async function handleDeals(url) {
@@ -413,6 +936,11 @@ return jsonResponse({ ok: false, items: [], error: String(e2) }, 502);
 }
 }
 export default {
+async scheduled(event, env, ctx) {
+const job = runEodPipeline(env, event && event.cron, event && event.scheduledTime);
+if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(job);
+return job;
+},
 async fetch(request, env) {
 if (request.method === "OPTIONS") {
 return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -430,7 +958,9 @@ refreshDefaultMs: 1000,
 defaultPollMs: 1000,
 kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
 assetsBound: Boolean(env && env.ASSETS),
-endpoints: ["/api/health", "/api/quotes", "/api/portfolio", "/api/global", "/api/kline", "/api/deals", "/api/flashes"],
+symbolResolver: GuanChaoSymbols.VERSION,
+podSchema: POD_SWING + "|" + POD_VALUE,
+endpoints: ["/api/health", "/api/quotes", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
 }
@@ -438,6 +968,9 @@ if (path === "/api/quotes") return handleQuotesProxy(url);
 if (path === "/api/portfolio") return handlePortfolioApi(request, url, env);
 if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);
+if (path === "/api/eod" || path === "/api/eod/status") return handleEod(url, env);
+if (path === "/api/boards/crowding") return handleBoardCrowding(url);
+if (path === "/api/boards") return handleBoards(url);
 if (path === "/api/deals") return handleDeals(url);
 if (path === "/api/flashes") return handleFlashes();
 if (path === "/elder" || path === "/elder/") {

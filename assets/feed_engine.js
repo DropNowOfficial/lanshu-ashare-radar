@@ -1,5 +1,16 @@
 "use strict";
 (function () {
+  // 证券身份只认 symbol_resolver.js 这一份实现：浏览器里它先于本文件加载，Node 里直接 require。
+  // 约定：裸 6 位码一律是个股/基金；指数必须带交易所前缀（sh000001、sz399001、sz399006、sh000300）。
+  const SYM = (typeof window !== "undefined" && window.GuanChaoSymbols)
+    || (typeof globalThis !== "undefined" && globalThis.GuanChaoSymbols)
+    || (typeof require === "function" ? require("./symbol_resolver.js") : null);
+  if (!SYM) throw new Error("feed_engine.js: symbol_resolver.js must be loaded first");
+  function isIndexSym(v) {
+    const r = SYM.resolveCanonicalSymbol(String(v == null ? "" : v).trim());
+    return r.ok && r.kind === "index";
+  }
+
   // Authoritative 2026-12-08 Regulatory Status & Ticker Disambiguation Registry (100% announcement-verified)
   const REGULATORY_LEDGER = {
     "000877": {
@@ -136,8 +147,8 @@
     const raw = String(code || "").trim();
     if (/^(sh|sz|bj)\d{6}$/i.test(raw)) return raw.toLowerCase();
     const c = LEGACY_CODE_REDIRECTS[raw] ? LEGACY_CODE_REDIRECTS[raw].targetCode : raw;
-    if (c === "000001" || c === "000300") return "sh" + c;
-    if (c === "399001" || c === "399006") return "sz" + c;
+    const sym = SYM.toTencentSymbol(c);
+    if (sym) return sym;
     if (/^(92|8|4)/.test(c)) return "bj" + c;
     if (/^(6|900|5)/.test(c)) return "sh" + c;
     return "sz" + c;
@@ -146,10 +157,10 @@
   function toEmSecid(code) {
     const raw = String(code || "").trim();
     const c = LEGACY_CODE_REDIRECTS[raw] ? LEGACY_CODE_REDIRECTS[raw].targetCode : raw;
-    if (c === "000001" || c === "000300") return "1." + c;
-    if (c === "399001" || c === "399006") return "0." + c;
+    const r = SYM.resolveCanonicalSymbol(c);
+    if (r.ok && r.emSecid) return r.emSecid;
     if (/^(92|8|4)/.test(c)) return "0." + c;
-    if (/^6/.test(c)) return "1." + c;
+    if (/^[65]/.test(c)) return "1." + c;
     return "0." + c;
   }
 
@@ -293,9 +304,9 @@
 
   function calcBoardLimits(code, name, prevClose) {
     if (!prevClose || prevClose <= 0) return { limitUp: null, limitDown: null, ratioPct: null, limitPct: null };
-    const c = String(code || "").trim();
-    const isIdx = ["000001", "399001", "399006", "000300"].includes(c);
-    if (isIdx) return { limitUp: null, limitDown: null, ratioPct: null, limitPct: null };
+    const cRaw = String(code || "").trim();
+    if (isIndexSym(cRaw)) return { limitUp: null, limitDown: null, ratioPct: null, limitPct: null };
+    const c = cRaw.replace(/^(sh|sz|bj)/i, "");
     const is30 = /^(92|8|4)/.test(c);
     const is20 = /^(300|301|302|688|689)/.test(c);
     const ratioPct = is30 ? 30 : (is20 ? 20 : 10);
@@ -351,6 +362,7 @@
     if (f.length < 35) return null;
     const name = (f[1] || "").trim();
     const code = (f[2] || sym.slice(2)).trim();
+    const key = SYM.stateKeyOf(sym) || code; // 指数 → sh000001；个股 → 000001。两者永不同键
     const price = parseFloat(f[3]);
     const prevClose = parseFloat(f[4]);
     const open = parseFloat(f[5]);
@@ -399,7 +411,7 @@
     const effPct = isPreOpen
       ? 0
       : (Number.isFinite(pct) ? pct : (prevClose > 0 ? ((effPrice / prevClose) - 1) * 100 : 0));
-    const isIdx = ["000001", "399001", "399006", "000300"].includes(code);
+    const isIdx = isIndexSym(sym);
 
     let avgPx = null;
     if (!isIdx && !isPreOpen && vol > 0) {
@@ -413,9 +425,9 @@
       }
     }
 
-    const lims = calcBoardLimits(code, name, prevClose);
-    const limitUp = (Number.isFinite(limitUpRaw) && limitUpRaw > 0) ? +limitUpRaw.toFixed(2) : lims.limitUp;
-    const limitDown = (Number.isFinite(limitDownRaw) && limitDownRaw > 0) ? +limitDownRaw.toFixed(2) : lims.limitDown;
+    const lims = calcBoardLimits(isIdx ? sym : code, name, prevClose);
+    const limitUp = (!isIdx && Number.isFinite(limitUpRaw) && limitUpRaw > 0) ? +limitUpRaw.toFixed(2) : lims.limitUp;
+    const limitDown = (!isIdx && Number.isFinite(limitDownRaw) && limitDownRaw > 0) ? +limitDownRaw.toFixed(2) : lims.limitDown;
 
     const totalBook = sumBid + sumAsk;
     const committeeDiff = hasRealBook ? (sumBid - sumAsk) : null;
@@ -434,6 +446,8 @@
 
     return {
       sym,
+      key,
+      kind: isIdx ? "index" : "stock",
       code,
       name,
       price: +effPrice.toFixed(2),
@@ -552,8 +566,9 @@
     const proto = window.location && window.location.protocol ? window.location.protocol : "";
     if (proto !== "https:" && proto !== "http:") throw new Error("non_http_origin");
     const host = (window.location && window.location.hostname) || "";
-    const isEdgeHost = host.endsWith(".pages.dev") || host.endsWith(".workers.dev") || host.includes("lanshu");
-    if (!isEdgeHost) {
+    // 自定义域名同样跑在 Worker 上，所以不再按域名白名单判断；只有纯静态托管（GitHub Pages）确定没有边缘接口。
+    const isStaticOnlyHost = host.endsWith(".github.io");
+    if (isStaticOnlyHost) {
       edge404Until = Date.now() + 3600000;
       throw new Error("non_edge_host");
     }
@@ -581,7 +596,7 @@
       const out = {};
       Object.keys(lines).forEach((sym) => {
         const parsed = parseTencentQuote(sym, lines[sym], "边缘极速L1");
-        if (parsed) out[parsed.code] = parsed;
+        if (parsed) out[parsed.key] = parsed;
       });
       if (Object.keys(out).length === 0) throw new Error("edge_empty");
       return out;
@@ -607,7 +622,7 @@
           try { delete window[key]; } catch (e) { window[key] = undefined; }
         }
         const parsed = parseTencentQuote(sym, rawVal, "腾讯实时L1");
-        if (parsed) results[parsed.code] = parsed;
+        if (parsed) results[parsed.key] = parsed;
       });
     }));
     if (Object.keys(results).length === 0) throw new Error("empty_tencent");
@@ -615,9 +630,14 @@
   }
 
   async function fetchBatchEastmoney(codes) {
-    const secids = Array.from(new Set(codes.map(toEmSecid))).join(",");
+    const secidToKey = {};
+    codes.forEach((c) => {
+      const sym = toTxSym(c);
+      secidToKey[toEmSecid(sym)] = SYM.stateKeyOf(sym) || String(c);
+    });
+    const secids = Object.keys(secidToKey).join(",");
     const cbName = "__emFeedCb_" + Date.now() + "_" + Math.floor(Math.random() * 999);
-    const url = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&fields=f2,f3,f4,f5,f6,f7,f8,f9,f10,f12,f14,f15,f16,f17,f18&secids=${secids}&cb=${cbName}`;
+    const url = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&fields=f2,f3,f4,f5,f6,f7,f8,f9,f10,f12,f13,f14,f15,f16,f17,f18&secids=${secids}&cb=${cbName}`;
     return new Promise((resolve, reject) => {
       if (typeof window === "undefined") {
         reject(new Error("no_window"));
@@ -646,19 +666,29 @@
           const price = parseFloat(item.f2);
           const prevClose = parseFloat(item.f18);
           if (!code || (!Number.isFinite(price) && !Number.isFinite(prevClose))) return;
+          // 东财只回 6 位码：必须连同市场号 f13 才能区分 1.000001（上证指数）与 0.000001（平安银行）
+          let stateKey = null;
+          if (item.f13 !== undefined && item.f13 !== null && item.f13 !== "") stateKey = secidToKey[String(item.f13) + "." + code] || null;
+          else {
+            const cands = ["1." + code, "0." + code].filter((sid) => secidToKey[sid]);
+            if (cands.length === 1) stateKey = secidToKey[cands[0]];
+          }
+          if (!stateKey) return; // 归属不明的行情宁可不要
+          const isIdx = isIndexSym(stateKey);
           const eff = Number.isFinite(price) && price > 0 ? price : prevClose;
           const effPrev = Number.isFinite(prevClose) ? prevClose : eff;
-          const lims = calcBoardLimits(code, item.f14 || "", effPrev);
+          const lims = calcBoardLimits(stateKey, item.f14 || "", effPrev);
           const vol = parseFloat(item.f5) || 0;
           const amt = parseFloat(item.f6) || 0;
           const openRaw = parseFloat(item.f17);
           const highRaw = parseFloat(item.f15);
           const lowRaw = parseFloat(item.f16);
           const isPreOpen = vol <= 0 && (!Number.isFinite(openRaw) || openRaw <= 0);
-          const isIdx = ["000001", "399001", "399006", "000300"].includes(code);
           const avgPx = (!isIdx && !isPreOpen && vol > 0 && amt > 0) ? +(amt / (vol * 100)).toFixed(2) : null;
-          out[code] = {
-            sym: toTxSym(code),
+          out[stateKey] = {
+            sym: toTxSym(stateKey),
+            key: stateKey,
+            kind: isIdx ? "index" : "stock",
             code,
             name: item.f14 || code,
             price: +eff.toFixed(2),
@@ -727,7 +757,7 @@
 
   async function fetchRecentTicksTencent(code, prevClose) {
     const c = String(code || "").trim();
-    if (["000001", "399001", "399006", "000300", "688121"].includes(c)) return [];
+    if (isIndexSym(c) || c === "688121") return [];
     const sym = toTxSym(c);
     const varKey = "v_detail_data_" + sym;
     const url = `https://stock.gtimg.cn/data/index.php?appn=detail&action=data&c=${sym}&p=0&_=${Date.now()}`;
@@ -940,7 +970,7 @@
     const node = payload && payload.data && payload.data[sym];
     const arr = node && node.data && Array.isArray(node.data.data) ? node.data.data : [];
     const rawDate = String((node && node.data && node.data.date) || "");
-    const dateStr = rawDate.length === 8 ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}` : (rawDate || "2026-12-08");
+    const dateStr = rawDate.length === 8 ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}` : rawDate;
     const qt = node && node.qt && node.qt[sym];
     const prevClose = qt && qt[4] ? parseFloat(qt[4]) : 0;
     let cumVol = 0;
@@ -972,79 +1002,115 @@
     return { date: dateStr, prevClose, points: pts, live: true };
   }
 
-  async function fetchDailyKline(code, count, period, adj) {
-    const sym = toTxSym(code);
-    const n = count || 120;
-    const per = period || "day";
-    const adjMode = adj || "qfq";
-    if (typeof window !== "undefined" && typeof fetch === "function" && window.location && /^https?:/.test(window.location.protocol)) {
-      try {
-        const edgeUrl = `${window.location.origin}/api/kline?code=${encodeURIComponent(code)}&period=${encodeURIComponent(per)}&adj=${encodeURIComponent(adjMode)}&count=${n}`;
-        const r = await fetch(edgeUrl);
-        if (r.ok) {
-          const j = await r.json();
-          if (j && j.ok && Array.isArray(j.bars) && j.bars.length > 0) {
-            const isIdxE = ["000001", "399001", "399006", "000300"].includes(String(code));
-            const eBars = j.bars.map((b) => Object.assign({}, b, { ma5: null, ma10: null, ma20: null, ma50: null, ma60: null }));
-            for (let i = 0; i < eBars.length; i++) {
-              if (i >= 4) { let s = 0; for (let k = i - 4; k <= i; k++) s += eBars[k].c; eBars[i].ma5 = +(s / 5).toFixed(2); }
-              if (i >= 9) { let s = 0; for (let k = i - 9; k <= i; k++) s += eBars[k].c; eBars[i].ma10 = +(s / 10).toFixed(2); }
-              if (i >= 19) { let s = 0; for (let k = i - 19; k <= i; k++) s += eBars[k].c; eBars[i].ma20 = +(s / 20).toFixed(2); }
-              if (i >= 49) { let s = 0; for (let k = i - 49; k <= i; k++) s += eBars[k].c; eBars[i].ma50 = +(s / 50).toFixed(2); }
-              if (isIdxE && i >= 59) { let s = 0; for (let k = i - 59; k <= i; k++) s += eBars[k].c; eBars[i].ma60 = +(s / 60).toFixed(2); }
-            }
-            return eBars;
-          }
-        }
-      } catch (_e) {}
-    }
-    const varName = "__txDay_" + sym + "_" + Date.now();
-    const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},day,,,${n},qfq&_var=${varName}`;
-    await injectScript(url, "utf-8", 4500);
-    const payload = typeof window !== "undefined" ? window[varName] : null;
-    if (typeof window !== "undefined" && varName in window) {
-      try { delete window[varName]; } catch (e) { window[varName] = undefined; }
-    }
-    const node = payload && payload.data && payload.data[sym];
-    const raw = (node && (node.qfqday || node.day)) || [];
-    if (!Array.isArray(raw) || raw.length === 0) throw new Error("empty_kline");
-    const isIdx = ["000001", "399001", "399006", "000300"].includes(String(code));
-    const bars = raw.map((r) => ({
-      d: r[0],
-      o: parseFloat(r[1]),
-      c: parseFloat(r[2]),
-      h: parseFloat(r[3]),
-      l: parseFloat(r[4]),
-      v: parseFloat(r[5]) || 0,
-      ma5: null,
-      ma10: null,
-      ma20: null,
-      ma50: null,
-      ma60: null
-    }));
+  function withMovingAverages(rawBars, isIdx) {
+    const bars = rawBars.map((b) => Object.assign({}, b, { ma5: null, ma10: null, ma20: null, ma50: null, ma60: null }));
+    const avg = (i, n) => {
+      let sum = 0;
+      for (let k = i - n + 1; k <= i; k++) sum += bars[k].c;
+      return +(sum / n).toFixed(2);
+    };
     for (let i = 0; i < bars.length; i++) {
-      if (i >= 4) {
-        let s = 0; for (let k = i - 4; k <= i; k++) s += bars[k].c;
-        bars[i].ma5 = +(s / 5).toFixed(2);
-      }
-      if (i >= 9) {
-        let s = 0; for (let k = i - 9; k <= i; k++) s += bars[k].c;
-        bars[i].ma10 = +(s / 10).toFixed(2);
-      }
-      if (i >= 19) {
-        let s = 0; for (let k = i - 19; k <= i; k++) s += bars[k].c;
-        bars[i].ma20 = +(s / 20).toFixed(2);
-      }
-      if (i >= 49) {
-        let s = 0; for (let k = i - 49; k <= i; k++) s += bars[k].c;
-        bars[i].ma50 = +(s / 50).toFixed(2);
-      }
-      if (isIdx && i >= 59) {
-        let s = 0; for (let k = i - 59; k <= i; k++) s += bars[k].c;
-        bars[i].ma60 = +(s / 60).toFixed(2);
-      }
+      if (i >= 4) bars[i].ma5 = avg(i, 5);
+      if (i >= 9) bars[i].ma10 = avg(i, 10);
+      if (i >= 19) bars[i].ma20 = avg(i, 20);
+      if (i >= 49) bars[i].ma50 = avg(i, 50);
+      if (isIdx && i >= 59) bars[i].ma60 = avg(i, 60);
     }
     return bars;
+  }
+
+  /* 两道闸门，过不去就抛错，绝不把来路不明的K线交给画图层：
+   *   1) 身份：4.1 边缘会回写 symbol/kind，与请求不符 → instrument_mismatch
+   *   2) 合理性：非法价格、日线序列内超门限跳变（指数 12% / 个股 35%）、末根收盘偏离基准收盘 → sanity_gate */
+  function gateKlinePayload(sym, payload, opts) {
+    const ident = SYM.resolveCanonicalSymbol(sym);
+    const same = SYM.assertSameInstrument(sym, payload || {});
+    if (!same.ok) throw new Error("instrument_mismatch: 请求 " + sym + "，返回 " + (same.got || "未知证券"));
+    const gate = SYM.sanityGateBars(payload && payload.bars, {
+      kind: ident.kind,
+      period: (opts && opts.period) || "day",
+      refClose: opts && opts.refClose,
+      allowJump: opts && opts.allowJump
+    });
+    if (!gate.ok) throw new Error("sanity_gate: " + gate.reason + " · " + gate.detail);
+    return gate;
+  }
+
+  const DWM_PERIODS = ["day", "week", "month"];
+
+  /* 任意周期K线（日/周/月 + 15/30/60 分钟），只走本站边缘接口；过两道闸门后返回 { bars, period, adj, source, asOf }。 */
+  async function fetchPeriodBars(code, period, adj, count, opts) {
+    const sym = toTxSym(code);
+    const ident = SYM.resolveCanonicalSymbol(sym);
+    if (!ident.ok) throw new Error("invalid_code");
+    const per = period || "day";
+    const adjMode = SYM.klineAdjFor(sym, adj || "qfq");
+    if (!(typeof window !== "undefined" && typeof fetch === "function" && window.location && /^https?:/.test(window.location.protocol))) {
+      throw new Error("edge_unavailable");
+    }
+    const url = `${window.location.origin}/api/kline?code=${encodeURIComponent(sym)}&period=${encodeURIComponent(per)}&adj=${encodeURIComponent(adjMode)}&count=${count || 120}`;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error("edge_http_" + r.status);
+    const j = await r.json();
+    if (!j || !j.ok) throw new Error("edge_" + ((j && j.error) || "bad_payload"));
+    if (per === "5d") {
+      const same = SYM.assertSameInstrument(sym, j);
+      if (!same.ok) throw new Error("instrument_mismatch: 请求 " + sym + "，返回 " + (same.got || "未知证券"));
+      if (!Array.isArray(j.days) || !j.days.length) throw new Error("empty_kline");
+      return { days: j.days, period: per, adj: adjMode, source: j.source || "edge", asOf: j.asOf || null, symbol: sym, kind: ident.kind };
+    }
+    if (!Array.isArray(j.bars) || !j.bars.length) throw new Error("empty_kline");
+    gateKlinePayload(sym, j, { period: per, refClose: opts && opts.refClose, allowJump: opts && opts.allowJump });
+    return {
+      bars: withMovingAverages(j.bars, ident.kind === "index"),
+      period: per,
+      adj: adjMode,
+      source: j.source || "edge",
+      asOf: j.asOf || null,
+      symbol: sym,
+      kind: ident.kind
+    };
+  }
+
+  async function fetchDailyKline(code, count, period, adj, opts) {
+    const sym = toTxSym(code);
+    const ident = SYM.resolveCanonicalSymbol(sym);
+    const isIdx = ident.ok && ident.kind === "index";
+    const n = count || 120;
+    const per = period || "day";
+    const adjMode = SYM.klineAdjFor(sym, adj || "qfq");
+    let edgeRejection = null;
+    try {
+      return (await fetchPeriodBars(sym, per, adjMode, n, opts)).bars;
+    } catch (err) {
+      // 边缘不可用可以退到腾讯直连；但若是闸门拒收，直连也失败时要把真正的原因报出去
+      if (/^(instrument_mismatch|sanity_gate)/.test(String(err && err.message))) edgeRejection = err;
+    }
+    try {
+      if (DWM_PERIODS.indexOf(per) < 0) throw new Error("direct_period_unsupported");
+      const varName = "__txDay_" + sym + "_" + Date.now();
+      const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},${per},,,${n},${adjMode === "none" ? "" : adjMode}&_var=${varName}`;
+      await injectScript(url, "utf-8", 4500);
+      const payload = typeof window !== "undefined" ? window[varName] : null;
+      if (typeof window !== "undefined" && varName in window) {
+        try { delete window[varName]; } catch (e) { window[varName] = undefined; }
+      }
+      const node = payload && payload.data && payload.data[sym];
+      const raw = (node && ((adjMode !== "none" && node[adjMode + per]) || node[per])) || [];
+      if (!Array.isArray(raw) || raw.length === 0) throw new Error("empty_kline");
+      const bars = raw.map((r) => ({
+        d: r[0],
+        o: parseFloat(r[1]),
+        c: parseFloat(r[2]),
+        h: parseFloat(r[3]),
+        l: parseFloat(r[4]),
+        v: parseFloat(r[5]) || 0
+      }));
+      gateKlinePayload(sym, { bars }, { period: per, refClose: opts && opts.refClose, allowJump: opts && opts.allowJump });
+      return withMovingAverages(bars, isIdx);
+    } catch (err2) {
+      throw edgeRejection || err2;
+    }
   }
 
   const exported = {
@@ -1066,7 +1132,11 @@
     fetchRecentTicksTencent,
     createSingleFlightQuoteScheduler,
     fetchIntradayMinute,
-    fetchDailyKline
+    fetchDailyKline,
+    fetchPeriodBars,
+    gateKlinePayload,
+    withMovingAverages,
+    isIndexSym
   };
 
   if (typeof window !== "undefined") window.LanShuFeed = exported;
