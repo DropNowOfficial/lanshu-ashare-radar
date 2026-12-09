@@ -1,4 +1,11 @@
 "use strict";
+// 回归套件只要求"不低于本套件对应版本"，避免每次发版都要回头改白名单。
+function verAtLeast(v, min) {
+  const a = String(v || "").split(".").map(Number), b = String(min).split(".").map(Number);
+  if (a.length !== 3 || a.some((n) => !Number.isInteger(n))) return false;
+  for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] > b[i]; }
+  return true;
+}
 const fs = require("fs");
 const path = require("path");
 const { pathToFileURL } = require("url");
@@ -274,7 +281,7 @@ async function runV32Suite() {
     // /api/health
     const hResp = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/api/health"), mockEnv);
     const hJson = await hResp.json();
-    check(hResp.status === 200 && hJson.ok && ["3.2.0", "3.3.0", "3.4.0"].includes(hJson.version) && hJson.refreshDefaultMs === 1000 && hJson.kvBound && hJson.assetsBound, "/api/health must report v3.2.0, 1000ms default, KV & ASSETS bound");
+    check(hResp.status === 200 && hJson.ok && verAtLeast(hJson.version, "3.2.0") && hJson.refreshDefaultMs === 1000 && hJson.kvBound && hJson.assetsBound, "/api/health must report v3.2.0, 1000ms default, KV & ASSETS bound");
 
     // /api/portfolio initial seed on acct:lanshu-master
     const g1 = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/api/portfolio?account=lanshu-master"), mockEnv);

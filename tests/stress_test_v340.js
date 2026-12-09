@@ -1,5 +1,12 @@
 #!/usr/bin/env node
 "use strict";
+// 回归套件只要求"不低于本套件对应版本"，避免每次发版都要回头改白名单。
+function verAtLeast(v, min) {
+  const a = String(v || "").split(".").map(Number), b = String(min).split(".").map(Number);
+  if (a.length !== 3 || a.some((n) => !Number.isInteger(n))) return false;
+  for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] > b[i]; }
+  return true;
+}
 /* 澜枢 A 股波段雷达 v3.4.0 全量自动化端到端压测套件
  * 覆盖：
  * 1. worker.js === _worker.js 字节级一致性与 VERSION = 3.4.0 契约；
@@ -28,12 +35,12 @@ function ok(cond, msg) {
 async function run() {
   // Round 1: Tri-Target Source & Worker Byte Identity
   const ver = fs.readFileSync(path.join(ROOT, "VERSION"), "utf8").trim();
-  ok(ver === "3.4.0", `VERSION must be 3.4.0, got ${ver}`);
+  ok(verAtLeast(ver, "3.4.0"), `VERSION must be >= 3.4.0, got ${ver}`);
 
   const workerA = fs.readFileSync(path.join(ROOT, "worker.js"), "utf8");
   const workerB = fs.readFileSync(path.join(ROOT, "_worker.js"), "utf8");
   ok(workerA === workerB, "worker.js and _worker.js MUST be 100% byte-identical so workers.dev and pages.dev never diverge");
-  ok(workerA.includes('const VERSION = "3.4.0";'), "worker.js VERSION constant is 3.4.0");
+  ok(workerA.includes(`const VERSION = "${ver}";`), "worker.js VERSION constant matches VERSION file");
 
   // Round 2: Full 57-Stock 2026-12-09 Real OHLCV Dataset Integrity
   const ctx = {
@@ -68,9 +75,9 @@ async function run() {
   const RA = ctx.window.LanShuRegimeAdvisor;
   const MAE = ctx.window.MacroAuctionEngine;
 
-  ok(SQ && SQ.VERSION === "3.4.0", "SwingQuantEngine v3.4.0 loaded");
-  ok(RA && RA.version === "3.4.0", "LanShuRegimeAdvisor v3.4.0 loaded");
-  ok(MAE && MAE.VERSION === "3.4.0", "MacroAuctionEngine v3.4.0 loaded");
+  ok(SQ && verAtLeast(SQ.VERSION, "3.4.0"), "SwingQuantEngine v3.4.0 loaded");
+  ok(RA && verAtLeast(RA.version, "3.4.0"), "LanShuRegimeAdvisor v3.4.0 loaded");
+  ok(MAE && verAtLeast(MAE.VERSION, "3.4.0"), "MacroAuctionEngine v3.4.0 loaded");
   ok(ds.watchlist.length === 57, `Expanded watchlist has 57 stocks (51 + 6 theme leaders), got ${ds.watchlist.length}`);
   ok(ds.sse_latest.date === "2026-12-09" && ds.sse_latest.close === 3635.07, "SSE baseline updated to 2026-12-09 3635.07");
 
