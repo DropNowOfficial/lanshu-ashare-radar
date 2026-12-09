@@ -1,4 +1,4 @@
-const VERSION = "4.0.0";
+const VERSION = "4.1.0";
 const CORS_HEADERS = {
 "Access-Control-Allow-Origin": "*",
 "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",

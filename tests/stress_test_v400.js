@@ -14,11 +14,11 @@ function ok(cond, msg) {
 async function run() {
   // 1. Version & Worker parity
   const ver = fs.readFileSync(path.join(ROOT, "VERSION"), "utf8").trim();
-  ok(ver === "4.0.0", "VERSION is 4.0.0");
+  ok(ver === "4.1.0", "VERSION is 4.1.0");
   const w1 = fs.readFileSync(path.join(ROOT, "worker.js"), "utf8");
   const w2 = fs.readFileSync(path.join(ROOT, "_worker.js"), "utf8");
   ok(w1 === w2, "worker.js === _worker.js byte-for-byte");
-  ok(w1.includes('const VERSION = "4.0.0";') && w1.includes('brand: "观潮 · A股波段雷达"'), "Worker exposes 4.0.0 & 观潮 brand");
+  ok(w1.includes('const VERSION = "4.1.0";') && w1.includes('brand: "观潮 · A股波段雷达"'), "Worker exposes 4.1.0 & 观潮 brand");
 
   // 2. HTML rebrand & Portfolio vs Risk separation
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
@@ -84,7 +84,7 @@ async function run() {
   const SQ = ctx.window.SwingQuantEngine;
   const ds = ctx.window.RAW_DATASET;
   const RA = ctx.window.LanShuRegimeAdvisor;
-  ok(SQ.VERSION === "4.0.0", "SwingQuantEngine VERSION is 4.0.0");
+  ok(SQ.VERSION === "4.1.0", "SwingQuantEngine VERSION is 4.1.0");
   const matrix = SQ.computeThemeRotationMatrix(ds.watchlist, ds.stock_bars, {
     "002081": { code: "002081", shares: 2000, availableShares: 2000, cost: 4.48 },
     "000400": { code: "000400", shares: 300, availableShares: 300, cost: 26.29 }

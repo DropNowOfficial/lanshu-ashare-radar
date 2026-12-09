@@ -697,7 +697,7 @@
       m(!1, !1));
   }
   ((window.GuanChaoCoach = {
-    VERSION: "4.0.0",
+    VERSION: "4.1.0",
     TOUR_STEPS: e,
     GLOSSARY: o,
     PAGE_GUIDES: t,
