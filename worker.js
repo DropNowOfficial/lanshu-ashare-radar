@@ -1,8 +1,8 @@
-// Unified Cloudflare Edge Runtime (Workers Static Assets + Cloudflare Pages _worker.js) — LanShu Radar v3.3.0
+// Unified Cloudflare Edge Runtime (Workers Static Assets + Cloudflare Pages _worker.js) — LanShu Radar v3.4.0
 // Zero GitHub origin dependency · /api/quotes GBK->UTF-8 1s Edge Proxy · /api/portfolio Dual-Key Lossless KV Sync
 // v3.3.0 Additions: /api/global (Eastmoney + Yahoo Edge Fallback) · /api/kline (Multi-period & 5d & Adj) · /api/deals (L1 Ticks) · /api/flashes (CLS + Sina 7x24 Fallback)
 
-const VERSION = "3.3.0";
+const VERSION = "3.4.0";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
