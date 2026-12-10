@@ -12,6 +12,12 @@ KILLED    unit_theme_board.js                      炸板率 ≥ 40% 算陷阱
 KILLED    unit_theme_board.js                      拥挤度 > 90 算陷阱
 KILLED    unit_theme_board.js                      备用源不带行业时家数不能读成 0
 KILLED    unit_theme_board.js                      主线只出前 5
+KILLED    unit_kv_replay.js                        baseRev / expectedRev 落后必须 412
+KILLED    unit_kv_replay.js                        空持仓覆盖非空账本必须 409
+KILLED    unit_kv_replay.js                        分笔一条都不能丢
+KILLED    unit_kv_replay.js                        已实现盈亏不能被写回时抹零
+KILLED    unit_kv_replay.js                        价值合约字段不能被写回时清空
+KILLED    unit_kv_replay.js                        金字塔协议字段不能被写回时丢掉
 KILLED    unit_quant_lab.js                        绿灯要求净胜率 ≥ 55%
 KILLED    unit_quant_lab.js                        扣费后亏钱必须红灯
 KILLED    unit_quant_lab.js                        11 日禁运写进说明
@@ -29,4 +35,4 @@ KILLED    unit_worker_v410.js                      expectedRev 兼容别名
 KILLED    run_all.js --only unit_statechart.js     断言数低于登记下限必须失败
 KILLED    unit_no_personal_data.js                 默认账本模板必须是空持仓
 
-27 / 27 个变异被对应套件拦下，0 个漏网
+33 / 33 个变异被对应套件拦下，0 个漏网
