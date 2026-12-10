@@ -21,6 +21,7 @@ KILLED    unit_expect_snapshot.js                  撤单陷阱的结论文字
 KILLED    unit_vault_client.js                     代次围栏：切换用户后在途请求作废
 KILLED    unit_vault_client.js                     401 必须清本机账本缓存
 KILLED    unit_vault_client.js                     切换用户代次 +1
+KILLED    unit_vault_client.js                     锁定后才回来的旧请求不能把状态改回已解锁
 KILLED    unit_worker_v410.js                      baseRev 落后 → 412
 KILLED    unit_worker_v410.js                      防空覆盖 → 409
 KILLED    unit_worker_vault.js                     口令不对 → 401
@@ -28,4 +29,4 @@ KILLED    unit_worker_v410.js                      expectedRev 兼容别名
 KILLED    run_all.js --only unit_statechart.js     断言数低于登记下限必须失败
 KILLED    unit_no_personal_data.js                 默认账本模板必须是空持仓
 
-26 / 26 个变异被对应套件拦下，0 个漏网
+27 / 27 个变异被对应套件拦下，0 个漏网

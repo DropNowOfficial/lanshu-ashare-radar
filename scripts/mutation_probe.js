@@ -25,6 +25,13 @@ const M = [
   [K, "CROWD_PCT: 90", "CROWD_PCT: 99", "unit_theme_board.js", "拥挤度 > 90 算陷阱"],
   [K, "var sess = live && !live.degraded ? live : null;", "var sess = live;", "unit_theme_board.js", "备用源不带行业时家数不能读成 0"],
   [K, "MAIN: 5, TRAPS: 3", "MAIN: 9, TRAPS: 3", "unit_theme_board.js", "主线只出前 5"],
+  // 云端账本：无损、412、409（回放套件守）
+  ["worker.js", "if (existing && baseRev !== null && baseRev < prevRev) {", "if (false) {", "unit_kv_replay.js", "baseRev / expectedRev 落后必须 412"],
+  ["worker.js", "clean.holdings.length === 0 && existingHoldings.length > 0 && body.confirmEmpty !== true", "clean.holdings.length === 0 && existingHoldings.length > 99 && body.confirmEmpty !== true", "unit_kv_replay.js", "空持仓覆盖非空账本必须 409"],
+  ["worker.js", "const lots = Array.isArray(h.lots) ? h.lots.slice(-50) : [];", "const lots = Array.isArray(h.lots) ? h.lots.slice(-1) : [];", "unit_kv_replay.js", "分笔一条都不能丢"],
+  ["worker.js", "realizedPnlCents: Number.isFinite(Number(h.realizedPnlCents)) ? Math.round(Number(h.realizedPnlCents)) : 0,", "realizedPnlCents: 0,", "unit_kv_replay.js", "已实现盈亏不能被写回时抹零"],
+  ["worker.js", "valueContracts: Array.isArray(body && body.valueContracts) && isSmallJson(body.valueContracts, 60000) ? body.valueContracts : [],", "valueContracts: [],", "unit_kv_replay.js", "价值合约字段不能被写回时清空"],
+  ["worker.js", "if (isSmallJson(h.pyramid, 4000)) extra.pyramid = h.pyramid;", "", "unit_kv_replay.js", "金字塔协议字段不能被写回时丢掉"],
   // 量化灯
   [K, "WIN_GREEN: 55", "WIN_GREEN: 50", "unit_quant_lab.js", "绿灯要求净胜率 ≥ 55%"],
   [K, "var lose = win < LAB.WIN_RED || med <= 0;", "var lose = false;", "unit_quant_lab.js", "扣费后亏钱必须红灯"],
