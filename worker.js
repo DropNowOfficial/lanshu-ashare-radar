@@ -254,115 +254,142 @@ function normalizePod(v) {
 return v === POD_VALUE ? POD_VALUE : POD_SWING;
 }
 const LEDGER_LABELS = { "lanshu-master": "主理人实战账本", "family-elder": "外婆/家人关爱账本" };
-function familyPortfolioPayload(account) {
-return {
-schemaVersion: VERSION,
-account,
-label: LEDGER_LABELS["family-elder"],
-rev: 1,
-updatedAt: "2026-12-09T00:00:00.000Z",
-costBasis: "diluted",
-feeConfig: { commRate: 0.00025, waiveMin5: false },
-holdings: [
-{
-code: "688008",
-name: "澜起科技",
-pod: POD_SWING,
-shares: 0,
-totalShares: 0,
-availableShares: 0,
-lockedBuyShares: 0,
-cost: 0,
-bareAvgYuan: 0,
-mwaCostPoolCents: 0,
-buyCostPoolCents: 0,
-cycleBuyCostCents: 0,
-cycleSellNetCents: 0,
-cycleDivNetCents: 0,
-realizedPnlCents: 0,
-symbolUpdatedAt: "2026-12-09T00:00:00.000Z",
-note: "家人代盯持仓 · 股数与成本待登记",
-lots: []
-}
-],
-stars: ["688008"],
-elderMode: true
-};
-}
 function defaultPortfolioPayload(account) {
-if (account === "family-elder") return familyPortfolioPayload(account);
 return {
 schemaVersion: VERSION,
 account,
 label: LEDGER_LABELS[account] || "",
-rev: 1,
-updatedAt: "2026-12-08T18:30:00.000Z",
+rev: 0,
+updatedAt: new Date(Date.now()).toISOString(),
 costBasis: "diluted",
 feeConfig: { commRate: 0.00025, waiveMin5: false },
-holdings: [
-{
-code: "002081",
-name: "金螳螂",
-pod: POD_SWING,
-shares: 2000,
-totalShares: 2000,
-availableShares: 2000,
-lockedBuyShares: 0,
-cost: 4.48,
-bareAvgYuan: 4.48,
-mwaCostPoolCents: 896000,
-buyCostPoolCents: 896000,
-cycleBuyCostCents: 896000,
-cycleSellNetCents: 0,
-cycleDivNetCents: 0,
-realizedPnlCents: 0,
-symbolUpdatedAt: "2026-12-08T17:15:02.701Z",
-note: "默认记忆持仓 · 建筑装饰公装龙头（券商成本锚点 4.48 元）",
-lots: [
-{
-id: "lot-jtl-1",
-ts: "2026-12-05 14:50",
-type: "ANCHOR",
-shares: 2000,
-priceCents: 448,
-feeCents: 500,
-totalCents: 896000,
-note: "初始记忆底仓 2,000 股 @ 4.48 元（含佣金校准锚点）"
-}
-]
-},
-{
-code: "000400",
-name: "许继电气",
-pod: POD_SWING,
-shares: 300,
-totalShares: 300,
-availableShares: 300,
-lockedBuyShares: 0,
-cost: 26.29,
-bareAvgYuan: 26.24,
-mwaCostPoolCents: 788700,
-buyCostPoolCents: 788700,
-cycleBuyCostCents: 788700,
-cycleSellNetCents: 0,
-cycleDivNetCents: 0,
-realizedPnlCents: 0,
-symbolUpdatedAt: "2026-12-08T17:15:02.701Z",
-note: "3笔100股碎单含3×¥5底佣垫高+0.05元/股至26.29元（整笔保本26.32元）",
-lots: [
-{ id: "lot-xj-1", ts: "2026-12-08 09:42", type: "BUY", shares: 100, priceCents: 2642, feeCents: 500, totalCents: 264700, note: "提醒位首笔试错买入（触发¥5保底佣金）" },
-{ id: "lot-xj-2", ts: "2026-12-08 10:38", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "回踩 26.15 元第一笔加仓（触发¥5保底佣金）" },
-{ id: "lot-xj-3", ts: "2026-12-08 14:22", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "回踩 26.15 元第二笔加仓（触发¥5保底佣金）" }
-]
-}
-],
-stars: ["300760", "600941", "601857", "000333", "688981", "688008", "002081", "000400"],
+holdings: [],
+stars: [],
 elderMode: false
 };
 }
+const REGISTRY_ACCOUNT = "__registry";
+const REGISTRY_KEY = "acct:" + REGISTRY_ACCOUNT;
+const LEGACY_ACCOUNTS = Object.keys(LEDGER_LABELS);
 function sanitizeAccountKey(raw) {
 const cleaned = String(raw || "lanshu-master").trim().replace(/[^a-zA-Z0-9_\-]/g, "").slice(0, 48);
 return cleaned || "lanshu-master";
+}
+function yuanOrNull(v) {
+return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1e12 ? Math.round(v) : null;
+}
+function userFromRecord(key, rec) {
+const prof = rec && rec.accountProfile && typeof rec.accountProfile === "object" ? rec.accountProfile : null;
+const holdings = rec && Array.isArray(rec.holdings) ? rec.holdings : [];
+const cents = prof && typeof prof.principalCents === "number" ? prof.principalCents : null;
+const starPerm = prof && prof.permissions && typeof prof.permissions.STAR === "boolean" ? prof.permissions.STAR : null;
+return {
+key,
+label: String((rec && rec.label) || LEDGER_LABELS[key] || key).slice(0, 24),
+capitalYuan: cents === null ? null : yuanOrNull(cents / 100),
+star688: starPerm !== null ? starPerm : holdings.some((h) => h && /^688/.test(String(h.code || "")) && Number(h.shares) > 0),
+elderMode: Boolean(rec && rec.elderMode),
+archived: false,
+createdAt: String((rec && rec.updatedAt) || new Date(Date.now()).toISOString())
+};
+}
+async function discoverAccounts(kv) {
+if (typeof kv.list !== "function") return LEGACY_ACCOUNTS.slice();
+const found = [];
+let cursor;
+for (let page = 0; page < 5; page++) {
+const res = await kv.list(cursor ? { prefix: "acct:", cursor } : { prefix: "acct:" });
+((res && res.keys) || []).forEach((k) => found.push(String(k.name).slice(5)));
+if (!res || res.list_complete || !res.cursor) break;
+cursor = res.cursor;
+}
+return found.filter((k) => k && k !== REGISTRY_ACCOUNT && sanitizeAccountKey(k) === k);
+}
+async function loadRegistry(kv) {
+const raw = await kv.get(REGISTRY_KEY);
+if (raw) {
+try {
+const reg = JSON.parse(raw);
+if (reg && Array.isArray(reg.users)) return reg;
+} catch (_e) {}
+const bad = new Error("registry_corrupt");
+bad.status = 500;
+throw bad;
+}
+const users = [];
+for (const key of await discoverAccounts(kv)) {
+const rec = await eodReadJson(kv, "acct:" + key, null);
+if (rec && typeof rec === "object") users.push(userFromRecord(key, rec));
+}
+const rank = (k) => (LEGACY_ACCOUNTS.includes(k) ? LEGACY_ACCOUNTS.indexOf(k) : LEGACY_ACCOUNTS.length);
+users.sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key));
+const reg = { v: 1, rev: 1, updatedAt: new Date(Date.now()).toISOString(), users };
+await kv.put(REGISTRY_KEY, JSON.stringify(reg));
+return reg;
+}
+function registryView(reg, env, extra) {
+return Object.assign({ ok: true, rev: reg.rev, updatedAt: reg.updatedAt, vaultLock: vaultLockOn(env), users: reg.users }, extra || {});
+}
+function newUserKey(users) {
+for (let i = 0; i < 8; i++) {
+const key = "u-" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
+if (!users.some((u) => u.key === key)) return key;
+}
+return "u-" + Date.now().toString(36) + "zz" + users.length;
+}
+function applyUserFields(user, body, creating) {
+if (body.label !== undefined || creating) {
+const label = String(body.label === undefined || body.label === null ? "" : body.label).trim().slice(0, 24);
+if (!label) return "invalid_label";
+user.label = label;
+}
+if (body.capitalYuan !== undefined) {
+if (body.capitalYuan === null) user.capitalYuan = null;
+else if (yuanOrNull(body.capitalYuan) === null) return "invalid_capital";
+else user.capitalYuan = yuanOrNull(body.capitalYuan);
+}
+if (body.star688 !== undefined) user.star688 = Boolean(body.star688);
+if (body.elderMode !== undefined) user.elderMode = Boolean(body.elderMode);
+if (body.archived !== undefined && !creating) user.archived = Boolean(body.archived);
+return null;
+}
+async function handleUsersApi(request, env) {
+const denied = checkPin(request, env);
+if (denied) return denied;
+const kv = env && (env.PORTFOLIO_KV || env.LEDGER_KV) ? (env.PORTFOLIO_KV || env.LEDGER_KV) : null;
+if (!kv) return jsonResponse({ ok: false, error: "kv_not_bound" }, 503);
+let reg;
+try {
+reg = await loadRegistry(kv);
+} catch (e) {
+return jsonResponse({ ok: false, error: String(e.message || e) }, e.status || 500);
+}
+if (request.method === "GET") return jsonResponse(registryView(reg, env));
+if (request.method !== "POST" && request.method !== "PUT") return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
+let body = null;
+try {
+body = await request.json();
+} catch (_e) {}
+if (!body || typeof body !== "object") return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+if (Number.isFinite(body.baseRev) && body.baseRev < reg.rev) return jsonResponse({ ok: false, error: "rev_conflict", currentRev: reg.rev, baseRev: body.baseRev }, 412);
+const users = reg.users.map((u) => Object.assign({}, u));
+let created = null;
+if (body.op === "create") {
+if (users.length >= 24) return jsonResponse({ ok: false, error: "too_many_users" }, 409);
+const user = { key: newUserKey(users), label: "", capitalYuan: null, star688: false, elderMode: false, archived: false, createdAt: new Date(Date.now()).toISOString() };
+const bad = applyUserFields(user, body, true);
+if (bad) return jsonResponse({ ok: false, error: bad }, 400);
+users.push(user);
+created = user.key;
+} else if (body.op === "update") {
+const user = users.find((u) => u.key === body.key);
+if (!user) return jsonResponse({ ok: false, error: "unknown_user" }, 404);
+const bad = applyUserFields(user, body, false);
+if (bad) return jsonResponse({ ok: false, error: bad }, 400);
+} else return jsonResponse({ ok: false, error: "invalid_op" }, 400);
+const next = { v: 1, rev: reg.rev + 1, updatedAt: new Date(Date.now()).toISOString(), users };
+await kv.put(REGISTRY_KEY, JSON.stringify(next));
+return jsonResponse(registryView(next, env, created ? { created } : {}));
 }
 function isSmallJson(v, maxLen) {
 if (!v || typeof v !== "object") return false;
@@ -482,8 +509,7 @@ return jsonResponse(
 return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) }, 502);
 }
 }
-// 写入口令：只有在环境里配置了 ADMIN_PIN 才生效；没配就和以前一样开放写入。读取始终开放。
-function writeLockOn(env) {
+function vaultLockOn(env) {
 return Boolean(env && typeof env.ADMIN_PIN === "string" && env.ADMIN_PIN.length > 0);
 }
 function safeEqual(a, b) {
@@ -494,11 +520,14 @@ const n = Math.max(a.length, b.length);
 for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
 return diff === 0;
 }
-function checkWritePin(request, env) {
-if (!writeLockOn(env)) return null;
+function pinGiven(request, env) {
+return vaultLockOn(env) && safeEqual(request.headers.get("X-GuanChao-Pin") || "", env.ADMIN_PIN);
+}
+function checkPin(request, env) {
+if (!vaultLockOn(env)) return null;
 const got = request.headers.get("X-GuanChao-Pin");
-if (!got) return jsonResponse({ ok: false, error: "pin_required", hint: "这个部署开启了写入口令，保存持仓需要带 X-GuanChao-Pin" }, 401);
-if (!safeEqual(got, env.ADMIN_PIN)) return jsonResponse({ ok: false, error: "pin_invalid" }, 401);
+if (!got) return jsonResponse({ ok: false, error: "pin_required", vaultLock: true }, 401);
+if (!safeEqual(got, env.ADMIN_PIN)) return jsonResponse({ ok: false, error: "pin_invalid", vaultLock: true }, 401);
 return null;
 }
 async function handlePortfolioApi(request, url, env) {
@@ -506,15 +535,14 @@ const acct = sanitizeAccountKey(url.searchParams.get("account"));
 const primaryKey = "acct:" + acct;
 const legacyAltKey = "portfolio:" + acct;
 const kv = env && (env.PORTFOLIO_KV || env.LEDGER_KV) ? (env.PORTFOLIO_KV || env.LEDGER_KV) : null;
+const denied = checkPin(request, env);
+if (denied) return denied;
+if (acct === REGISTRY_ACCOUNT) return jsonResponse({ ok: false, error: "reserved_account" }, 400);
 if (request.method === "GET") {
 if (!kv) return jsonResponse(defaultPortfolioPayload(acct));
 let raw = await kv.get(primaryKey);
 if (!raw) raw = await kv.get(legacyAltKey);
-if (!raw) {
-const seed = defaultPortfolioPayload(acct);
-await kv.put(primaryKey, JSON.stringify(seed));
-return jsonResponse(seed);
-}
+if (!raw) return jsonResponse(defaultPortfolioPayload(acct));
 try {
 const parsed = JSON.parse(raw);
 return jsonResponse(migratePortfolioRecord(acct, parsed));
@@ -524,8 +552,6 @@ return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }
 }
 }
 if (request.method === "POST" || request.method === "PUT") {
-const denied = checkWritePin(request, env);
-if (denied) return denied;
 let body = null;
 try {
 body = await request.json();
@@ -534,6 +560,7 @@ return jsonResponse({ ok: false, error: "invalid_json" }, 400);
 }
 if (!body || typeof body !== "object") return jsonResponse({ ok: false, error: "invalid_json" }, 400);
 if (body.holdings !== undefined && !Array.isArray(body.holdings)) return jsonResponse({ ok: false, error: "invalid_holdings" }, 400);
+if (body.account !== undefined && body.account !== null && sanitizeAccountKey(body.account) !== acct) return jsonResponse({ ok: false, error: "account_mismatch", account: acct }, 400);
 let prevRev = 0;
 let existingRaw = null;
 let existing = null;
@@ -588,15 +615,15 @@ return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
 }
 async function handleGlobal() {
 const keyMap = {
-"KS11": { key: "KOSPI", yahoo: "%5EKS11", name: "韩国 KOSPI", market: "亚太盘前(08:00开盘)", impactSector: "半导体/存储/AI算力", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
-"SKHYNIX": { key: "SKHYNIX", yahoo: "000660.KS", name: "SK海力士(HBM龙头)", market: "韩国芯片风向标", impactSector: "DDR5/HBM存储芯片链", impactStocks: ["688008 澜起科技", "688981 中芯国际"] },
-"SAMSUNG": { key: "SAMSUNG", yahoo: "005930.KS", name: "三星电子(参考)", market: "韩国芯片风向标", impactSector: "存储与晶圆代工链", impactStocks: ["688008 澜起科技", "688981 中芯国际"] },
-"N225": { key: "N225", yahoo: "%5EN225", name: "日经225", market: "亚太盘前(08:00开盘)", impactSector: "亚太风险偏好/出口制造", impactStocks: ["300750 宁德时代", "002594 比亚迪"] },
-"SOX": { key: "SOX", yahoo: "%5ESOX", name: "费城半导体 SOX", market: "隔夜美股", impactSector: "A股半导体全链条", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
-"NDX": { key: "NDX", yahoo: "%5ENDX", name: "纳斯达克100", market: "隔夜美股", impactSector: "AI科技/成长股情绪", impactStocks: ["002230 科大讯飞", "300059 东方财富"] },
-"VIX": { key: "VIX", yahoo: "%5EVIX", name: "Cboe VIX 恐慌指数", market: "隔夜波动率", impactSector: "全球权益风险偏好", impactStocks: ["全市场仓位上限参考"] },
-"CN00Y": { key: "A50", yahoo: "FXI", name: "中国大盘ETF/A50风向", market: "海外中国资产", impactSector: "A股大盘权重开盘风向", impactStocks: ["600519 贵州茅台", "601318 中国平安", "600036 招商银行"] },
-"USDCNH": { key: "USDCNH", yahoo: "CNH=X", name: "离岸人民币 USDCNH", market: "外汇实时", impactSector: "北向资金与核心资产", impactStocks: ["600519 贵州茅台", "601318 中国平安"] }
+"KS11": { key: "KOSPI", yahoo: "%5EKS11", name: "韩国 KOSPI", market: "亚太盘前(08:00开盘)", impactSector: "半导体/存储/AI算力" },
+"SKHYNIX": { key: "SKHYNIX", yahoo: "000660.KS", name: "SK海力士(HBM龙头)", market: "韩国芯片风向标", impactSector: "DDR5/HBM存储芯片链" },
+"SAMSUNG": { key: "SAMSUNG", yahoo: "005930.KS", name: "三星电子(参考)", market: "韩国芯片风向标", impactSector: "存储与晶圆代工链" },
+"N225": { key: "N225", yahoo: "%5EN225", name: "日经225", market: "亚太盘前(08:00开盘)", impactSector: "亚太风险偏好/出口制造" },
+"SOX": { key: "SOX", yahoo: "%5ESOX", name: "费城半导体 SOX", market: "隔夜美股", impactSector: "A股半导体全链条" },
+"NDX": { key: "NDX", yahoo: "%5ENDX", name: "纳斯达克100", market: "隔夜美股", impactSector: "AI科技/成长股情绪" },
+"VIX": { key: "VIX", yahoo: "%5EVIX", name: "Cboe VIX 恐慌指数", market: "隔夜波动率", impactSector: "全球权益风险偏好" },
+"CN00Y": { key: "A50", yahoo: "FXI", name: "中国大盘ETF/A50风向", market: "海外中国资产", impactSector: "A股大盘权重开盘风向" },
+"USDCNH": { key: "USDCNH", yahoo: "CNH=X", name: "离岸人民币 USDCNH", market: "外汇实时", impactSector: "北向资金与核心资产" }
 };
 const yahooHeaders = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" };
 const fromYahoo = async (k) => {
@@ -606,7 +633,7 @@ const yr = await fetchWithTimeout(`https://query1.finance.yahoo.com/v8/finance/c
 if (!yr.ok) return null;
 const snap = yahooDailySnapshot(await yr.json());
 if (!snap) return null;
-return Object.assign({ key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks }, snap);
+return Object.assign({ key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector }, snap);
 } catch (_e) {
 return null;
 }
@@ -621,11 +648,11 @@ const j = await r.json();
 const diff = (j && j.data && Array.isArray(j.data.diff)) ? j.data.diff : [];
 if (!diff.length) throw new Error("em_empty");
 const items = diff.map((row) => {
-const meta = keyMap[row.f12] || { key: row.f12, name: row.f14, market: "全球市场", impactSector: "跨市场情绪", impactStocks: [] };
+const meta = keyMap[row.f12] || { key: row.f12, name: row.f14, market: "全球市场", impactSector: "跨市场情绪" };
 const price = typeof row.f2 === "number" ? row.f2 : null;
 const chgPct = typeof row.f3 === "number" ? row.f3 : null;
 const asOf = typeof row.f124 === "number" && row.f124 > 1e9 ? new Date(row.f124 * 1000).toISOString() : null;
-return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, chgBasis: chgPct === null ? null : "prev_daily_close", asOf };
+return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, chgBasis: chgPct === null ? null : "prev_daily_close", asOf };
 });
 // 东财这份列表里没有韩国个股：SK 海力士、三星另从 Yahoo 补，补不到就缺着
 const extra = (await Promise.all(["SKHYNIX", "SAMSUNG"].map(fromYahoo))).filter(Boolean);
@@ -942,7 +969,9 @@ return rec;
 }
 async function eodCollectSymbols(kv) {
 const set = new Set(EOD_CORE);
-for (const acct of Object.keys(LEDGER_LABELS)) {
+const reg = await eodReadJson(kv, REGISTRY_KEY, null);
+const accounts = reg && Array.isArray(reg.users) ? reg.users.map((u) => u.key) : LEGACY_ACCOUNTS;
+for (const acct of accounts) {
 const rec = await eodReadJson(kv, "acct:" + acct, null) || defaultPortfolioPayload(acct);
 const codes = [].concat((rec.holdings || []).map((h) => h && h.code), rec.stars || []);
 codes.forEach((c) => {
@@ -987,10 +1016,14 @@ const meta = { asOf, cron: cron || "manual", total: all.length, attempted: batch
 await kv.put("eod:meta", JSON.stringify(meta));
 return Object.assign({ ok: true }, meta);
 }
-async function handleEod(url, env) {
+async function handleEod(request, url, env) {
 const kv = eodKv(env);
 if (url.pathname === "/api/eod/status") {
-const meta = kv ? await eodReadJson(kv, "eod:meta", null) : null;
+let meta = kv ? await eodReadJson(kv, "eod:meta", null) : null;
+if (meta && Array.isArray(meta.failed) && vaultLockOn(env) && !pinGiven(request, env)) {
+meta = Object.assign({}, meta, { failedCount: meta.failed.length });
+delete meta.failed;
+} else if (meta && Array.isArray(meta.failed)) meta = Object.assign({ failedCount: meta.failed.length }, meta);
 return jsonResponse({ ok: true, kvBound: Boolean(kv), meta, crons: EOD_CRONS });
 }
 const inst = eodResolve(url.searchParams.get("code") || "");
@@ -1387,11 +1420,12 @@ version: VERSION,
 refreshDefaultMs: 1000,
 defaultPollMs: 1000,
 kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
-writeLock: writeLockOn(env),
+writeLock: vaultLockOn(env),
+vaultLock: vaultLockOn(env),
 assetsBound: Boolean(env && env.ASSETS),
 symbolResolver: GuanChaoSymbols.VERSION,
 podSchema: POD_SWING + "|" + POD_VALUE,
-endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/catalyst", "/api/deals", "/api/flashes"],
+endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/users", "/api/market-pulse", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/catalyst", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
 }
@@ -1400,7 +1434,8 @@ if (path === "/api/search") return handleSearchProxy(url);
 if (path === "/api/portfolio") return handlePortfolioApi(request, url, env);
 if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);
-if (path === "/api/eod" || path === "/api/eod/status") return handleEod(url, env);
+if (path === "/api/users") return handleUsersApi(request, env);
+if (path === "/api/eod" || path === "/api/eod/status") return handleEod(request, url, env);
 if (path === "/api/boards/crowding") return handleBoardCrowding(url);
 if (path === "/api/catalyst") return handleCatalyst(request, url);
 if (path === "/api/boards") return handleBoards(url, env);

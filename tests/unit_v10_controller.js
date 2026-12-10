@@ -35,21 +35,23 @@ ok(C.classifyFreshness("2026-12-09T02:59:59Z", now).key === "live", "ISO strings
 
 // ---- 风险敞口取数：止损价优先级 ----
 const holdings = [
-  { code: "002081", name: "金螳螂", shares: 2000, cost: 4.48, pod: "SWING", realizedPnlCents: 0 },
-  { code: "000400", name: "许继电气", shares: 300, cost: 26.29, pod: "SWING", hardStop: 25.5 },
+  { code: "000002", name: "万科A", shares: 2000, cost: 4.48, pod: "SWING", realizedPnlCents: 0 },
+  { code: "000333", name: "美的集团", shares: 300, cost: 26.29, pod: "SWING", hardStop: 25.5 },
   { code: "600176", name: "中国巨石", shares: 500, cost: 12, pod: "VALUE_CRISIS" },
-  { code: "688008", name: "澜起科技", shares: 0, cost: 0, pod: "SWING" },
+  { code: "688981", name: "中芯国际", shares: 0, cost: 0, pod: "SWING" },
 ];
-const plans = { "002081": { hardStop: 4.39 }, "000400": { hardStop: 25.37 }, "600176": { hardStop: 11.5 } };
+const plans = { "000002": { hardStop: 4.39 }, "000333": { hardStop: 25.37 }, "600176": { hardStop: 11.5 } };
 const pos = C.buildPositions(holdings, plans);
-eq(pos.map((p) => p.code), ["002081", "000400", "600176"], "zero-share rows are dropped");
+eq(pos.map((p) => p.code), ["000002", "000333", "600176"], "zero-share rows are dropped");
 ok(pos[0].hardStop === 4.39 && pos[0].stopSource === "plan", "plan stop used when the holding has none");
 ok(pos[1].hardStop === 25.5 && pos[1].stopSource === "holding", "a stop recorded on the holding wins over the plan");
 ok(pos[2].hardStop === undefined && pos[2].pod === "VALUE_CRISIS", "value pod carries no price stop");
 ok(C.buildPositions(holdings, {})[0].hardStop === undefined && C.buildPositions(holdings, {})[0].stopSource === "none", "no plan → no stop invented");
 ok(C.buildPositions(null, null).length === 0, "null inputs tolerated");
 // 与风控引擎对接后得到文档公式的结果：16,000 − 0 − (2000×0.09 + 300×0.79)
-const budget = OS.computeRiskBudget(OS.createDefaultProfile(), { positions: pos });
+const unknownBudget = OS.computeRiskBudget(OS.createDefaultProfile(), { positions: pos });
+ok(unknownBudget.remainingCents === null, "shipped default profile has no budget figure → remaining stays unknown, never a number");
+const budget = OS.computeRiskBudget(OS.normalizeProfile({ principalCents: 51000000, floorCents: 50000000, drawdownBudgetCents: 1600000 }), { positions: pos });
 ok(budget.inflightExposureCents === 18000 + 23700 && budget.remainingCents === 1600000 - 41700, "risk budget wired: " + budget.remainingCents);
 ok(budget.skipped.length === 1 && budget.skipped[0].code === "600176", "value pod position excluded from stop exposure");
 
@@ -66,8 +68,8 @@ ok(C.crowdingPercentile(series, null).pct === null && C.crowdingPercentile(null,
 ok(C.crowdingPercentile(series.concat([NaN, null, "x"]), 30).sample === 60, "non-numeric history ignored");
 
 // ---- 危机输入：只用真实行情，种子与缺失一律 null ----
-let ci = C.buildCrisisInput({ sh000300: { px: 3900, pct: -3.1 }, sh000001: { px: 3500, pct: -2.9 } }, { vixPct: "30", limitDownCount: "150" }, { code: "002081", pct: -7.2 });
-ok(ci.indexRetPct === -3.1 && ci.vixChgPct === 30 && ci.limitDownCount === 150 && ci.watchStocks.length === 1 && ci.watchStocks[0].code === "002081" && ci.watchStocks[0].retPct === -7.2, "live quotes and manual inputs mapped");
+let ci = C.buildCrisisInput({ sh000300: { px: 3900, pct: -3.1 }, sh000001: { px: 3500, pct: -2.9 } }, { vixPct: "30", limitDownCount: "150" }, { code: "000002", pct: -7.2 });
+ok(ci.indexRetPct === -3.1 && ci.vixChgPct === 30 && ci.limitDownCount === 150 && ci.watchStocks.length === 1 && ci.watchStocks[0].code === "000002" && ci.watchStocks[0].retPct === -7.2, "live quotes and manual inputs mapped");
 ci = C.buildCrisisInput({ sh000300: { px: 3900, pct: -3.1, isSeed: true } }, {}, null);
 ok(ci.indexRetPct === null && ci.vixChgPct === null && ci.limitDownCount === null && ci.watchStocks === null, "seed quotes and blanks become null");
 ci = C.buildCrisisInput({ sh000001: { px: 3500, pct: -1.2 } }, { vixPct: "abc", limitDownCount: "" }, { code: "x", pct: 1, isSeed: true });
@@ -89,7 +91,7 @@ const s1 = C.loadState(st);
 ok(s1.manual.vixPct === "12" && s1.valueContracts.length === 1, "state round-trips");
 st.setItem(C.STATE_KEY, "{oops");
 ok(C.loadState(st).profile.accountId === "lanshu-master", "corrupt state → defaults");
-ok(C.loadState(null).profile.principalCents === 51000000, "no storage tolerated");
+ok(C.loadState(null).profile.accountId === "lanshu-master" && C.loadState(null).profile.principalCents === null, "no storage tolerated: default profile, capital unknown (never invented)");
 // 云端字段合并：云端有值才覆盖，本地未同步的不被空值抹掉
 const merged = C.mergeCloud(s1, { accountProfile: { accountId: "lanshu-master", principalCents: 51000000, floorCents: 50000000, permissions: { STAR: true } }, valueContracts: [] });
 ok(merged.profile.permissions.STAR === true, "cloud profile adopted");

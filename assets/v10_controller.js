@@ -275,7 +275,7 @@
     box.innerHTML =
       '<div class="v10-head"><b>账户主权与风险预算</b><span class="v10-badge ' + fr.tone + '" id="v10Fresh" title="行情时效">行情 ' + esc(fr.label) + "</span></div>" +
       '<div class="v10-row">账本 ' +
-      OS.listAccounts().map((a) => '<button type="button" class="v10-chip' + (a.id === acct ? " on" : "") + '" data-v10-acct="' + a.id + '" title="' + esc(a.note) + '">' + esc(a.label) + "</button>").join("") +
+      accountChips().map((a) => '<button type="button" class="v10-chip' + (a.id === acct ? " on" : "") + '" data-v10-acct="' + a.id + '" title="' + esc(a.note) + '">' + esc(a.label) + "</button>").join("") +
       "</div>" +
       (budget.configured
         ? '<ul class="v10-lines">' + lines(budget.lines) + "</ul>"
@@ -645,12 +645,10 @@
     if ((k = t.getAttribute("data-v10-acct"))) {
       const s = appState();
       if (!s || s.accountKey === k) return;
-      const inp = $("inpAccountKey");
-      const load = $("btnLoadCloudPort");
-      if (inp && load) ((inp.value = k), load.click());
+      if (!root.LanShuApp || !root.LanShuApp.switchAccount || !root.LanShuApp.switchAccount(k)) return;
       st.profile = profileFor(k, st);
-      persist(false);
-      setTimeout(renderAll, 900);
+      overlayUser();
+      renderAll();
     } else if ((k = t.getAttribute("data-v10-perm"))) {
       const on = !OS.listBoardPermissions(st.profile).find((b) => b.board === k).permitted;
       st.profile = OS.setPermission(st.profile, k, on);
@@ -710,9 +708,31 @@
   // 还没读到这个账本的云端记录之前不带扩展字段：边缘端对缺省字段沿用已存值，
   // 这样新浏览器的空白本地状态不会把云端的档案与契约顶掉。
   api.cloudExtras = () => (st.cloudAccount && st.cloudAccount === accountId() ? cloudExtras(st) : {});
+  function accountChips() {
+    const users = root.GuanChaoVault && root.GuanChaoVault.users ? root.GuanChaoVault.users().filter((u) => !u.archived) : [];
+    return users.length ? users.map((u) => ({ id: u.key, label: u.label, note: "" })) : OS.listAccounts();
+  }
+  function overlayUser() {
+    const u = root.GuanChaoVault && root.GuanChaoVault.userOf ? root.GuanChaoVault.userOf(accountId()) : null;
+    if (!u || !st.profile) return;
+    if (typeof u.star688 === "boolean")
+      st.profile = OS.normalizeProfile(
+        Object.assign({}, st.profile, { permissions: Object.assign({}, st.profile.permissions, { STAR: u.star688 }) }, u.star688 && st.profile.floorCents === null ? { mode: OS.MODES.FULL_ACCESS } : {}),
+      );
+    if (typeof u.capitalYuan === "number" && st.profile.principalCents === null) st.profile = OS.normalizeProfile(Object.assign({}, st.profile, { principalCents: u.capitalYuan * 100 }));
+    if (u.label) st.profile = Object.assign({}, st.profile, { label: u.label });
+  }
+  api.onUserProfile = () => {
+    const u = root.GuanChaoVault && root.GuanChaoVault.userOf ? root.GuanChaoVault.userOf(accountId()) : null;
+    if (u && typeof u.capitalYuan === "number") st.profile = OS.normalizeProfile(Object.assign({}, st.profile, { principalCents: u.capitalYuan * 100 }));
+    overlayUser();
+    persist(true);
+    if (visible()) renderAll();
+  };
   api.onCloudLoaded = (cloud) => {
     st = mergeCloud(st, cloud);
     st.profile = profileFor(accountId(), st);
+    overlayUser();
     saveState(storage, st);
     pushSizing();
     if (visible()) renderAll();

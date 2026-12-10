@@ -87,8 +87,8 @@ async function run() {
   const RA = ctx.window.LanShuRegimeAdvisor;
   ok(SQ.VERSION === "4.1.0", "SwingQuantEngine VERSION is 4.1.0");
   const matrix = SQ.computeThemeRotationMatrix(ds.watchlist, ds.stock_bars, {
-    "002081": { code: "002081", shares: 2000, availableShares: 2000, cost: 4.48 },
-    "000400": { code: "000400", shares: 300, availableShares: 300, cost: 26.29 }
+    "002081": { code: "002081", shares: 1000, availableShares: 1000, cost: 4.5 },
+    "000400": { code: "000400", shares: 500, availableShares: 500, cost: 26 }
   }, RA.STOCK_ADVISORY);
   ok(matrix.length === 24, `Expected 24 sector/concept/style boards, got ${matrix.length}`);
   ok(matrix.filter((b) => b.category === "industry").length === 10, "10 Shenwan/Eastmoney subdivided industry boards");
@@ -117,13 +117,13 @@ async function run() {
 
   // Check Tactical Chart Lines for 002081 & 000400
   const GC = ctx.window.GuanChaoV400;
-  const pJtl = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "002081"), ds.stock_bars["002081"], { code: "002081", shares: 2000, availableShares: 2000, cost: 4.48 }, RA.STOCK_ADVISORY["002081"]);
+  const pJtl = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "002081"), ds.stock_bars["002081"], { code: "002081", shares: 1000, availableShares: 1000, cost: 4.5 }, RA.STOCK_ADVISORY["002081"]);
   const linesJtl = GC.buildTacticalLines(pJtl, pJtl.px);
-  ok(linesJtl.some((l) => l.key === "rebound_trim") && linesJtl.some((l) => l.key === "cost" && l.price === 4.48) && linesJtl.some((l) => l.key === "hard_stop" && l.price === 4.39), "002081 tactical chart lines include rebound-trim, cost 4.48, hard-stop 4.39");
+  ok(linesJtl.some((l) => l.key === "rebound_trim") && linesJtl.some((l) => l.key === "cost" && l.price === 4.5) && linesJtl.some((l) => l.key === "hard_stop" && l.price === 4.39), "002081 tactical chart lines include rebound-trim, cost 4.48, hard-stop 4.39");
 
-  const pXj = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "000400"), ds.stock_bars["000400"], { code: "000400", shares: 300, availableShares: 300, cost: 26.29 }, RA.STOCK_ADVISORY["000400"]);
+  const pXj = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "000400"), ds.stock_bars["000400"], { code: "000400", shares: 500, availableShares: 500, cost: 26 }, RA.STOCK_ADVISORY["000400"]);
   const linesXj = GC.buildTacticalLines(pXj, pXj.px);
-  ok(linesXj.some((l) => l.key === "t1_trim") && linesXj.some((l) => l.key === "cost" && l.price === 26.29) && linesXj.some((l) => l.key === "dip_buy") && linesXj.some((l) => l.key === "hard_stop" && l.price === 25.37), "000400 tactical chart lines include T1 profit-trim, cost 26.29, dip-buy, hard-stop 25.37");
+  ok(linesXj.some((l) => l.key === "t1_trim") && linesXj.some((l) => l.key === "cost" && l.price === 26) && linesXj.some((l) => l.key === "dip_buy") && linesXj.some((l) => l.key === "hard_stop" && l.price === 25.37), "000400 tactical chart lines include T1 profit-trim, cost 26.29, dip-buy, hard-stop 25.37");
 
   // Check GuanChaoCoach 24 tour lessons + 18 glossary + orb permanent dismiss
   const coach = ctx.window.GuanChaoCoach;

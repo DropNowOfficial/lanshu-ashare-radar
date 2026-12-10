@@ -3,7 +3,7 @@
   var e = t.SwingQuantEngine;
   if (e) {
     var a = {
-        knnCode: "002081",
+        knnCode: "",
         knnMaxDist: 0.85,
         activePresetId: "box_dip_cmf",
         customRules: [
@@ -81,7 +81,8 @@
     var a = s(),
       n = l(),
       o = d(),
-      r = t || (a && (a.activeCode || a.selectedStock)) || "002081";
+      r = t || (a && (a.activeCode || a.selectedStock)) || "";
+    if (!r) return null;
     if ((window.GuanChaoSymbols && window.GuanChaoSymbols.isIndexKey(r)) || "688121" === r) return null;
     var i =
       (n &&
@@ -416,7 +417,7 @@
         g = c(),
         h = p && p.stocks && p.stocks.length ? p.stocks : v.watchlist || [];
       if (h.length) {
-        var m = a.riskFocusCode || (u && u.selectedStock) || "002081",
+        var m = a.riskFocusCode || (u && u.selectedStock) || "",
           f =
             h.find(function (t) {
               return t.code === m;
@@ -885,7 +886,7 @@
     if (t && a) {
       var i = c(),
         p = u(),
-        v = t.selectedStock || "002081",
+        v = t.selectedStock || "",
         g =
           (a.stocks || []).find(function (t) {
             return t.code === v;
@@ -997,7 +998,7 @@
   function A() {
     var t = d(),
       n = s();
-    (a.knnCode && t.stock_bars && t.stock_bars[a.knnCode]) || (a.knnCode = (n && n.selectedStock) || "002081");
+    (a.knnCode && t.stock_bars && t.stock_bars[a.knnCode]) || (a.knnCode = (n && n.selectedStock) || ((t.watchlist || [])[0] || { code: "" }).code);
     var l =
       (t.watchlist || []).find(function (t) {
         return t.code === a.knnCode;
@@ -1015,6 +1016,29 @@
           })
           .join("")),
         c && (c.value = a.knnCode));
+      var quick = document.getElementById("v340KnnQuick");
+      if (quick) {
+        var mine = ((n && n.holdings) || [])
+          .filter(function (h) {
+            return h && Number(h.shares) > 0;
+          })
+          .map(function (h) {
+            return h.code;
+          })
+          .concat(n && n.stars ? Array.from(n.stars) : [])
+          .filter(function (code, idx, all) {
+            return all.indexOf(code) === idx && t.stock_bars && t.stock_bars[code];
+          })
+          .slice(0, 5);
+        quick.innerHTML = mine
+          .map(function (code) {
+            var w = (t.watchlist || []).find(function (x) {
+              return x.code === code;
+            });
+            return '<button type="button" class="v330-qbtn" data-knn-quick="' + o(code) + '">' + o(code + " " + (w ? w.name : "")) + "</button>";
+          })
+          .join("");
+      }
       var u = e.matchHistoricalAnalogs(t, a.knnCode, { topK: 35, maxDist: a.knnMaxDist, sessionTrials: a.sessionTrials }),
         p = document.getElementById("v340KnnResultBox");
       if (p && u.ok) {

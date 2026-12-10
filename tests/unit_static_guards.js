@@ -52,7 +52,9 @@ for (const f of shipped) {
 // 评审修补：口令进请求头前必须规范化；冲突草稿按钮在没有草稿时真的隐藏；长辈卡先判破位再夸趋势
 {
   const tu = read("assets/terminal_ui.js");
-  ok(tu.includes("LG.normalizePin(") && !/setItem\(PIN_KEY,\s*pin\.trim\(\)\)/.test(tu), "PIN is normalised before it is stored");
+  const vc = read("assets/vault_client.js");
+  ok(/const pin = LG\.normalizePin\(rawPin\);[\s\S]{0,400}storage\.set\(PIN_KEY, pin\)/.test(vc) && (vc.match(/storage\.set\(PIN_KEY/g) || []).length === 1, "PIN is normalised before it is stored, and stored in exactly one place");
+  ok(!/PIN_KEY|guanchao_admin_pin/.test(tu) && !/PIN_KEY|guanchao_admin_pin/.test(read("assets/vault_view.js")), "only the vault client touches the stored PIN");
   ok(tu.includes("草稿也没能存下"), "a failed draft save is reported, not claimed as saved");
   // 原断言：破位判断排在“趋势健康向上”那句夸奖之前。夸奖整句已删，换成更严的：破位判断仍在最前，其后只能是内核剧本，夸奖句不许再出现。
   const iBreach = tu.indexOf("现价已经低于安心保护价");

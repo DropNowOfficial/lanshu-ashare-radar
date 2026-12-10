@@ -160,12 +160,13 @@ function run() {
   ok(isChinese(V.POD_LABELS.SWING) && isChinese(V.POD_LABELS.VALUE_CRISIS), "pod labels are Chinese");
 
   // 账本默认持仓自 v4.1 起自带 pod；这里去掉它，模拟 v4.0 线上存量记录
-  const legacyHoldings = Ledger.createDefaultHoldings().map((h) => {
+  ok(Ledger.createDefaultHoldings().length === 0, "shipped ledger default is empty; the legacy sample comes from the synthetic fixture");
+  const legacyHoldings = require("./fixtures/demo_ledger.js").masterHoldings().map((h) => {
     const c = Object.assign({}, h);
     delete c.pod;
     return c;
   });
-  ok(legacyHoldings.length === 2 && legacyHoldings.every((h) => h.pod === undefined), "ledger default holdings are legacy records without pod");
+  ok(legacyHoldings.length === 3 && legacyHoldings.every((h) => h.pod === undefined), "ledger default holdings are legacy records without pod");
   legacyHoldings.forEach((h) => {
     const before = JSON.stringify(h);
     const frozen = deepFreeze(JSON.parse(before));
@@ -184,9 +185,9 @@ function run() {
   });
   const jtl = V.normalizePod(legacyHoldings[0]);
   const xj = V.normalizePod(legacyHoldings[1]);
-  ok(jtl.code === "002081" && jtl.shares === 2000 && jtl.cost === 4.48 && jtl.mwaCostPoolCents === 896000, "002081 2,000 股 @ 4.48 intact after migration");
-  ok(xj.code === "000400" && xj.shares === 300 && xj.cost === 26.29 && xj.lots.length === 3 && xj.mwaCostPoolCents === 788700, "000400 300 股 @ 26.29 with 3 lots intact after migration");
-  eq(xj.lots.map((l) => l.feeCents), [500, 500, 500], "000400 three split-commission lots intact");
+  ok(jtl.code === "600036" && jtl.shares === 600 && jtl.cost === 38.0167 && jtl.lots.length === 2 && jtl.mwaCostPoolCents === 2281000, "demo 600036 600 股 with 2 lots intact after migration");
+  ok(xj.code === "600900" && xj.shares === 400 && xj.cost === 27.5125 && xj.lots.length === 1 && xj.mwaCostPoolCents === 1100500, "demo 600900 400 股 @ 27.5125 intact after migration");
+  eq(jtl.lots.map((l) => l.feeCents), [500, 500], "demo split-commission lots intact");
 
   ok(V.normalizePod({ code: "600001", pod: "VALUE_CRISIS" }).pod === "VALUE_CRISIS", "valid VALUE_CRISIS pod kept");
   ok(V.normalizePod({ code: "600001", pod: "SWING" }).pod === "SWING", "valid SWING pod kept");
@@ -203,7 +204,7 @@ function run() {
   eq(mig.holdings.map((h) => (h ? h.pod : null)), ["SWING", "VALUE_CRISIS", "SWING", null], "pods after batch migration");
   ok(mig.migratedCount === 2, "two records needed a pod");
   ok(mig.report.length === 4 && mig.report[2].from === "weird" && mig.report[2].to === "SWING" && mig.report[2].changed === true, "report keeps the original invalid value");
-  ok(mig.report[1].changed === false && mig.report[0].changed === true && mig.report[0].code === "002081", "report flags which records changed");
+  ok(mig.report[1].changed === false && mig.report[0].changed === true && mig.report[0].code === "600036", "report flags which records changed");
   ok(mixed[0].pod === undefined && mixed[2].pod === "weird", "batch migration does not mutate inputs");
   eq(V.migrateHoldingsToPods(null), { holdings: [], migratedCount: 0, report: [] }, "non-array batch input yields empty result");
   eq(V.migrateHoldingsToPods(mig.holdings).migratedCount, 0, "second migration pass changes nothing");

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="assets/guanchao_v400.css">
 <link rel="stylesheet" href="assets/simple_shell.css">
 <link rel="stylesheet" href="assets/brief.css">
+<link rel="stylesheet" href="assets/desk.css">
 </head>
 <body>
 <div class="app-shell" id="proShell">
@@ -28,37 +29,38 @@
 <div class="index-tape" id="indexTape">
 <div class="idx-chip active" data-idx="sh000001">
 <span class="idx-name">上证</span>
-<span class="idx-px num" id="idxPx_sh000001">3635.07</span>
-<span class="idx-pct num down" id="idxPct_sh000001">-0.12%</span>
+<span class="idx-px num" id="idxPx_sh000001">--</span>
+<span class="idx-pct num" id="idxPct_sh000001">--</span>
 </div>
 <div class="idx-chip" data-idx="sz399001">
 <span class="idx-name">深成</span>
-<span class="idx-px num" id="idxPx_sz399001">10667.45</span>
-<span class="idx-pct num down" id="idxPct_sz399001">-0.94%</span>
+<span class="idx-px num" id="idxPx_sz399001">--</span>
+<span class="idx-pct num" id="idxPct_sz399001">--</span>
 </div>
 <div class="idx-chip" data-idx="sz399006">
 <span class="idx-name">创业板</span>
-<span class="idx-px num" id="idxPx_sz399006">2304.29</span>
-<span class="idx-pct num down" id="idxPct_sz399006">-1.35%</span>
+<span class="idx-px num" id="idxPx_sz399006">--</span>
+<span class="idx-pct num" id="idxPct_sz399006">--</span>
 </div>
 <div class="idx-chip" data-idx="sh000688">
 <span class="idx-name">科创50</span>
-<span class="idx-px num" id="idxPx_sh000688">1381.00</span>
-<span class="idx-pct num up" id="idxPct_sh000688">+1.09%</span>
+<span class="idx-px num" id="idxPx_sh000688">--</span>
+<span class="idx-pct num" id="idxPct_sh000688">--</span>
 </div>
 <div class="idx-chip" data-idx="bj899050">
 <span class="idx-name">北证50</span>
-<span class="idx-px num" id="idxPx_bj899050">815.79</span>
-<span class="idx-pct num down" id="idxPct_bj899050">-1.20%</span>
+<span class="idx-px num" id="idxPx_bj899050">--</span>
+<span class="idx-pct num" id="idxPct_bj899050">--</span>
 </div>
 <div class="idx-chip" data-idx="sh000300">
 <span class="idx-name">沪深300</span>
-<span class="idx-px num" id="idxPx_sh000300">3995.85</span>
-<span class="idx-pct num down" id="idxPct_sh000300">-0.45%</span>
+<span class="idx-px num" id="idxPx_sh000300">--</span>
+<span class="idx-pct num" id="idxPct_sh000300">--</span>
 </div>
 </div>
-<div class="gate-badge green" id="topGateBadge">右侧绿灯 · 仓位≤50% · MA20 +31.01</div>
+<div class="gate-badge" id="topGateBadge">--</div>
 <div class="top-controls">
+<span class="gc-user-switch" id="gcUserSwitch"></span>
 <button type="button" class="ctrl-btn elder-toggle" id="btnElderMode" title="切换长辈关怀大字版">长辈大字版</button>
 <span class="clock-chip num" id="beijingClock">北京 --:--:--</span>
 <select class="ctrl-select" id="pollRateSelect" aria-label="行情刷新频率">
@@ -74,12 +76,13 @@
 <button type="button" class="ctrl-btn" id="btnTheme">夜读墨本</button>
 </div>
 </header>
+<div class="gc-vault-banner" id="gcVaultBanner" hidden></div>
 <div class="telegraph-strip" id="jin10TickerBar">
 <span class="tele-badge num" id="jin10LiveBadge">7×24电报</span>
 <button type="button" class="tele-headline" id="jin10HeadlineBtn" title="点击打开市场快讯与波段位置共振台">
 正在连接实时市场电报...
 </button>
-<span class="tele-temp num" id="jin10TempBadge">情绪 51° · 中性</span>
+<span class="tele-temp num" id="jin10TempBadge">盘面温度 --</span>
 <button type="button" class="tele-mini-btn" id="btnRefreshNewsTop" title="立即刷新市场快讯">刷新</button>
 </div>
 <nav class="mobile-nav" id="mobileNav">
@@ -91,7 +94,7 @@
 <aside class="pane" id="paneLeft">
 <div class="rail-head">
 <div class="add-row">
-<input type="text" class="input-box num" id="inpAddCode" placeholder="代码或简称校验接入(如000877/920593)" maxlength="28">
+<input type="text" class="input-box num" id="inpAddCode" placeholder="输入代码或简称，校验后接入" maxlength="28">
 <button type="button" class="ctrl-btn primary" id="btnAddStock">接入</button>
 </div>
 <div class="code-guard-banner" id="codeGuardBanner" style="display:none;"></div>
@@ -143,8 +146,8 @@
 <div class="view-panel active" id="viewChart">
 <div class="chart-header">
 <div class="ch-title-row">
-<span class="ch-name" id="chName">金螳螂 (002081)</span>
-<span class="ch-px num" id="chPx">4.48</span>
+<span class="ch-name" id="chName">--</span>
+<span class="ch-px num" id="chPx">--</span>
 <span class="ch-pct num" id="chPct">0.00%</span>
 <span class="ch-meta num" id="chMeta">通道观察 · RSI14 60.8</span>
 </div>
@@ -230,16 +233,14 @@
 <input type="checkbox" id="chkWaiveMin5"> 免除5元最低佣金(免五)
 </label>
 <span class="muted" style="font-size:12px;">|</span>
-<label class="muted" style="font-size:12px;" for="inpAccountKey">跨设备同步码：</label>
-<input type="text" class="input-box num" id="inpAccountKey" value="lanshu-master" style="max-width:130px;height:26px;">
+<span class="gc-user-switch" id="gcUserSwitchPort"></span>
 <button type="button" class="ctrl-btn" id="btnLoadCloudPort">从云端拉取</button>
 <button type="button" class="ctrl-btn" id="btnSaveCloudPort">推送云端</button>
 <button type="button" class="ctrl-btn" id="btnExportPortJson">导出JSON</button>
 <button type="button" class="ctrl-btn" id="btnToggleImportPort">导入校准</button>
-<button type="button" class="ctrl-btn" id="btnResetDefaultPort">恢复默认持仓</button>
 </div>
 <div id="portImportBox" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule);">
-<div class="muted" style="font-size:12px;margin-bottom:4px;">支持粘贴 JSON 账本或 CSV 行（格式：<code>代码,名称,持仓股数,成本价</code>，如 <code>000400,许继电气,300,26.29</code>）：</div>
+<div class="muted" style="font-size:12px;margin-bottom:4px;">支持粘贴 JSON 账本或 CSV 行（格式：<code>代码,名称,持仓股数,成本价</code>，如 <code>代码,名称,股数,成本价</code> 各占一列）：</div>
 <textarea class="input-box num" id="inpPortImportText" rows="3" style="width:100%;height:auto;padding:6px;font-size:12px;resize:vertical;" placeholder="粘贴 JSON 或 CSV 持仓文本后点击确认"></textarea>
 <div style="display:flex;gap:6px;margin-top:6px;">
 <button type="button" class="ctrl-btn primary" id="btnConfirmImportPort">确认校准导入</button>
@@ -263,7 +264,7 @@
 <div class="sim-trade-drawer" id="simTradeDrawer" style="display:none;">
 <div class="sim-drawer-head">
 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-<strong id="simDrawerTitle">许继电气 (000400)</strong>
+<strong id="simDrawerTitle">--</strong>
 <span class="alert-tag info num" id="simDrawerBoardTag">主板(±10%)</span>
 <span class="num muted" style="font-size:12px;" id="simDrawerLimits">跌停 -- / 涨停 --</span>
 </div>
@@ -347,7 +348,7 @@
 <span class="v330-badge danger">严区分：已戴帽ST / 立案未结案非ST / 旧案已结案</span>
 </div>
 <div class="port-add-bar" style="margin-top:0;margin-bottom:10px;">
-<input type="text" class="input-box num" id="inpRegCheck" placeholder="输入代码或名称核验（如：873593、603607 国联股份、000877、嘉和美康、维康药业）" style="height:28px;">
+<input type="text" class="input-box num" id="inpRegCheck" placeholder="输入代码或名称，核验监管状态与易混代码" style="height:28px;">
 <button type="button" class="ctrl-btn primary" id="btnRunRegCheck">核验代码与监管状态</button>
 </div>
 <div id="regCheckResultBox" style="margin-bottom:10px;display:none;"></div>
@@ -435,11 +436,7 @@
 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
 <label class="muted" style="font-size:12px;" for="v340KnnStockSelect">目标标的：</label>
 <select class="ctrl-select num" id="v340KnnStockSelect" style="height:27px;min-width:190px;"></select>
-<button type="button" class="v330-qbtn" data-knn-quick="002081">002081 金螳螂</button>
-<button type="button" class="v330-qbtn" data-knn-quick="000400">000400 许继电气</button>
-<button type="button" class="v330-qbtn" data-knn-quick="688111">688111 金山办公</button>
-<button type="button" class="v330-qbtn" data-knn-quick="688041">688041 海光信息</button>
-<button type="button" class="v330-qbtn" data-knn-quick="601088">601088 中国神华</button>
+<span class="v340-knn-quick" id="v340KnnQuick"></span>
 </div>
 <div class="seg-group" title="调节五维标准化特征欧氏距离半径">
 <button type="button" class="seg-btn" data-knn-dist="0.65">严格相似(≤0.65σ)</button>
@@ -622,10 +619,6 @@
 <div class="sec-title"><span>12 月重要会议、指数调仓与解禁日历</span></div>
 <div id="riskCalContainer" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
 </div>
-<div class="sub-card">
-<div class="sec-title"><span>前序策略判断实盘复盘记录</span></div>
-<div id="truthAuditContainer" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
-</div>
 </div>
 </div>
 </div>
@@ -635,7 +628,7 @@
 <div class="right-scroll">
 <div class="card-sec">
 <div class="sec-title">
-<span id="rStockTitle">迈瑞医疗 (300760)</span>
+<span id="rStockTitle">--</span>
 <span class="num muted" id="rBookStatus">五档盘口</span>
 </div>
 <div class="book-meta-strip num" id="rBookHeaderStrip"></div>
@@ -722,16 +715,11 @@
 <div class="elder-search-card">
 <div style="font-weight:700;margin-bottom:8px;">查一查股票有没有立案调查、戴帽（ST）或容易看串行的代码：</div>
 <div class="elder-search-row">
-<input type="text" class="elder-input" id="inpElderSafetyCheck" placeholder="输入代码或股票名字，如：000877、嘉和美康、920593、603607">
+<input type="text" class="elder-input" id="inpElderSafetyCheck" placeholder="输入代码或股票名字">
 <button type="button" class="elder-btn voice" id="btnElderSafetyCheck">帮我查一查</button>
 </div>
 <div class="elder-preset-row" id="elderPresetRow">
 <span style="font-size:0.82em;color:#6B5E51;font-weight:700;">点一下直接查：</span>
-<button type="button" class="elder-preset-chip" data-epreset="000877">查 ST天山(000877)</button>
-<button type="button" class="elder-preset-chip" data-epreset="688246">查 嘉和美康(立案未ST)</button>
-<button type="button" class="elder-preset-chip" data-epreset="300878">查 维康药业(旧案已结)</button>
-<button type="button" class="elder-preset-chip" data-epreset="873593">查 鼎智旧码(873593→920593)</button>
-<button type="button" class="elder-preset-chip" data-epreset="603607 国联股份">测敲错码拦截(603607)</button>
 </div>
 <div id="elderSafetyResult" style="margin-top:12px;display:none;"></div>
 </div>
@@ -815,6 +803,7 @@
 </div>
 </aside>
 <div class="toast" id="toastEl"></div>
+<div class="gc-modal" id="gcVaultModal" hidden></div>
 <script src="data/radar_meta_a.js"></script>
 <script src="data/radar_meta_b.js"></script>
 <script src="data/radar_bars_1.js"></script>
@@ -829,6 +818,7 @@
 <script src="assets/feed_engine.js"></script>
 <script src="assets/news_engine.js"></script>
 <script src="assets/ashare_ledger.js"></script>
+<script src="assets/vault_client.js"></script>
 <script src="assets/macro_auction_engine.js"></script>
 <script src="assets/regime_advisor.js"></script>
 <script src="assets/swing_quant_engine.js"></script>
@@ -850,5 +840,6 @@
 <script src="assets/v330_controller.js"></script>
 <script src="assets/v340_controller.js"></script>
 <script src="assets/simple_shell.js"></script>
+<script src="assets/vault_view.js"></script>
 </body>
 </html>

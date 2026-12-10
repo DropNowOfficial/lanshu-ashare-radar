@@ -78,7 +78,7 @@ async function run() {
       return new Response(JSON.stringify({ data: { [sym]: { data: [{ date: "20261209", prec: "3639.59", data: ["0930 3630.07 100"] }] } } }), { status: 200 });
     }
     if (u.includes("smartbox.gtimg.cn")) {
-      return new Response('v_hint="sz~000034~\\u795e\\u5dde\\u6570\\u7801~szsm~GP-A^sh~512480~\\u534a\\u5bfc\\u4f53ETF\\u56fd\\u8054\\u5b89~bdtetfgla~ETF"', { status: 200 });
+      return new Response('v_hint="sz~000651~\\u683c\\u529b\\u7535\\u5668~szsm~GP-A^sh~512480~\\u534a\\u5bfc\\u4f53ETF\\u56fd\\u8054\\u5b89~bdtetfgla~ETF"', { status: 200 });
     }
     if (u.includes("CN_MarketData.getKLineData") && u.includes("bj899050")) {
       return new Response(JSON.stringify([
@@ -157,7 +157,7 @@ async function run() {
     // 7. 健康检查
     const sr = await get("/api/search?q=%E7%A5%9E%E5%B7%9E%E6%95%B0%E7%A0%81");
     eq(sr.status, 200, "search endpoint status");
-    ok(sr.json.ok && sr.json.items.some((x) => x.code === "000034" && x.name === "神州数码"), "Chinese stock name resolves to 000034 神州数码");
+    ok(sr.json.ok && sr.json.items.some((x) => x.code === "000651" && x.name === "格力电器"), "Chinese stock name resolves to 000651 格力电器");
     const h = await get("/api/health");
     ok(h.json.ok && Array.isArray(h.json.endpoints) && h.json.endpoints.includes("/api/kline") && h.json.endpoints.includes("/api/search"), "health lists /api/kline and /api/search");
     eq(h.json.symbolResolver, "4.1.0", "health reports the inlined resolver version");

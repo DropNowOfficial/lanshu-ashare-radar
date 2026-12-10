@@ -1,6 +1,6 @@
 /* 兰枢 A 股波段雷达 v3.3.0 前端控制器
  * 负责：
- * 1. 「外盘/估值 & 竞价大单」全功能看板（巴菲特指标、VIX/科创50隐波、散户/抖音防坑指数、韩国KOSPI/SK海力士->澜起科技因果雷达、集合竞价与盘后追踪、同花顺/东财级四档大单）
+ * 1. 「外盘/估值 & 竞价大单」全功能看板（巴菲特指标、VIX/科创50隐波、散户/抖音防坑指数、韩国KOSPI/SK海力士因果雷达、集合竞价与盘后追踪、同花顺/东财级四档大单）
  * 2. 图表升级：多周期K线(日/周/月/15m/30m/60m)、五日分时、复权切换(前/后/不复权)、滚轮缩放、池外任意代码真实历史K线拉取
  * 3. 老年版（老股民外婆专属）精简重构：去废话、去无聊新闻、紧凑顶栏不挡屏、先看持仓止损再看外盘防坑与硬核催化
  */
@@ -14,7 +14,7 @@
     globalItems: E.MACRO_BASELINE.crossMarketBaseline,
     globalLive: false,
     globalNote: '展示 2026-12-09 09:19 BJT 实测基准',
-    focusCode: '688008',
+    focusCode: '',
     dealsData: E.classifyOrderFlow([]),
     period: 'day',
     adj: 'qfq',
@@ -60,9 +60,18 @@
     return null;
   }
 
+  function tapeCodes() {
+    var st = global.LanShuApp && global.LanShuApp.getState ? global.LanShuApp.getState() : null;
+    var held = ((st && st.holdings) || []).filter(function (h) { return h && Number(h.shares) > 0; }).map(function (h) { return h.code; });
+    var stars = st && st.stars ? Array.from(st.stars) : [];
+    return held.concat(stars.filter(function (c) { return held.indexOf(c) < 0; })).slice(0, 8);
+  }
+
   function renderMacroAuction(forceFetch) {
     var panel = document.getElementById('viewMacroAuction');
     if (!panel) return;
+    var tape = tapeCodes();
+    if (tape.indexOf(state.focusCode) < 0) state.focusCode = tape[0] || '';
     var base = E.MACRO_BASELINE;
     var heat = E.computeRetailOverheatScore(base.retailAntiTrap.metrics);
     var alerts = E.evaluateCausalAlerts(state.globalItems);
@@ -160,10 +169,7 @@
         '<div class="v330-auc-phase">' +
           '<div><strong>北京时间 ' + esc(auc.phaseInfo.clock.timeStr) + '</strong> · <span class="v330-phase-tag">' + esc(auc.phaseInfo.label) + '</span></div>' +
           '<div class="v330-quick-codes">' +
-            '<button type="button" class="v330-qbtn ' + (state.focusCode === '688008' ? 'active' : '') + '" data-focus-code="688008">688008 澜起科技</button>' +
-            '<button type="button" class="v330-qbtn ' + (state.focusCode === '000400' ? 'active' : '') + '" data-focus-code="000400">000400 许继电气</button>' +
-            '<button type="button" class="v330-qbtn ' + (state.focusCode === '002081' ? 'active' : '') + '" data-focus-code="002081">002081 金螳螂</button>' +
-            '<button type="button" class="v330-qbtn ' + (state.focusCode === '688981' ? 'active' : '') + '" data-focus-code="688981">688981 中芯国际</button>' +
+            tapeCodes().map(function (c) { return '<button type="button" class="v330-qbtn ' + (state.focusCode === c ? 'active' : '') + '" data-focus-code="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') +
           '</div>' +
         '</div>' +
         (auc.fakePumpAlert ? '<div class="v330-alert danger" style="margin:8px 0;">🚨 ' + esc(auc.fakePumpMsg) + '</div>' : '') +
@@ -268,7 +274,7 @@
         '<div class="elder-at-card">' +
           '<div class="elder-at-title">2. 外盘与恐慌（韩国8点开盘先看芯片）</div>' +
           '<div class="elder-at-val">韩国KOSPI ' + legHtml(kospi) + ' · SK海力士 ' + legHtml(hynix) + ' · 恐慌VIX ' + vixHtml + '</div>' +
-          '<div class="elder-at-note">硬规律：韩国芯片大跌时，A股半导体（如 <b>688008 澜起科技</b>）开盘容易低开承压，别急着开盘抢反弹；银行、电网、建筑不受直接影响。</div>' +
+          '<div class="elder-at-note">硬规律：韩国芯片大跌时，A股半导体开盘容易低开承压，别急着开盘抢反弹；银行、电网、建筑不受直接影响。</div>' +
         '</div>' +
         '<div class="elder-at-card">' +
           '<div class="elder-at-title">3. 散户过热与短视频避坑（' + heat.score + '/100分 · ' + esc(base.retailAntiTrap.date) + ' 存档）</div>' +

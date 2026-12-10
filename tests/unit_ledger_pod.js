@@ -22,21 +22,25 @@ ok(L.normalizeHoldingRecord(base).pod === "SWING", "missing pod defaults to SWIN
 ok(L.normalizeHoldingRecord(Object.assign({}, base, { pod: "junk" })).pod === "SWING", "invalid pod falls back to SWING");
 ok(L.normalizeHoldingRecord(base).hardStop === undefined && L.normalizeHoldingRecord(base).pyramid === undefined, "no extension fields are invented");
 ok(L.normalizeHoldingRecord(Object.assign({}, base, { hardStop: -1 })).hardStop === undefined, "non-positive hardStop dropped");
-// 两只默认实盘持仓：升级路径（无 lots 的旧记录）也带 pod，且明细不变
-const xj = L.normalizeHoldingRecord({ code: "000400", name: "许继电气", shares: 300, cost: 26.29 });
-ok(xj.pod === "SWING" && xj.lots.length === 3 && xj.lots.every((l) => l.feeCents === 500) && xj.cost === 26.29, "000400 legacy upgrade: SWING + three ¥5 lots");
-const jtl = L.normalizeHoldingRecord({ code: "002081", name: "金螳螂", shares: 2000, cost: 4.48 });
-ok(jtl.pod === "SWING" && jtl.shares === 2000 && jtl.cost === 4.48, "002081 legacy upgrade: SWING, 2000 @ 4.48");
-ok(L.createDefaultHoldings().every((x) => x.pod === "SWING"), "default holdings are SWING");
-// 无分笔明细的两只实盘持仓：不再被内置默认整条替换，自带字段一律保留
-const xj2 = L.normalizeHoldingRecord({ code: "000400", name: "许继电气", shares: 300, cost: 25.85, availableShares: 200, realizedPnlCents: 12345, cycleSellNetCents: 500, note: "券商口径" });
-ok(xj2.cost === 25.85 && xj2.realizedPnlCents === 12345 && xj2.cycleSellNetCents === 500 && xj2.availableShares === 200 && xj2.note === "券商口径", "000400 @25.85 without lots keeps its own cost, P&L, availability and note");
-const xj3 = L.normalizeHoldingRecord({ code: "000400", name: "许继电气", shares: 300, cost: 26.29, realizedPnlCents: -800, note: "手记" });
-ok(xj3.lots.length === 3 && xj3.realizedPnlCents === -800 && xj3.note === "手记", "exact 300 @ 26.29 only gains the three verified lots; other fields stay");
-const jtl2 = L.normalizeHoldingRecord({ code: "002081", name: "金螳螂", shares: 2000, cost: 4.47, realizedPnlCents: 999, lockedBuyShares: 500 });
-ok(jtl2.cost === 4.47 && jtl2.realizedPnlCents === 999 && jtl2.availableShares === 1500, "002081 near-default record is not replaced by the built-in default");
-const xjV = L.normalizeHoldingRecord({ code: "000400", name: "许继电气", shares: 300, cost: 26.29, pod: "VALUE_CRISIS" });
-ok(xjV.pod === "VALUE_CRISIS" && xjV.lots.length === 3, "legacy upgrade respects an explicit pod");
+// 无 lots 的旧记录：升级成一笔期初买入，带 pod，股数与成本不变；不认任何特定股票
+const lg = L.normalizeHoldingRecord({ code: "000333", name: "美的集团", shares: 300, cost: 31.55 });
+ok(lg.pod === "SWING" && lg.lots.length === 1 && lg.shares === 300 && lg.cost === 31.55 && lg.mwaCostPoolCents === 946500, "lot-less record: SWING + one opening lot, 300 @ 31.55 kept");
+const lg1 = L.normalizeHoldingRecord({ code: "000002", name: "万科A", shares: 1000, cost: 5.2 });
+ok(lg1.pod === "SWING" && lg1.shares === 1000 && lg1.cost === 5.2, "second lot-less record: SWING, 1000 @ 5.20");
+const shippedDefault = L.createDefaultHoldings();
+ok(Array.isArray(shippedDefault) && shippedDefault.length === 0, "shipped default holdings are empty");
+ok(L.buildXuJiDefaultHolding === undefined && L.buildJinTangLangDefaultHolding === undefined, "no per-stock default builders are exported");
+// 无分笔明细的记录：自带字段一律保留
+const lg2 = L.normalizeHoldingRecord({ code: "000333", name: "美的集团", shares: 300, cost: 30.85, availableShares: 200, realizedPnlCents: 12345, cycleSellNetCents: 500, note: "券商口径" });
+ok(lg2.cost === 30.85 && lg2.realizedPnlCents === 12345 && lg2.cycleSellNetCents === 500 && lg2.availableShares === 200 && lg2.note === "券商口径", "lot-less record keeps its own cost, P&L, availability and note");
+const lg3 = L.normalizeHoldingRecord({ code: "000333", name: "美的集团", shares: 300, cost: 31.55, realizedPnlCents: -800, note: "手记" });
+ok(lg3.lots.length === 1 && lg3.realizedPnlCents === -800 && lg3.note === "手记", "upgrade adds exactly one opening lot; other fields stay");
+const lg4 = L.normalizeHoldingRecord({ code: "000002", name: "万科A", shares: 1000, cost: 5.19, realizedPnlCents: 999, lockedBuyShares: 500 });
+ok(lg4.cost === 5.19 && lg4.realizedPnlCents === 999 && lg4.availableShares === 500, "locked shares are subtracted from availability, cost untouched");
+const lgV = L.normalizeHoldingRecord({ code: "000333", name: "美的集团", shares: 300, cost: 31.55, pod: "VALUE_CRISIS" });
+ok(lgV.pod === "VALUE_CRISIS" && lgV.lots.length === 1, "legacy upgrade respects an explicit pod");
+const everyCode = ["000333", "600900", "688981", "300750", "920593"].map((c) => L.normalizeHoldingRecord({ code: c, name: "样本", shares: 300, cost: 31.55 }));
+ok(everyCode.every((x) => x.lots.length === 1 && x.mwaCostPoolCents === 946500), "the same lot-less record upgrades identically for every stock code");
 
 // 交易
 const fee = { commRate: 0.00025, minCommCents: 500 };
@@ -115,18 +119,20 @@ keeps(impHoldings[0], "import");
   eqArr(L.portfolioEndpoints({ protocol: "file:", hostname: "", origin: "null" }, "a b"), [FB], "file:// → the Worker (unchanged)");
   eqArr(L.portfolioEndpoints(null, "a b"), [FB], "no location → the Worker (unchanged)");
 
-  // 写入口令只加在写请求上，没存口令就不加（不触发多余的跨域预检）
-  const w = L.withWritePin({ method: "PUT", headers: { "Content-Type": "application/json" }, body: "{}" }, "pin-1");
+  // V10.1 起口令同时锁读和写：存了口令就每个请求都带；没存就不加（不触发多余的跨域预检）
+  const w = L.withPin({ method: "PUT", headers: { "Content-Type": "application/json" }, body: "{}" }, "pin-1");
   ok(w.headers["X-GuanChao-Pin"] === "pin-1" && w.headers["Content-Type"] === "application/json" && w.body === "{}", "PUT carries the PIN next to its other headers");
-  ok(L.withWritePin({ method: "PUT", headers: {} }, "").headers["X-GuanChao-Pin"] === undefined, "no stored PIN → no header");
-  ok(L.withWritePin({ method: "GET" }, "pin-1").headers === undefined, "reads never carry the PIN");
-  ok(L.withWritePin(undefined, "pin-1") === undefined, "no init → untouched");
+  ok(L.withPin({ method: "PUT", headers: {} }, "").headers["X-GuanChao-Pin"] === undefined, "no stored PIN → no header");
+  ok(L.withPin({ method: "GET" }, "pin-1").headers["X-GuanChao-Pin"] === "pin-1", "reads carry the PIN too: the vault lock covers GET");
+  ok(L.withWritePin === undefined, "the write-only helper is gone, so no caller can forget the PIN on a read");
+  ok(L.withPin({ method: "DELETE" }, "pin-1").headers["X-GuanChao-Pin"] === "pin-1", "DELETE carries the PIN");
+  ok(L.withPin(undefined, "pin-1") === undefined, "no init → untouched");
   // 口令只能是可打印 ASCII：全角数字先折成半角，中文等放不进请求头的直接判无效（否则 fetch 会抛 TypeError，被当成断网）
   ok(L.normalizePin("  ab-12 ") === "ab-12", "PIN trimmed");
   ok(L.normalizePin("１２３４") === "1234", "full-width digits folded to ASCII");
   ok(L.normalizePin("口令1234") === "" && L.normalizePin("a b") === "" && L.normalizePin(null) === "" && L.normalizePin("") === "", "non-ASCII / inner space / empty → invalid");
-  ok(L.withWritePin({ method: "PUT", headers: {} }, "１２３４").headers["X-GuanChao-Pin"] === "1234", "header carries the normalised PIN");
-  ok(L.withWritePin({ method: "PUT", headers: {} }, "口令").headers["X-GuanChao-Pin"] === undefined, "a PIN that cannot go in a header is never sent");
+  ok(L.withPin({ method: "PUT", headers: {} }, "１２３４").headers["X-GuanChao-Pin"] === "1234", "header carries the normalised PIN");
+  ok(L.withPin({ method: "PUT", headers: {} }, "口令").headers["X-GuanChao-Pin"] === undefined, "a PIN that cannot go in a header is never sent");
   // 草稿只留恢复要用的三样，状态再大也不把整个 V10 状态塞进去
   {
     const d = L.buildConflictBackup({ account: "a", holdings: [{ code: "1" }], stars: [], v10: { profile: { x: 1 }, valueContracts: [{ id: "c" }], floorHoldings: [{ code: "f" }], crowdingCache: { big: "x".repeat(5000) }, manual: { y: 2 } } });

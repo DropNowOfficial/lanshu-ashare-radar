@@ -610,7 +610,7 @@
     // 波段档：已经持有的票涨得离 MA20 很远，是「该不该减」的问题，不按「禁入」处理
     if (isSwing && holdShares0 > 0) highBiasTrap = false;
 
-    // 检测“昨日冲高、今日全天单边回落退守区间下沿”（如 002081 金螳螂 12-08 涨5.23%至4.63 -> 12-09 跌-4.54%至4.42）
+    // 检测“昨日冲高、今日全天单边回落退守区间下沿”
     // 波段档不把「昨天冲高、今天回落」这种单日形态当成操作信号：它落在持有等待区里
     var isPostSpikeRollover = !isSwing && !isSt && !isInv && !isFreeze &&
       (prevRet >= 2.8 || prevBar.h >= ma20 * 1.03) &&
@@ -680,7 +680,6 @@
       // 持仓专属整手精算
       if (state === 'ROLLOVER_DEFENSE') {
         trimLots = availShares >= 300 ? roundLot(availShares * 0.35, 100) : availShares;
-        if (availShares >= 1000 && trimLots < 600) trimLots = 600; // 如2000股减3~4成 = 600~800股
         trimRatioPct = totalShares > 0 ? Math.round((trimLots / totalShares) * 100) : 0;
         var halfStopLots = availShares >= 200 ? roundLot(availShares * 0.5, 100) : availShares;
         actionHeadline = '昨日冲高(' + prevBar.h.toFixed(2) + ')后今日单边回落(' + ret1.toFixed(2) + '%)至下沿支撑 ' + px.toFixed(2) + ' 元：当前先稳守观察，切勿盲目摊平补仓！';
@@ -688,7 +687,7 @@
         addRuleText = '企稳回补条件：仅在守住 ' + hardStop.toFixed(2) + ' 元且缩量收阳重新站回 5日线(' + ma5.toFixed(2) + ' 元)后，才可接回波段筹码；未收阳前严禁补仓。';
         stopRuleText = '破位硬止损线：盘中有效跌破今日低点 ' + curBar.l.toFixed(2) + ' 元或收盘破 ' + hardStop.toFixed(2) + ' 元(0.98×MA20)，先砍半仓 ' + halfStopLots + ' 股；跌破 ' + round2(hardStop * 0.982).toFixed(2) + ' 元全清剩余股数。';
       } else {
-        // 标准上升/箱体持仓（如 000400 许继电气 300股@26.29）
+        // 标准上升/箱体持仓
         trimLots = availShares >= 300 ? roundLot(availShares * 0.34, 100) : availShares;
         trimRatioPct = totalShares > 0 ? Math.round((trimLots / totalShares) * 100) : 0;
         addLots = Math.max(minBuyLot, (px * 100 < 5000 ? 300 : minBuyLot)); // 单价较低时提示300股防5元底佣

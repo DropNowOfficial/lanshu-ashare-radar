@@ -12,7 +12,7 @@ function verAtLeast(v, min) {
  * 1. worker.js === _worker.js 字节级一致性与 VERSION = 3.4.0 契约；
  * 2. 2026-12-09 全池 57 股真实前复权日线（零 v:0 空心K线，30申万一级行业全覆盖，新增海光/寒武纪/中科曙光/金山办公/中国软件/日出东方）；
  * 3. 收束统一波段状态机（消除技术6/6与新闻面左右互搏，如 688981 统一降级观察）；
- * 4. 记忆持仓 100 股整手精确买卖与加减仓成数提醒（002081 金螳螂 2000股冲高单边回落守 4.39 不盲补 + 反抽减仓；000400 许继电气 300股 26.51~26.85 减100股/3成）；
+ * 4. 记忆持仓 100 股整手精确买卖与加减仓成数提醒（演示仓位：冲高单边回落守 0.98×MA20 不盲补 + 反抽减仓；到第一压力带按整手减约三成）；
  * 5. 中美官方透明情绪公式（A股四维交易所公式权重和=100% + 美股三大情绪 CNN F&G 31 / AAII 42.7% / Cboe PCR 0.92 & NAAIM 48.6）；
  * 6. GitHub 8大开源因子时序引擎 + K-NN 历史相似形态无未来函数匹配（11日禁运 + T+1锁仓 + 0.30%摩擦）+ 三道防过拟合红绿灯；
  * 7. UI/CSS 双主题（典藏纸本/夜读墨本）零未定义变量、零白底浅字硬编码、100%缩放全高滚动容器与三处全高/全宽拖拽分隔条。
@@ -103,20 +103,20 @@ async function run() {
   });
 
   // Round 3: Unified Swing State Machine & Exact Lot-Sized Position Alerts (Zero Contradiction)
-  const holdJtl = { code: "002081", shares: 2000, availableShares: 2000, cost: 4.48 };
-  const holdXj = { code: "000400", shares: 300, availableShares: 300, cost: 26.29 };
+  const holdJtl = { code: "002081", shares: 1000, availableShares: 1000, cost: 4.5 };
+  const holdXj = { code: "000400", shares: 600, availableShares: 600, cost: 26 };
 
   const planJtl = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "002081"), ds.stock_bars["002081"], holdJtl, RA.STOCK_ADVISORY["002081"]);
-  ok(planJtl.px === 4.42 && planJtl.ret1 === -4.54, `金螳螂 12-09 close 4.42 (-4.54%), got ${planJtl.px}`);
-  ok(planJtl.state === "ROLLOVER_DEFENSE", `金螳螂 must detect post-spike single-sided rollover defense, got ${planJtl.state}`);
-  ok(planJtl.hardStop === 4.39, `金螳螂 hard stop = 4.39 (0.98*MA20), got ${planJtl.hardStop}`);
-  ok(planJtl.trimLots >= 600 && planJtl.trimLots <= 800 && planJtl.trimLots % 100 === 0, `金螳螂 rebound trim lots must be 600~800 integer 100-share lots, got ${planJtl.trimLots}`);
-  ok(planJtl.actionHeadline.includes("切勿盲目摊平补仓"), "金螳螂 warns against blind averaging down on rollover day");
+  ok(planJtl.px === 4.42 && planJtl.ret1 === -4.54, `demo A 12-09 close 4.42 (-4.54%), got ${planJtl.px}`);
+  ok(planJtl.state === "ROLLOVER_DEFENSE", `demo A must detect post-spike single-sided rollover defense, got ${planJtl.state}`);
+  ok(planJtl.hardStop === 4.39, `demo A hard stop = 4.39 (0.98*MA20), got ${planJtl.hardStop}`);
+  ok(planJtl.trimLots >= 300 && planJtl.trimLots <= 400 && planJtl.trimLots % 100 === 0 && planJtl.trimRatioPct >= 30 && planJtl.trimRatioPct <= 40, `rollover rebound trim on 1,000 shares must be 300~400 shares (3~4成) in whole lots, got ${planJtl.trimLots} (${planJtl.trimRatioPct}%)`);
+  ok(planJtl.actionHeadline.includes("切勿盲目摊平补仓"), "demo A warns against blind averaging down on rollover day");
 
   const planXj = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "000400"), ds.stock_bars["000400"], holdXj, RA.STOCK_ADVISORY["000400"]);
-  ok(planXj.px === 26.25 && planXj.ret1 === 0.31, `许继电气 12-09 close 26.25 (+0.31%), got ${planXj.px}`);
-  ok(planXj.t1TrimLow >= 26.45 && planXj.t1TrimLow <= 26.65 && planXj.t1TrimHigh >= 26.75 && planXj.t1TrimHigh <= 26.95, `许继电气 T1 upper trim band must cover ~26.5-26.85, got ${planXj.t1TrimLow}~${planXj.t1TrimHigh}`);
-  ok(planXj.trimLots === 100 && planXj.trimRatioPct >= 30 && planXj.trimRatioPct <= 35, `许继电气 300 shares must recommend trimming 100 shares (~3成), got ${planXj.trimLots}`);
+  ok(planXj.px === 26.25 && planXj.ret1 === 0.31, `demo B 12-09 close 26.25 (+0.31%), got ${planXj.px}`);
+  ok(planXj.t1TrimLow >= 26.45 && planXj.t1TrimLow <= 26.65 && planXj.t1TrimHigh >= 26.75 && planXj.t1TrimHigh <= 26.95, `demo B T1 upper trim band must cover ~26.5-26.85, got ${planXj.t1TrimLow}~${planXj.t1TrimHigh}`);
+  ok(planXj.trimLots === 200 && planXj.trimRatioPct >= 30 && planXj.trimRatioPct <= 35, `600 shares at the first resistance band must trim 200 shares (~3成), got ${planXj.trimLots}`);
 
   // Non-contradiction check across all 56 tradable stocks
   ds.watchlist.forEach((w) => {

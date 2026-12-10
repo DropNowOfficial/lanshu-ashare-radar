@@ -35,21 +35,21 @@ const J = (r) => r.json();
 const req = (p, init) => new Request("https://edge.test" + p, init);
 const post = (p, body) => req(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-// v4.0 线上账本原样（无 pod 字段）
+// v4.0 账本结构原样（无 pod 字段），持仓是合成演示样本
+const demo = require("./fixtures/demo_ledger.js");
+const noPod = (h) => {
+  const c = Object.assign({}, h);
+  delete c.pod;
+  return c;
+};
 const LEGACY = {
   schemaVersion: "4.0.0", account: "lanshu-master", rev: 7, updatedAt: "2026-12-08T18:30:00.000Z", costBasis: "diluted",
   feeConfig: { commRate: 0.00025, waiveMin5: false },
   holdings: [
-    { code: "002081", name: "金螳螂", shares: 2000, totalShares: 2000, availableShares: 2000, lockedBuyShares: 0, cost: 4.48, bareAvgYuan: 4.48, mwaCostPoolCents: 896000, buyCostPoolCents: 896000, cycleBuyCostCents: 896000, cycleSellNetCents: 0, cycleDivNetCents: 0, realizedPnlCents: 0, symbolUpdatedAt: "2026-12-08T17:15:02.701Z", note: "底仓",
-      lots: [{ id: "lot-jtl-1", ts: "2026-12-05 14:50", type: "ANCHOR", shares: 2000, priceCents: 448, feeCents: 500, totalCents: 896000, note: "a" }] },
-    { code: "000400", name: "许继电气", shares: 300, totalShares: 300, availableShares: 300, lockedBuyShares: 0, cost: 26.29, bareAvgYuan: 26.24, mwaCostPoolCents: 788700, buyCostPoolCents: 788700, cycleBuyCostCents: 788700, cycleSellNetCents: 0, cycleDivNetCents: 0, realizedPnlCents: 0, symbolUpdatedAt: "2026-12-08T17:15:02.701Z", note: "三笔",
-      lots: [
-        { id: "lot-xj-1", ts: "2026-12-08 09:42", type: "BUY", shares: 100, priceCents: 2642, feeCents: 500, totalCents: 264700, note: "1" },
-        { id: "lot-xj-2", ts: "2026-12-08 10:38", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "2" },
-        { id: "lot-xj-3", ts: "2026-12-08 14:22", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "3" }
-      ] }
+    noPod(demo.holding("000002", "万科A", null, [demo.lot("lot-a-1", "2026-12-05 14:50", "BUY", 1000, 520, 500)])),
+    noPod(demo.holding("000333", "美的集团", null, [demo.lot("lot-b-1", "2026-12-08 09:42", "BUY", 100, 3120, 500), demo.lot("lot-b-2", "2026-12-08 10:38", "BUY", 100, 3150, 500), demo.lot("lot-b-3", "2026-12-08 14:22", "BUY", 100, 3180, 500)])),
   ],
-  stars: ["300760", "002081", "000400"], elderMode: false
+  stars: ["300760", "000002", "000333"], elderMode: false
 };
 
 async function run() {
@@ -62,9 +62,9 @@ async function run() {
     kv.set("acct:lanshu-master", JSON.stringify(LEGACY));
     const got = await J(await handler.fetch(req("/api/portfolio?account=lanshu-master"), env));
     eq(got.holdings.map((h) => h.pod), ["SWING", "SWING"], "legacy holdings read back as pod SWING");
-    eq(got.holdings.map((h) => [h.code, h.shares, h.cost]), [["002081", 2000, 4.48], ["000400", 300, 26.29]], "shares and cost untouched by migration");
-    eq(got.holdings[1].lots.map((l) => [l.shares, l.priceCents, l.feeCents]), [[100, 2642, 500], [100, 2615, 500], [100, 2615, 500]], "000400 three split lots with ¥5 commissions intact");
-    eq(got.holdings[0].lots[0].totalCents, 896000, "002081 anchor lot intact");
+    eq(got.holdings.map((h) => [h.code, h.shares, h.cost]), [["000002", 1000, 5.205], ["000333", 300, 31.55]], "shares and cost untouched by migration");
+    eq(got.holdings[1].lots.map((l) => [l.shares, l.priceCents, l.feeCents]), [[100, 3120, 500], [100, 3150, 500], [100, 3180, 500]], "three split lots with ¥5 commissions intact");
+    eq(got.holdings[0].lots[0].totalCents, 520500, "single opening lot intact");
     eq(got.rev, 7, "read does not bump rev");
     eq(JSON.parse(kv.get("acct:lanshu-master")), LEGACY, "GET never rewrites the stored record");
 
@@ -75,14 +75,14 @@ async function run() {
     body.holdings[1].pyramid = { tiers: [30, 35, 35], filled: 1 };
     body.holdings[0].pod = "whatever";
     body.accountProfile = { accountId: "lanshu-master", principalCents: 51000000, floorCents: 50000000 };
-    body.valueContracts = [{ id: "c1", code: "000400", locked: true }];
+    body.valueContracts = [{ id: "c1", code: "000333", locked: true }];
     const saved = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", body), env));
     ok(saved.ok === true && saved.rev === 8, "save ok, rev bumped to 8");
     eq(saved.holdings.map((h) => h.pod), ["SWING", "VALUE_CRISIS"], "valid pod kept, invalid pod falls back to SWING");
     eq(saved.holdings[1].hardStop, 25.37, "per-holding hard stop kept");
     eq(saved.holdings[1].pyramid, { tiers: [30, 35, 35], filled: 1 }, "pyramid progress kept");
     eq(saved.accountProfile.floorCents, 50000000, "account profile kept");
-    eq(saved.valueContracts, [{ id: "c1", code: "000400", locked: true }], "value contracts kept");
+    eq(saved.valueContracts, [{ id: "c1", code: "000333", locked: true }], "value contracts kept");
     eq(saved.holdings[1].lots.length, 3, "lots survive a save round-trip");
     eq(JSON.parse(kv.get("acct-prev:lanshu-master")), LEGACY, "previous record backed up under acct-prev:");
 
@@ -113,17 +113,19 @@ async function run() {
     ok(kv.get("acct:broken") === "{not json", "corrupt record left in place for recovery");
   }
   {
-    // 默认账本：主理人含两只实盘持仓；家人账本含 688008 待登记
+    // 默认账本：任何账户首次读取都是空账本，不写 KV，不带任何内置持仓
     const { env, kv } = makeEnv();
     const m = await J(await handler.fetch(req("/api/portfolio?account=lanshu-master"), env));
-    eq(m.holdings.map((h) => [h.code, h.shares, h.cost, h.pod]), [["002081", 2000, 4.48, "SWING"], ["000400", 300, 26.29, "SWING"]], "default master ledger");
-    eq(m.holdings[1].lots.length, 3, "default master ledger keeps the three lots");
+    eq(m.holdings, [], "default master ledger is empty");
+    eq(m.stars, [], "default master ledger has no starred stocks");
     const f = await J(await handler.fetch(req("/api/portfolio?account=family-elder"), env));
-    ok(f.holdings.length === 1 && f.holdings[0].code === "688008" && f.holdings[0].name === "澜起科技", "family ledger seeds 688008");
-    ok(f.holdings[0].shares === 0 && f.holdings[0].cost === 0 && f.holdings[0].pod === "SWING" && /待登记/.test(f.holdings[0].note), "…with shares/cost left blank, not invented");
-    ok(f.elderMode === true && f.label === "外婆/家人关爱账本" && m.label === "主理人实战账本", "ledger labels");
-    ok(!JSON.stringify(f.holdings).includes("002081"), "family ledger does not copy the master holdings");
-    ok(kv.has("acct:family-elder"), "family ledger seeded to KV on first read");
+    eq(f.holdings, [], "default family ledger is empty");
+    ok(f.account === "family-elder" && m.account === "lanshu-master" && f.rev === 0 && m.rev === 0, "defaults carry their own account and rev 0 (never saved)");
+    ok(f.label === "外婆/家人关爱账本" && m.label === "主理人实战账本", "ledger labels");
+    const n = await J(await handler.fetch(req("/api/portfolio?account=u-brandnew"), env));
+    ok(Array.isArray(n.holdings) && n.holdings.length === 0 && n.label === "" && n.elderMode === false, "a brand-new user starts empty with no label");
+    ok(!kv.has("acct:family-elder") && !kv.has("acct:lanshu-master") && !kv.has("acct:u-brandnew"), "reading a missing ledger never writes a seed to KV");
+    ok(!/"code":"\d{6}"/.test(JSON.stringify([m, f, n])), "no default payload contains a stock code");
   }
 
   // ================= 2. 盘后 EOD 管线（GC-09） =================
@@ -150,7 +152,7 @@ async function run() {
     await handler.scheduled({ cron: "35 7 * * 1-5", scheduledTime: Date.parse("2026-12-09T07:35:00Z") }, env, { waitUntil: (p) => waits.push(p) });
     await Promise.all(waits);
     const syms = calls.map((c) => (c.match(/param=([a-z]{2}\d{6})/) || [])[1]).filter(Boolean);
-    for (const s of ["sh000001", "sz399001", "sz399006", "sh000300", "sz002081", "sz000400", "sh600176", "sh511990", "sh511880", "sz300760"]) ok(syms.includes(s), "EOD run fetches " + s);
+    for (const s of ["sh000001", "sz399001", "sz399006", "sh000300", "sz000002", "sz000333", "sh600176", "sh511990", "sh511880", "sz300760"]) ok(syms.includes(s), "EOD run fetches " + s);
     ok(calls.some((c) => /param=sh000001,day,,,\d+,$/.test(c)), "index fetched without adjustment");
     ok(calls.some((c) => /param=sh600176,day,,,\d+,qfq$/.test(c)), "stock fetched forward-adjusted");
     ok(syms.length <= 40, "one run stays within the per-invocation subrequest budget (" + syms.length + ")");
@@ -162,15 +164,15 @@ async function run() {
 
     // 增量：新一根追加，同日期的以新值覆盖，旧数据不丢
     day2 = true;
-    failSym = "sz000400";
+    failSym = "sz000333";
     await handler.scheduled({ cron: "35 7 * * 1-5", scheduledTime: Date.parse("2026-12-10T07:35:00Z") }, env, { waitUntil: () => {} });
     const s2 = JSON.parse(kv.get("eod:sh600176"));
     eq(s2.bars.map((b) => b.d), ["2026-12-08", "2026-12-09", "2026-12-10"], "incremental merge keeps old bars and appends the new one");
     eq(s2.bars[1].c, 10.06, "same-date bar replaced by the newer fetch");
-    const failedRec = JSON.parse(kv.get("eod:sz000400"));
+    const failedRec = JSON.parse(kv.get("eod:sz000333"));
     ok(failedRec.bars.length === 2 && failedRec.asOf === "2026-12-09T07:35:00.000Z", "a failed symbol keeps its previous bars and previous asOf");
     const meta2 = JSON.parse(kv.get("eod:meta"));
-    ok(meta2.failed.length === 1 && meta2.failed[0].symbol === "sz000400", "failure recorded in run meta");
+    ok(meta2.failed.length === 1 && meta2.failed[0].symbol === "sz000333", "failure recorded in run meta");
     failSym = "";
 
     // 读取接口
@@ -267,13 +269,13 @@ async function run() {
   // 评审补充：旧键兜底、全无效持仓、超限扩展字段都不能毁掉已存数据
   {
     const handler = await loadWorker();
-    const legacy = { schemaVersion: "4.0.0", account: "old-acct", rev: 3, holdings: [{ code: "002081", name: "金螳螂", shares: 2000, cost: 4.48, lots: [] }], stars: [] };
+    const legacy = { schemaVersion: "4.0.0", account: "old-acct", rev: 3, holdings: [{ code: "000002", name: "万科A", shares: 1000, cost: 5.2, lots: [] }], stars: [] };
     const a = makeEnv();
     a.kv.set("portfolio:old-acct", JSON.stringify(legacy));
     const r1 = await handler.fetch(post("/api/portfolio?account=old-acct", { holdings: [] }), a.env);
     ok(r1.status === 409, "empty POST against a legacy-key record is refused");
     const r2 = await J(await handler.fetch(post("/api/portfolio?account=old-acct", { stars: ["600519"] }), a.env));
-    ok(r2.ok && r2.holdings.length === 1 && r2.holdings[0].shares === 2000 && r2.rev === 4, "legacy-key holdings carried forward on partial POST");
+    ok(r2.ok && r2.holdings.length === 1 && r2.holdings[0].shares === 1000 && r2.rev === 4, "legacy-key holdings carried forward on partial POST");
     const b = makeEnv();
     b.kv.set("acct:lanshu-master", JSON.stringify(Object.assign({}, legacy, { account: "lanshu-master", accountProfile: { accountId: "lanshu-master", principalCents: 51000000 }, valueContracts: [{ id: "c1" }] })));
     const r3 = await handler.fetch(post("/api/portfolio?account=lanshu-master", { holdings: [{}, { code: "xx" }] }), b.env);
@@ -320,11 +322,11 @@ async function run() {
     a.kv.set("acct:lanshu-master", JSON.stringify(Object.assign({}, LEGACY, { rev: 5 })));
     const r1 = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", { stars: ["600519"], baseRev: 5 }), a.env));
     ok(r1.ok === true && r1.rev === 6, "save on the current rev succeeds and bumps rev");
-    const r2 = await handler.fetch(post("/api/portfolio?account=lanshu-master", { holdings: [{ code: "002081", name: "金螳螂", shares: 100, cost: 4.4 }], baseRev: 5 }), a.env);
+    const r2 = await handler.fetch(post("/api/portfolio?account=lanshu-master", { holdings: [{ code: "000002", name: "万科A", shares: 100, cost: 5.1 }], baseRev: 5 }), a.env);
     const j2 = await J(r2);
     ok(r2.status === 412 && j2.error === "rev_conflict" && j2.currentRev === 6, "stale tab (baseRev 5 < 6) is refused with 412");
-    ok(JSON.parse(a.kv.get("acct:lanshu-master")).holdings.find((h) => h.code === "002081").shares === 2000, "refused save leaves the stored holdings untouched");
-    const r3 = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", { stars: ["600519", "002081"] }), a.env));
+    ok(JSON.parse(a.kv.get("acct:lanshu-master")).holdings.find((h) => h.code === "000002").shares === 1000, "refused save leaves the stored holdings untouched");
+    const r3 = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", { stars: ["600519", "000002"] }), a.env));
     ok(r3.ok === true && r3.rev === 7, "clients that send no baseRev still save (old builds)");
   }
 
@@ -413,7 +415,7 @@ async function run() {
     r = await handler.fetch(req("/api/boards/crowding"), env);
     ok(r.status === 400, "neither code nor name → 400");
   }
-  // ---------- 10) 写入口令：设置了 ADMIN_PIN 才生效；读取始终开放 ----------
+  // ---------- 10) 口令锁：设置了 ADMIN_PIN 才生效；V10.1 起读和写一起锁 ----------
   {
     const open = makeEnv();
     let h = await J(await handler.fetch(req("/api/health"), open.env));
@@ -436,7 +438,11 @@ async function run() {
     ok(!locked.kv.has("acct:pin-test"), "rejected writes leave KV untouched");
     r = await handler.fetch(req("/api/portfolio?account=lanshu-master"), locked.env);
     j = await J(r);
-    ok(r.status === 200 && Array.isArray(j.holdings), "locked: reading stays open without a PIN");
+    ok(r.status === 401 && j.error === "pin_required" && j.holdings === undefined, "locked: reading without a PIN is refused and returns no holdings");
+    r = await handler.fetch(req("/api/portfolio?account=lanshu-master", { headers: { "X-GuanChao-Pin": "tide-7391-pin" } }), locked.env);
+    j = await J(r);
+    ok(r.status === 200 && Array.isArray(j.holdings), "locked: reading with the correct PIN works");
+    ok(h.vaultLock === true, "health reports the read+write vault lock");
     r = await handler.fetch(withPin("tide-7391-pin"), locked.env);
     j = await J(r);
     ok(r.status === 200 && j.ok !== false && JSON.parse(locked.kv.get("acct:pin-test")).holdings.length === 1, "locked: correct PIN → saved");

@@ -110,66 +110,7 @@ h2{font-family:var(--font-serif);font-size:24px;line-height:1.3;font-weight:700}
 </section>
 <section aria-labelledby="gc-hold-h">
 <h2 class="sec" id="gc-hold-h">家里的股票</h2>
-<div class="cards">
-<article class="card" aria-labelledby="h0-name">
-<h3 class="name" id="h0-name">金螳螂 <span class="code">002081</span></h3>
-<p class="chip danger" id="h0-st" hidden><b>风险警示（ST）</b>这只股票现在名字带 ST，交易所提示有风险，请告诉家里人。</p>
-<p class="lbl" id="h0-pxlbl">现在价格</p>
-<p class="px"><span class="num" id="h0-px">--</span><span class="unit">元</span></p>
-<p class="chg" id="h0-chg">--</p>
-<p class="hl" id="h0-hl" hidden></p>
-<p class="qt" id="h0-time">行情时间 --</p>
-<dl class="kv">
-<div><dt>持有</dt><dd id="h0-shares">2,000 股</dd></div>
-<div><dt>成本</dt><dd id="h0-cost">4.48 元</dd></div>
-<div><dt>市值</dt><dd id="h0-mv">--</dd></div>
-<div><dt>盈亏</dt><dd id="h0-pnl">--</dd></div>
-</dl>
-<p class="edited" id="h0-edited" hidden></p>
-<p class="say js" id="h0-say">正在取行情…</p>
-<p class="plan">提醒：跌到 4.17 元以下，要告诉家里人。涨到 5.08 元以上，也告诉家里人一声。<span class="asof">（按 2026-12-09 收盘数据计算）</span></p>
-<p class="plan stale" id="h0-stale" hidden></p>
-<button type="button" class="btn js" id="h0-edit">改股数和成本</button>
-<form class="editor" id="h0-form" hidden novalidate autocomplete="off">
-<label for="h0-in-shares">持有多少股</label>
-<input id="h0-in-shares" type="text" inputmode="numeric" autocomplete="off">
-<div class="row"><button type="button" class="btn" id="h0-minus">减 100 股</button><button type="button" class="btn" id="h0-plus">加 100 股</button></div>
-<label for="h0-in-cost">成本价（元）</label>
-<input id="h0-in-cost" type="text" inputmode="decimal" autocomplete="off">
-<p class="err" id="h0-err" role="alert" hidden></p>
-<div class="row"><button type="submit" class="btn primary" id="h0-save">保存</button><button type="button" class="btn" id="h0-cancel">不改了</button></div>
-</form>
-</article>
-<article class="card" aria-labelledby="h1-name">
-<h3 class="name" id="h1-name">许继电气 <span class="code">000400</span></h3>
-<p class="chip danger" id="h1-st" hidden><b>风险警示（ST）</b>这只股票现在名字带 ST，交易所提示有风险，请告诉家里人。</p>
-<p class="lbl" id="h1-pxlbl">现在价格</p>
-<p class="px"><span class="num" id="h1-px">--</span><span class="unit">元</span></p>
-<p class="chg" id="h1-chg">--</p>
-<p class="hl" id="h1-hl" hidden></p>
-<p class="qt" id="h1-time">行情时间 --</p>
-<dl class="kv">
-<div><dt>持有</dt><dd id="h1-shares">300 股</dd></div>
-<div><dt>成本</dt><dd id="h1-cost">26.29 元</dd></div>
-<div><dt>市值</dt><dd id="h1-mv">--</dd></div>
-<div><dt>盈亏</dt><dd id="h1-pnl">--</dd></div>
-</dl>
-<p class="edited" id="h1-edited" hidden></p>
-<p class="say js" id="h1-say">正在取行情…</p>
-<p class="plan">提醒：跌到 24.45 元以下，要告诉家里人。涨到 29.11 元以上，也告诉家里人一声。<span class="asof">（按 2026-12-09 收盘数据计算）</span></p>
-<p class="plan stale" id="h1-stale" hidden></p>
-<button type="button" class="btn js" id="h1-edit">改股数和成本</button>
-<form class="editor" id="h1-form" hidden novalidate autocomplete="off">
-<label for="h1-in-shares">持有多少股</label>
-<input id="h1-in-shares" type="text" inputmode="numeric" autocomplete="off">
-<div class="row"><button type="button" class="btn" id="h1-minus">减 100 股</button><button type="button" class="btn" id="h1-plus">加 100 股</button></div>
-<label for="h1-in-cost">成本价（元）</label>
-<input id="h1-in-cost" type="text" inputmode="decimal" autocomplete="off">
-<p class="err" id="h1-err" role="alert" hidden></p>
-<div class="row"><button type="submit" class="btn primary" id="h1-save">保存</button><button type="button" class="btn" id="h1-cancel">不改了</button></div>
-</form>
-</article>
-</div>
+<p class="note" id="gc-empty">这份文件里还没有登记股票。请让家人用最新的持仓重新制作一份发给您。</p>
 </section>
 </main>
 <footer class="foot">
@@ -178,7 +119,7 @@ h2{font-family:var(--font-serif);font-size:24px;line-height:1.3;font-weight:700}
 <p class="strong">本页只读行情，不能下单。</p>
 <p>行情来自腾讯财经，可能慢几秒，只给家里人参考。盈亏没有算卖出时的手续费。</p>
 <!-- BUILD-TIME：整个文件只有下面这一行随制作时间变化 -->
-<p>观潮 v4.1.0 · 制作时间 <time id="gc-build-time" datetime="2026-12-10T09:38:51Z">2026-12-10 17:38</time>（北京时间）</p>
+<p>观潮 v4.1.0 · 制作时间 <time id="gc-build-time" datetime="2026-12-10T13:10:13Z">2026-12-10 21:10</time>（北京时间）</p>
 </footer>
 </div>
 <script>
@@ -521,7 +462,7 @@ h2{font-family:var(--font-serif);font-size:24px;line-height:1.3;font-weight:700}
     for (var i = 0; i < holdings.length; i++) renderHolding(i, todayKey);
   }
 
-  // ---- 行情：脚本标签直连腾讯财经。回包是一段 v_sz002081="…"; 形式的脚本，加载完读全局变量 ----
+  // ---- 行情：脚本标签直连腾讯财经。回包是一段 v_sz000001="…"; 形式的脚本，加载完读全局变量 ----
   function allSyms() {
     var syms = [];
     for (var i = 0; i < holdings.length; i++) syms.push(holdings[i].sym);
@@ -792,7 +733,7 @@ h2{font-family:var(--font-serif);font-size:24px;line-height:1.3;font-weight:700}
 
   render();
   if (!isHidden()) requestQuotes();
-})({"v":1,"id":"07147f213175","ver":"4.1.0","idx":{"sym":"sh000001","name":"上证指数"},"holdings":[{"code":"002081","name":"金螳螂","sym":"sz002081","shares":2000,"cost":4.48,"plan":{"stop":4.17,"up":5.08,"t1TrimLow":5.08,"state":"CHANNEL_HOLD_WARN","asOf":"2026-12-09"},"chips":[]},{"code":"000400","name":"许继电气","sym":"sz000400","shares":300,"cost":26.29,"plan":{"stop":24.45,"up":29.11,"t1TrimLow":29.11,"state":"DIP_BUY","asOf":"2026-12-09"},"chips":[]}]});
+})({"v":1,"id":"4f53cda18c2b","ver":"4.1.0","idx":{"sym":"sh000001","name":"上证指数"},"holdings":[]});
 </script>
 </body>
 </html>

@@ -42,27 +42,6 @@
   ];
 
   const STOCK_ADVISORY = {
-    "002081": {
-      verdict: "冲高单边回落 · 守4.39不盲补",
-      level: "warn",
-      action: "2000股底仓严禁盲目补仓；次日弱反抽4.53~4.62先减600~700股(3~4成)，破4.39硬止损",
-      techNote: "12-08冲高4.65收4.63(+5.23%)后，12-09全天单边回落收4.42(-4.54%，盘中最低4.36)，退守0.98×MA20(4.39)下沿支撑区",
-      newsNote: "12-09建筑装饰板块随大盘缩量回调，虽名字带“金”但无游资连板恶炒亦无监管雷；波段纪律上“大阴单边回落未收止跌阳线前绝不加仓”，防跌破下沿扩大亏损。",
-      sources: [
-        { label: "搜狐行情·金螳螂日线核验", url: "https://q.stock.sohu.com/cn/002081/index.shtml" },
-        { label: "澎湃新闻·12-09板块复盘", url: "https://www.thepaper.cn/newsDetail_forward_34660387" }
-      ]
-    },
-    "000400": {
-      verdict: "通道中轨稳健 · 26.5~26.8减3成",
-      level: "bull",
-      action: "300股底仓安心拿；冲高26.51~26.85压力带分批减100股(约3成)锁利，回踩25.50~26.15企稳可加",
-      techNote: "12-09最高探26.51收26.25(+0.31%)，稳居MA5(26.13)/MA20(25.89)之上；12月多次在26.51~26.85构成箱体上沿阻力，硬止损25.37",
-      newsNote: "特高压主干网设备景气独立于高估值软件波动；针对300股含佣成本26.29元，涨至26.55~26.85先减100股可把剩余200股摊薄成本压至安全垫下。",
-      sources: [
-        { label: "搜狐行情·许继电气", url: "https://q.stock.sohu.com/cn/000400/index.shtml" }
-      ]
-    },
     "688041": {
       verdict: "国产GPU领涨 · 触上沿勿追高",
       level: "bull",
@@ -270,7 +249,7 @@
       return {
         badge: "红利与工业底盘抗跌 · 缩量防守低吸",
         tone: "bull",
-        summary: `红利特高压底盘跑赢退潮硬件篮子 +${spread.toFixed(2)}%。统一波段指令：缩量市下严守箱体下沿低吸、上沿分批减3成纪律（许继电气盯 26.51~26.85 减仓带，金螳螂盯 4.39 下沿保护线不盲补）。`
+        summary: `红利特高压底盘跑赢退潮硬件篮子 +${spread.toFixed(2)}%。统一波段指令：缩量市下严守箱体下沿低吸、上沿分批减3成纪律。`
       };
     }
     return {
@@ -288,8 +267,6 @@
     const regime = determineRegime(stats);
 
     const priorityPicks = [
-      { code: "000400", name: "许继电气", label: "持仓·26.5~26.8减3成", cls: "bull" },
-      { code: "002081", name: "金螳螂", label: "持仓·回落守4.39不补", cls: "warn" },
       { code: "688111", name: "金山办公", label: "鸿蒙信创·下沿低吸区", cls: "bull" },
       { code: "688041", name: "海光信息", label: "国产GPU·触上沿勿追", cls: "warn" },
       { code: "601088", name: "中国神华", label: "红利底盘·低波持有", cls: "bull" },
@@ -381,7 +358,7 @@
         if (st && (st.selectedStock || st.selectedCode)) return st.selectedStock || st.selectedCode;
       }
     } catch (_) {}
-    return "000400";
+    return "";
   }
 
   function init() {

@@ -4,8 +4,8 @@
  * 观潮 · 条件单参数表 / 美东作息时钟 / QMT·Ptrade 只读信号导出 —— 单元测试（GC-21、GC-22）
  * 纯 Node 脚本，无测试框架：node tests/unit_conditional_order_planner.js
  *
- * 真实样本：仓库静态数据集（data/*.js，最后一根日线 2026-12-09）+ 主理人两笔真实持仓
- *   002081 金螳螂 2,000 股 @ 4.48、000400 许继电气 300 股 @ 26.29。
+ * 行情样本：仓库静态数据集（data/*.js，最后一根日线 2026-12-09）；持仓是演示假设：
+ *   002081 3,000 股 @ 4.60（一笔期初底仓）、000400 600 股 @ 26.00（分三笔等量买入）。
  * 人工样本：mkPlan() 构造的边界方案只用于覆盖状态分支，价格是测试用数字，不代表任何行情。
  */
 const fs = require("fs");
@@ -364,11 +364,26 @@ function run() {
   const RA = ctx.window.LanShuRegimeAdvisor;
   ok(SQ && typeof SQ.computeUnifiedSwingPlan === "function" && ds && Array.isArray(ds.watchlist), "static dataset and swing engine load in a vm context");
 
-  const realHoldings = L.createDefaultHoldings(); // 002081 2,000 @ 4.48；000400 300 @ 26.29
+  eq(L.createDefaultHoldings().length, 0, "shipped ledger default is empty; this suite brings its own demo positions");
+  const DEMO = require("./fixtures/demo_ledger.js");
+  const realHoldings = [
+    Object.assign(DEMO.anchorHolding(), {
+      code: "002081", name: "金螳螂", shares: 3000, availableShares: 3000, cost: 4.6, bareAvgYuan: 4.6, mwaCostPoolCents: 1380000, cycleBuyCostCents: 1380000,
+      lots: [{ id: "lot-a-1", ts: "2026-12-05 14:50", type: "ANCHOR", shares: 3000, priceCents: 460, feeCents: 500, totalCents: 1380000, note: "演示样本" }]
+    }),
+    Object.assign(DEMO.threeLotHolding(), {
+      code: "000400", name: "许继电气", shares: 600, availableShares: 600, cost: 26, bareAvgYuan: 25.97, mwaCostPoolCents: 1559900, cycleBuyCostCents: 1559900,
+      lots: [
+        { id: "lot-b-1", ts: "2026-12-08 09:42", type: "BUY", shares: 200, priceCents: 2590, feeCents: 500, totalCents: 518500, note: "演示样本" },
+        { id: "lot-b-2", ts: "2026-12-08 10:38", type: "BUY", shares: 200, priceCents: 2600, feeCents: 500, totalCents: 520500, note: "演示样本" },
+        { id: "lot-b-3", ts: "2026-12-08 14:22", type: "BUY", shares: 200, priceCents: 2602, feeCents: 500, totalCents: 520900, note: "演示样本" }
+      ]
+    })
+  ].map((h) => Object.assign(h, { pod: "SWING" }));
   const holdingByCode = {};
   realHoldings.forEach((h) => { holdingByCode[h.code] = h; });
-  eq(holdingByCode["002081"].shares + "@" + holdingByCode["002081"].cost, "2000@4.48", "fixture: 金螳螂 2,000 股 @ 4.48");
-  eq(holdingByCode["000400"].shares + "@" + holdingByCode["000400"].cost, "300@26.29", "fixture: 许继电气 300 股 @ 26.29");
+  eq(holdingByCode["002081"].shares + "@" + holdingByCode["002081"].cost, "3000@4.6", "fixture: demo position A");
+  eq(holdingByCode["000400"].shares + "@" + holdingByCode["000400"].cost, "600@26", "fixture: demo position B");
 
   const realPlans = ds.watchlist.map((w) => SQ.computeUnifiedSwingPlan(w, ds.stock_bars[w.code], holdingByCode[w.code] || null, RA.STOCK_ADVISORY[w.code]));
   const planByCode = {};
@@ -406,9 +421,9 @@ function run() {
   ok(jStop.triggerText.indexOf("≤") >= 0 && jStop.triggerText.indexOf("4.39") >= 0, "stop trigger text shows ≤ 4.39");
   eq(jStop.orderCents, 436, "002081 stop order price = trigger − max(3 ticks, 0.5%) = 4.36");
   ok(jStop.orderCents < jStop.triggerCents, "sell order price sits below the trigger");
-  eq(jStop.shares, 2000, "002081 stop sells the full available 2,000 shares");
+  eq(jStop.shares, 3000, "002081 stop sells the full available position");
   eq(jStop.validity, "当日有效", "default validity is 当日有效");
-  eq(jStop.estFeeCents, 936, "002081 stop fee estimate: ¥5 min commission + 0.05% stamp duty on ¥8,720");
+  eq(jStop.estFeeCents, 1154, "002081 stop fee estimate: ¥5 min commission + 0.05% stamp duty on ¥13,080");
   eq(jStop.skipReason, null, "ready row has no skipReason");
   eq(jStop.limitDownCents, 398, "002081 limit-down from the 4.42 reference close");
   eq(jStop.limitUpCents, 486, "002081 limit-up from the 4.42 reference close");
@@ -421,9 +436,9 @@ function run() {
   eq(jTp.triggerOp, ">=", "take-profit triggers on >=");
   ok(jTp.triggerText.indexOf("≥") >= 0 && jTp.triggerText.indexOf("4.53") >= 0, "take-profit trigger text shows ≥ 4.53");
   eq(jTp.pullbackBps, 50, "default trailing pullback is 0.50%");
-  eq(jTp.orderCents, 448, "002081 take-profit floor price: 4.53 × 99.5% = 4.50, minus 2 ticks = 4.48");
-  eq(jTp.shares, 700, "002081 take-profit uses trimLots = 700");
-  eq(jTp.estFeeCents, 657, "002081 take-profit fee estimate");
+  eq(jTp.orderCents, 448, "take-profit floor price: 4.53 × 99.5% = 4.50, then minus 2 ticks");
+  eq(jTp.shares, 1000, "002081 take-profit uses trimLots = 1,000 (35% of 3,000 = 1,050, whole lots)");
+  eq(jTp.estFeeCents, 724, "002081 take-profit fee estimate: ¥5 min commission + 0.05% stamp duty on ¥4,480");
   ok(jTp.note.indexOf("4.53") >= 0 && jTp.note.indexOf("4.62") >= 0, "take-profit note names the rebound band 4.53~4.62");
   ok(!rowOf(sheet, "002081-TP2"), "ROLLOVER_DEFENSE has no second-tier take-profit row");
 
@@ -441,8 +456,8 @@ function run() {
   eq(xStop.status, "READY", "000400 stop row is ready");
   eq(xStop.triggerCents, 2537, "000400 stop trigger = hardStop 25.37");
   eq(xStop.orderCents, 2524, "000400 stop order price = 25.37 − max(3 ticks, ceil(0.5%)=13) = 25.24");
-  eq(xStop.shares, 300, "000400 stop sells the full 300 shares");
-  eq(xStop.estFeeCents, 879, "000400 stop fee estimate");
+  eq(xStop.shares, 600, "000400 stop sells the full position");
+  eq(xStop.estFeeCents, 1257, "000400 stop fee estimate: ¥5 min commission + 0.05% stamp duty on ¥15,144");
   eq(xStop.limitUpCents, 2888, "000400 limit-up from 26.25");
   eq(xStop.limitDownCents, 2363, "000400 limit-down from 26.25");
 
@@ -450,19 +465,19 @@ function run() {
   eq(xTp1.status, "READY", "000400 first take-profit row is ready");
   eq(xTp1.triggerCents, 2651, "000400 first take-profit activates at T1 band low 26.51");
   eq(xTp1.orderCents, 2631, "000400 first take-profit floor price: floor(26.51 × 99.5%) = 26.37, minus ceil(0.2%)=6 = 26.31");
-  eq(xTp1.shares, 100, "000400 first take-profit uses trimLots = 100");
+  eq(xTp1.shares, 200, "000400 first take-profit uses trimLots = 200 (34% of 600 in whole lots)");
   eq(xTp1.tier, 1, "first tier");
-  eq(xTp1.estFeeCents, 632, "000400 first take-profit fee estimate (¥5 min commission + stamp duty)");
+  eq(xTp1.estFeeCents, 763, "000400 first take-profit fee estimate (¥5 min commission + stamp duty on ¥5,262)");
   ok(/5 元/.test(xTp1.note) && /保底佣金/.test(xTp1.note), "small sell notes the ¥5 minimum commission");
 
   const xTp2 = rowOf(sheet, "000400-TP2");
-  ok(xTp2, "000400 has a second-tier take-profit row (trimLow 27.14 > t1TrimHigh 26.85 + 0.15, 200 shares left)");
+  ok(xTp2, "000400 has a second-tier take-profit row (trimLow 27.14 > t1TrimHigh 26.85 + 0.15, 400 shares left)");
   eq(xTp2.status, "READY", "000400 second take-profit row is ready");
   eq(xTp2.triggerCents, 2714, "second tier activates at the box upper band low 27.14");
   eq(xTp2.orderCents, 2694, "second tier floor price 26.94");
-  eq(xTp2.shares, 100, "second tier sells another trimLots");
+  eq(xTp2.shares, 200, "second tier sells another trimLots");
   eq(xTp2.tier, 2, "second tier");
-  ok(xTp1.shares + xTp2.shares <= 300, "take-profit tiers never exceed available shares");
+  ok(xTp1.shares + xTp2.shares <= 600, "take-profit tiers never exceed available shares");
 
   const xDip = rowOf(sheet, "000400-DIP");
   eq(xDip.status, "SKIPPED", "CHANNEL_HOLD holding gets no add row (only DIP_BUY state does)");
@@ -565,8 +580,8 @@ function run() {
   eq(rowOf(sheetMap, "688111-DIP").shares, 300, "explicit candidate quantity is honoured when lot-valid");
   eq(rowOf(sheetMap, "002081-STOP").orderCents, 436, "plans passed as a map give the same result");
   const sheetNoHold = P.buildConditionalOrders({ plans: [planByCode["002081"], planByCode["000400"]], quotes: realQuotes, tradingDate: "2026-12-10" });
-  eq(rowOf(sheetNoHold, "002081-STOP").shares, 2000, "without a holdings argument the plan's own availShares is used");
-  eq(rowOf(sheetNoHold, "000400-TP1").shares, 100, "without a holdings argument the plan's trimLots is used");
+  eq(rowOf(sheetNoHold, "002081-STOP").shares, 3000, "without a holdings argument the plan's own availShares is used");
+  eq(rowOf(sheetNoHold, "000400-TP1").shares, 200, "without a holdings argument the plan's trimLots is used");
 
   // ------------------------------------------------------------------
   // 5. 人工边界样本（价格为测试数字，不代表行情）
@@ -834,9 +849,9 @@ function run() {
   const tStop = table.find((r) => r.code === "002081" && r.kind === "破位止损");
   eq(tStop.triggerPrice, "4.39", "display trigger price");
   eq(tStop.orderPrice, "4.36", "display order price");
-  eq(tStop.shares, "2000", "display shares");
+  eq(tStop.shares, "3000", "display shares");
   eq(tStop.side, "卖出", "display side in Chinese");
-  eq(tStop.estFee, "9.36", "display fee in yuan");
+  eq(tStop.estFee, "11.54", "display fee in yuan");
   eq(tStop.pullback, "--", "stop row has no pullback → --");
   eq(tStop.skipReason, "--", "ready row has no skip reason → --");
   eq(tStop.tradingDate, "2026-12-10", "display trading date");
@@ -921,7 +936,7 @@ function run() {
   eq(P.sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 of abc (FIPS 180-4 vector)");
   eq(P.sha256Hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "SHA-256 of the 448-bit FIPS 180-4 vector");
   [
-    "a", "观潮", "观潮 · A股波段雷达：002081 金螳螂 2,000 股 @ 4.48 元；000400 许继电气 300 股 @ 26.29 元",
+    "a", "观潮", "观潮 · A股波段雷达：600001 样本公司甲 1,200 股 @ 9.87 元；600002 样本公司乙 500 股 @ 31.55 元",
     "破位止损／回落止盈／低吸埋伏", "涨跌停±10%（主板）、±20%（科创板/创业板）、±30%（北交所）",
     "mixed ASCII 与 中文 and emoji 📈🧧 plus ½ € ß \u0000 \u007f \u0080 ߿ ࠀ ￿",
     "𠀀𠮷𩸽", "line1\nline2\r\n\ttabbed \"quoted\" \\ backslash"

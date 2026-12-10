@@ -205,7 +205,7 @@
 
   const BUILTIN_ACCOUNTS = [
     { id: MASTER_ACCOUNT_ID, label: "主理人实战账本", role: "owner", elderSync: false, note: "本人波段实盘账本" },
-    { id: FAMILY_ACCOUNT_ID, label: "外婆/家人关爱账本", role: "family", elderSync: true, note: "含 688008 澜起科技等代盯持仓，止盈止损提醒同步长辈大字版" }
+    { id: FAMILY_ACCOUNT_ID, label: "外婆/家人关爱账本", role: "family", elderSync: true, note: "家人代盯账本，提醒同步长辈大字版" }
   ];
 
   const FLOOR_ETF_CATALOG = [
@@ -273,7 +273,6 @@
       role: meta ? meta.role : "custom",
       elderSync: meta ? meta.elderSync : false,
       mode: MODES.FLOOR_GUARD,
-      // Money figures are facts about one account. Only the master's are verified; the rest stay unknown.
       principalCents: null,
       floorCents: null,
       drawdownBudgetCents: null,
@@ -282,19 +281,6 @@
       permissions: { MAIN: true, GEM: false, STAR: false, BSE: false, HK: false },
       watch: []
     };
-    if (accountId === MASTER_ACCOUNT_ID) {
-      d.principalCents = 51000000;
-      d.floorCents = 50000000;
-      d.drawdownBudgetCents = 1600000;
-      d.trialSizeMinCents = 6000000;
-      d.trialSizeMaxCents = 8000000;
-      d.permissions.GEM = true;
-    } else if (accountId === FAMILY_ACCOUNT_ID) {
-      // It already holds 688008, so the STAR permission exists. Share count and cost were never supplied.
-      d.mode = MODES.FULL_ACCESS;
-      d.permissions.STAR = true;
-      d.watch = [{ code: "688008", name: "澜起科技", shares: null, costCents: null }];
-    }
     return d;
   }
 

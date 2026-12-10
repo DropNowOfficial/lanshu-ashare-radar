@@ -1174,7 +1174,7 @@
    *   plans        computeUnifiedSwingPlan 的结果，数组或 { code: plan }。
    *   holdings     持仓记录（数组或 { code: holding }），字段 shares / availableShares / lockedBuyShares / cost。
    *                不传时用方案自带的 totalShares / availShares。SELL 行一律不超过可卖股数（T+1：今日买入不可卖）。
-   *   candidates   备选股：["600941", { code: "688111", shares: 200 }]；不传 = 所有未持仓的方案。
+   *   candidates   备选股：代码字符串，或 { code, shares } 对象；不传 = 所有未持仓的方案。
    *   quotes       { code: { prevCloseCents | prevClose, lastCents | last } }
    *                prevClose = tradingDate 当天涨跌停的基准收盘价；last = 生成参数表时的参考价（判断触发价是否已被越过）。
    *                缺 prevClose 时用方案现价估算并在行内标记 limitBasis = "PLAN_PX"。
@@ -1340,7 +1340,7 @@
 
   /*
    * 参数表 CSV：UTF-8 带 BOM（中文 Windows 的 Excel 才能正确识别编码），CRLF 换行。
-   * 代码列写成 000400.SZ 这种带交易所后缀的形式，避免 Excel 把 000400 当数字吞掉前导零。
+   * 代码列带交易所后缀（如 .SZ），避免 Excel 把代码当数字吞掉前导零。
    */
   function toCsv(sheet) {
     const display = toTableRows(sheet);

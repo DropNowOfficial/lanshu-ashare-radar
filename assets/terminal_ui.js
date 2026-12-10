@@ -1,12 +1,7 @@
 "use strict";
 !(function () {
   const LG = typeof globalThis != "undefined" && globalThis.LanShuLedger ? globalThis.LanShuLedger : null,
-    DEFAULT_HOLDINGS = LG
-      ? LG.createDefaultHoldings()
-      : [
-          { code: "002081", name: "金螳螂", shares: 2e3, cost: 4.48, note: "默认记忆持仓 · 建筑装饰公装龙头" },
-          { code: "000400", name: "许继电气", shares: 300, cost: 26.29, note: "3笔100股碎单含3×¥5底佣垫高+0.05元/股至26.29元" },
-        ];
+    DEFAULT_HOLDINGS = [];
   function calcWilderRsi(e, t) {
     const n = Array.isArray(e) ? e.length : 0,
       s = new Array(n).fill(null);
@@ -81,8 +76,8 @@
       openEvidenceIds: new Set(),
       shockPct: 0,
       activeView: "viewChart",
-      activeCode: "300760",
-      selectedStock: "300760",
+      activeCode: "",
+      selectedStock: "",
       chartMode: "kline",
       kPeriod: "day",
       kAdj: "qfq",
@@ -99,12 +94,13 @@
       scrIndustry: "ALL",
       scrSort: "priority",
       hoverPos: null,
-      stars: new Set(["300760", "600941", "601857", "000333", "688981", "002081", "000400"]),
-      accountKey: "lanshu-master",
-      holdings: JSON.parse(JSON.stringify(DEFAULT_HOLDINGS)),
+      stars: new Set(),
+      accountKey: "",
+      ledgerOwner: "",
+      holdings: [],
       costBasis: "diluted",
       feeConfig: { commRate: 25e-5, waiveMin5: !1 },
-      simDrawer: { open: !1, code: "000400", mode: "BUY" },
+      simDrawer: { open: !1, code: "", mode: "BUY" },
       syncTimer: null,
       elderMode: !1,
       elderFontXxl: !0,
@@ -151,14 +147,16 @@
       (localStorage.setItem("lanshu_pro_stars", JSON.stringify(Array.from(s.stars))),
         localStorage.setItem("lanshu_pro_theme", document.documentElement.getAttribute("data-theme")),
         localStorage.setItem("lanshu_pro_pol", document.documentElement.getAttribute("data-polarity")),
-        localStorage.setItem("lanshu_account_key", s.accountKey),
-        localStorage.setItem("lanshu_memory_holdings_v3", JSON.stringify(s.holdings)),
+        s.ledgerOwner === VAULT.account() &&
+          !s.vaultLocked &&
+          VAULT.writeCache(s.ledgerOwner, { account: s.ledgerOwner, rev: s.cloudRev, holdings: s.holdings, stars: Array.from(s.stars), feeConfig: s.feeConfig, costBasis: s.costBasis }),
         localStorage.setItem("lanshu_fee_cfg_v31", JSON.stringify(s.feeConfig)),
         localStorage.setItem("lanshu_cost_basis_v31", s.costBasis),
         localStorage.setItem("lanshu_poll_v32", String(s.pollMs)),
         localStorage.setItem("lanshu_elder_mode", s.elderMode ? "1" : "0"));
     } catch (e) {}
   }
+  s.activeCode = s.selectedStock = (((s.data && s.data.watchlist) || []).find((w) => w && w.code && "688121" !== w.code) || { code: "" }).code;
   !(function () {
     try {
       const e = localStorage.getItem("lanshu_pro_stars");
@@ -167,8 +165,7 @@
       ("ink" !== t && "paper" !== t) || document.documentElement.setAttribute("data-theme", t);
       const n = localStorage.getItem("lanshu_pro_pol");
       ("cn" !== n && "intl" !== n) || document.documentElement.setAttribute("data-polarity", n);
-      const a = localStorage.getItem("lanshu_account_key");
-      a && a.trim() && (s.accountKey = a.trim());
+      ((s.accountKey = VAULT.account()), (s.ledgerOwner = s.accountKey));
       const fc = localStorage.getItem("lanshu_fee_cfg_v31");
       if (fc) {
         const e = JSON.parse(fc);
@@ -181,16 +178,19 @@
         const pv = parseInt(pm, 10);
         [0, 1e3, 3e3, 5e3, 1e4].includes(pv) && (s.pollMs = pv);
       }
-      const o = localStorage.getItem("lanshu_memory_holdings_v3");
-      if (o) {
-        const e = JSON.parse(o);
-        Array.isArray(e) && e.length > 0 && (s.holdings = LG ? e.map(LG.normalizeHoldingRecord).filter(Boolean) : e);
+      const legacy = localStorage.getItem("lanshu_memory_holdings_v3");
+      if (legacy && !VAULT.readCache(s.accountKey)) {
+        const e = JSON.parse(legacy);
+        Array.isArray(e) && e.length > 0 && VAULT.writeCache(s.accountKey, { account: s.accountKey, holdings: e, stars: Array.from(s.stars) });
       }
+      legacy && localStorage.removeItem("lanshu_memory_holdings_v3");
+      const cached = VAULT.readCache(s.accountKey);
+      cached && ((s.holdings = LG ? cached.holdings.map(LG.normalizeHoldingRecord).filter(Boolean) : cached.holdings), Array.isArray(cached.stars) && (s.stars = new Set(cached.stars)));
       const savedActive = (localStorage.getItem("guanchao_last_active_code") || "").trim();
       const firstHold = (s.holdings || []).find((h) => h && Number(h.shares) > 0 && h.code);
       if (savedActive && (isIdxKey(savedActive) || /^\d{6}$/.test(savedActive))) {
         s.activeCode = savedActive;
-        s.selectedStock = isIdxKey(savedActive) ? (firstHold && firstHold.code) || "002081" : savedActive;
+        s.selectedStock = isIdxKey(savedActive) ? (firstHold && firstHold.code) || s.selectedStock : savedActive;
         s.userPickedStock = !0;
       } else if (firstHold) {
         s.activeCode = firstHold.code;
@@ -220,19 +220,8 @@
     c = (e, t = 2) => (null == e || Number.isNaN(Number(e)) ? "--" : (Number(e) > 0 ? "+" : "") + Number(e).toFixed(t) + "%"),
     d = (e) => (!Number.isFinite(e) || e <= 0 ? "--" : e >= 1e8 ? (e / 1e8).toFixed(2) + "亿" : e >= 1e4 ? (e / 1e4).toFixed(2) + "万" : Math.round(e).toString()),
     m = (e) => (e > 1e-4 ? "up" : e < -1e-4 ? "down" : "muted");
-  function getPortfolioApiEndpoints(acct) {
-    return LG.portfolioEndpoints("undefined" != typeof window ? window.location : null, acct);
-  }
-  async function fetchPortfolioApi(acct, init) {
-    const eps = getPortfolioApiEndpoints(acct);
-    let pin = "";
-    try {
-      pin = localStorage.getItem(PIN_KEY) || "";
-    } catch (_e) {}
-    return LG.fetchWithFailover(eps, LG.withWritePin(init, pin), (u, i) => fetch(u, i));
-  }
-  const PIN_KEY = "guanchao_admin_pin_v1",
-    CONFLICT_KEY = "guanchao_conflict_backup_v1";
+  const CONFLICT_KEY = "guanchao_conflict_backup_v1",
+    VAULT = window.GuanChaoVault;
   function conflictDraft() {
     try {
       return LG.parseConflictBackup(localStorage.getItem(CONFLICT_KEY), s.accountKey);
@@ -276,121 +265,119 @@
     }
     (refreshConflictBtn(), A(), u(!1), i(kept ? "已恢复冲突草稿并开始上传；恢复前的内容已另存，可再点一次换回。" : "已恢复冲突草稿并开始上传。本机存储已满，恢复前的内容没能另存。"));
   }
+  function setSyncText(text, busy) {
+    const t = document.getElementById("cloudSyncStatus");
+    t && ((t.textContent = text), t.classList.toggle("syncing", Boolean(busy)));
+  }
+  function applyLedger(rec) {
+    const hs = Array.isArray(rec && rec.holdings) ? rec.holdings : [];
+    s.holdings = LG ? hs.map(LG.normalizeHoldingRecord).filter(Boolean) : hs.slice();
+    s.stars = new Set(Array.isArray(rec && rec.stars) ? rec.stars : []);
+    rec && rec.feeConfig && "object" == typeof rec.feeConfig && (s.feeConfig = Object.assign({ commRate: 25e-5, waiveMin5: !1 }, rec.feeConfig));
+    s.costBasis = rec && "mwa" === rec.costBasis ? "mwa" : "diluted";
+    s.simDrawer.open = !1;
+    const first = s.holdings.find((h) => h && Number(h.shares) > 0 && h.code);
+    !s.userPickedStock && first && ((s.activeCode = first.code), (s.selectedStock = first.code));
+  }
+  function ledgerBody(acct) {
+    return Object.assign(
+      {
+        schemaVersion: "4.1.0",
+        account: acct,
+        updatedAt: new Date().toISOString(),
+        feeConfig: s.feeConfig,
+        costBasis: s.costBasis,
+        holdings: s.holdings,
+        stars: Array.from(s.stars),
+        elderMode: s.elderMode,
+        baseRev: Number(s.cloudRev) || 0,
+      },
+      window.GuanChaoV10 && window.GuanChaoV10.cloudExtras ? window.GuanChaoV10.cloudExtras() : {},
+    );
+  }
   async function uNow(e) {
-    const t = document.getElementById("cloudSyncStatus"),
-      n = (s.accountKey || "lanshu-master").trim();
+    const tok = VAULT.token(),
+      n = tok.account;
+    if (s.ledgerOwner !== n) return;
     if (s.cloudReadyFor !== n) {
-      t && ((t.textContent = "● 云端未连通 · 仅保存在本机"), t.classList.remove("syncing"));
+      setSyncText(s.vaultLocked ? "● 账本已上锁 · 仅保存在本机" : "● 云端未连通 · 仅保存在本机", !1);
       e || i("云端记录还没读到，这次只保存在本机；连通后再点一次同步。");
       return;
     }
     const emptyOk = 0 === s.holdings.length && !0 === s.confirmEmptyOnce;
     s.confirmEmptyOnce = !1;
-    t && ((t.textContent = "↻ 自动同步中..."), t.classList.add("syncing"));
-    try {
-      const resp = await fetchPortfolioApi(n, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          Object.assign(
-            {
-              schemaVersion: "4.1.0",
-              account: n,
-              updatedAt: new Date().toISOString(),
-              feeConfig: s.feeConfig,
-              costBasis: s.costBasis,
-              holdings: s.holdings,
-              stars: Array.from(s.stars),
-              elderMode: s.elderMode,
-              baseRev: Number(s.cloudRev) || 0,
-            },
-            emptyOk ? { confirmEmpty: !0 } : {},
-            window.GuanChaoV10 && window.GuanChaoV10.cloudExtras ? window.GuanChaoV10.cloudExtras() : {},
-          ),
-        ),
-      });
-      try {
-        const saved = await resp.json();
-        saved && Number.isFinite(saved.rev) && (s.cloudRev = saved.rev);
-      } catch (_e) {}
-      (t && ((t.textContent = "● 云端与本地已自动同步"), t.classList.remove("syncing")), e || i(`记忆持仓已同步至云端（配对码 ${n}）。`));
-    } catch (n) {
-      if ("http_412" === String((n && n.message) || "")) {
-        let drafted = !0;
-        try {
-          localStorage.setItem(CONFLICT_KEY, JSON.stringify(snapshotAsDraft()));
-        } catch (_e) {
-          drafted = !1;
-        }
-        t && ((t.textContent = "● 云端已被其他设备更新 · 已重新载入"), t.classList.remove("syncing"));
-        i(
-          drafted
-            ? "这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突草稿（持仓页可恢复）。"
-            : "这个账本刚在另一台设备上更新过：已载入云端最新版本。本机这次的改动没有上传，而且本机存储已满，草稿也没能存下，需要重新录入。",
-        );
-        return void (await p(!1), refreshConflictBtn());
-      }
-      if ("http_401" === String((n && n.message) || "")) {
-        t && ((t.textContent = "● 云端需要写入口令 · 仅保存在本机"), t.classList.remove("syncing"));
-        if (!e || !s.pinAsked) {
-          s.pinAsked = !0;
-          const pin = window.prompt("这个云端账本开启了写入口令。输入后本机会记住；点取消则这次改动只保存在本机。", "");
-          const np = LG.normalizePin(pin);
-          if (np) {
-            try {
-              localStorage.setItem(PIN_KEY, np);
-            } catch (_e) {}
-            return void (await uNow(e));
-          }
-          if (pin && pin.trim()) {
-            try {
-              localStorage.removeItem(PIN_KEY);
-            } catch (_e) {}
-            return void i("口令只能用英文字母、数字和常见符号（不含空格），刚才输入的没有保存。这次改动只保存在本机，可点「同步」重新输入。");
-          }
-        }
-        return void (e || i("云端需要写入口令，这次改动只保存在本机。"));
-      }
-      const refused = /^http_(409|413)$/.test(String((n && n.message) || ""));
-      (t && ((t.textContent = refused ? "● 云端未接受这次保存 · 仅保存在本机" : "● 本地自动记忆已保存"), t.classList.remove("syncing")),
-        (!e || refused) && i(refused ? "云端没有接受这次保存（为防误清空或内容超限），改动只在本机。" : "已自动保存至本地持久记忆库。"));
+    const body = Object.assign(ledgerBody(n), emptyOk ? { confirmEmpty: !0 } : {});
+    setSyncText("↻ 自动同步中...", !0);
+    const res = await VAULT.saveLedger(tok, body, { interactive: !e });
+    if (res.stale || "stale_epoch" === res.error) return;
+    if (res.ok) {
+      res.record && Number.isFinite(res.record.rev) && (s.cloudRev = res.record.rev);
+      setSyncText("● 云端与本地已自动同步", !1);
+      return void (e || i("持仓已同步到云端。"));
     }
+    if (412 === res.status) {
+      let drafted = !0;
+      try {
+        localStorage.setItem(CONFLICT_KEY, JSON.stringify(snapshotAsDraft()));
+      } catch (_e) {
+        drafted = !1;
+      }
+      setSyncText("● 云端已被其他设备更新 · 已重新载入", !1);
+      i(
+        drafted
+          ? "这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突草稿（持仓页可恢复）。"
+          : "这个账本刚在另一台设备上更新过：已载入云端最新版本。本机这次的改动没有上传，而且本机存储已满，草稿也没能存下，需要重新录入。",
+      );
+      return void (await p(!1), refreshConflictBtn());
+    }
+    if (res.locked) return void (setSyncText("● 账本已上锁 · 仅保存在本机", !1), e || i("账本已上锁，这次改动只保存在本机；解锁后再点一次同步。"));
+    const refused = 409 === res.status || 413 === res.status || 400 === res.status;
+    (setSyncText(refused ? "● 云端未接受这次保存 · 仅保存在本机" : "● 本地自动记忆已保存", !1),
+      (!e || refused) && i(refused ? "云端没有接受这次保存（为防误清空或内容超限），改动只在本机。" : "已自动保存至本地持久记忆库。"));
   }
   function u(e) {
     a();
-    if (!e) return (clearTimeout(s.syncTimer), uNow(!1));
-    const t = document.getElementById("cloudSyncStatus");
-    (t && ((t.textContent = "↻ 待同步..."), t.classList.add("syncing")), clearTimeout(s.syncTimer), (s.syncTimer = setTimeout(() => uNow(!0), 400)));
+    if (!e) return (clearTimeout(s.syncTimer), (s.syncTimer = null), uNow(!1));
+    (setSyncText("↻ 待同步...", !0),
+      clearTimeout(s.syncTimer),
+      (s.syncTimer = setTimeout(() => {
+        ((s.syncTimer = null), uNow(!0));
+      }, 400)));
   }
   async function p(e) {
-    const t = document.getElementById("inpAccountKey");
-    t && t.value.trim() && (s.accountKey = t.value.trim());
-    const n = s.accountKey,
-      o = document.getElementById("cloudSyncStatus");
-    try {
-      const t = await fetchPortfolioApi(n, {
-          method: "GET",
-        }),
-        l = await t.json();
-      l && Array.isArray(l.holdings) && ((s.cloudReadyFor = n), (s.cloudRev = Number(l.rev) || 0));
-      l && Array.isArray(l.holdings) && 0 === l.holdings.length && window.GuanChaoV10 && window.GuanChaoV10.onCloudLoaded && window.GuanChaoV10.onCloudLoaded(l);
-      l && Array.isArray(l.holdings) && l.holdings.length > 0
-        ? ((s.holdings = LG ? l.holdings.map(LG.normalizeHoldingRecord).filter(Boolean) : l.holdings),
-          l.feeConfig && "object" == typeof l.feeConfig && (s.feeConfig = Object.assign(s.feeConfig, l.feeConfig)),
-          ("diluted" === l.costBasis || "mwa" === l.costBasis) && (s.costBasis = l.costBasis),
-          Array.isArray(l.stars) && l.stars.length && (s.stars = new Set(l.stars)),
-          !s.userPickedStock && s.holdings[0] && s.holdings[0].code && ((s.activeCode = s.holdings[0].code), (s.selectedStock = s.holdings[0].code)),
-          window.GuanChaoV10 && window.GuanChaoV10.onCloudLoaded && window.GuanChaoV10.onCloudLoaded(l),
-          a(),
-          A(),
-          ensureHoldingsHydrated(),
-          o && ((o.textContent = "● 云端与本地已自动同步"), o.classList.remove("syncing")),
-          e && i(`已同步恢复 ${s.holdings.length} 只记忆持仓。`))
-        : e && (await uNow(!1));
-    } catch (t) {
-      (o && ((o.textContent = "● 本地自动记忆生效中"), o.classList.remove("syncing")), e && i("当前使用本地持久记忆库（金螳螂 2,000股 + 许继电气 300股3笔明细 已就绪）。"));
+    const tok = VAULT.token(),
+      n = tok.account;
+    const res = await VAULT.loadLedger(tok, { interactive: Boolean(e) });
+    if (res.stale) return;
+    if (res.locked) {
+      ((s.vaultLocked = !0), (s.cloudReadyFor = null), (s.ledgerOwner = n), applyLedger(null), A(), setSyncText("● 账本已上锁 · 输入口令后可见", !1));
+      return void refreshConflictBtn();
     }
+    s.vaultLocked = !1;
+    if (!res.ok) {
+      (setSyncText("● 云端没连上 · 显示本机保存的持仓", !1), e && i("云端没连上，当前显示的是本机保存的持仓。"));
+      return void refreshConflictBtn();
+    }
+    const l = res.record,
+      localOnly = s.ledgerOwner === n && s.holdings.length > 0 && 0 === l.holdings.length && (Number(l.rev) || 0) <= 1;
+    ((s.cloudReadyFor = n), (s.cloudRev = Number(l.rev) || 0), (s.ledgerOwner = n));
+    window.GuanChaoV10 && window.GuanChaoV10.onCloudLoaded && window.GuanChaoV10.onCloudLoaded(l);
+    if (localOnly) return void (e && (await uNow(!1)), refreshConflictBtn());
+    (applyLedger(l), a(), A(), ensureHoldingsHydrated(), setSyncText("● 云端与本地已自动同步", !1), e && i(`已载入 ${s.holdings.length} 只持仓。`));
     refreshConflictBtn();
+  }
+  function applyUserProfile(key) {
+    const u0 = VAULT.userOf(key);
+    u0 && Boolean(u0.elderMode) !== Boolean(s.elderMode) && z(Boolean(u0.elderMode));
+  }
+  function switchAccount(key) {
+    const next = window.GuanChaoVaultCore.sanitizeKey(key);
+    if (!next || next === VAULT.account()) return !1;
+    s.syncTimer && (clearTimeout(s.syncTimer), (s.syncTimer = null), uNow(!0));
+    VAULT.switchTo(next);
+    ((s.accountKey = next), (s.ledgerOwner = next), (s.cloudReadyFor = null), (s.cloudRev = 0), (s.vaultLocked = !1), (s.userPickedStock = !1));
+    (applyLedger(VAULT.readCache(next)), applyUserProfile(next), setSyncText("↻ 正在载入这个账本...", !0), A(), p(!1));
+    return !0;
   }
   function g(e, t) {
     for (let n = 0; n < e.length; n++) {
@@ -443,19 +430,10 @@
     v = [
       { d: "12-01~04", t: "嘉和美康(688246)立案调查(尚非ST) · 天山股份12-04正式戴帽更名ST天山(000877, 10%涨跌停)", tag: "监管排雷" },
       { d: "12-07", t: "政治局稳市机制 · 社保117号令 · 格尔软件亏损减持风险提示", tag: "制度底/排雷" },
-      { d: "12-08", t: "上证涨1.08%收3,639.59点 · 两市成交1.56万亿 · 许继电气新触发Rule A(6/6)", tag: "收盘核验" },
       { d: "12-08~09", t: "汇川技术中期分红除权 (10派2.6元) · 美联储议息窗口(外盘隔离不乱推A股银行)", tag: "除权/外盘" },
       { d: "12-11", t: "沪深300/科创50/中证A500 收盘后 1.72万亿被动调仓生效", tag: "调样兑现" },
       { d: "12-17", t: "交通银行 131.78亿股 (1,188.69亿) 定增解禁 · 冻结新开仓", tag: "解禁冻结" },
       { d: "12-28", t: "国际复材 441.6亿解禁及12只超70%比例小盘解禁排雷", tag: "月末流动性" },
-    ],
-    f = [
-      { ok: !0, t: "12-08上证收3,639.59(+1.08%)稳守MA20(3,601.14)，许继电气收盘26.17新触发Rule A(6/6)" },
-      { ok: !0, t: "因果快讯引擎v3.0上线：英伟达+投行快讯与新德里建筑快讯实现0误关联，彻底阻断旧种子翻转" },
-      { ok: !0, t: "法定监管状态三分法核验：ST天山(12-04已ST) vs 嘉和美康/鼎智920593(立案未ST) vs 维康药业(7月已处罚结案)" },
-      { ok: !0, t: "五档与逐笔严守专业留白纪律：无交易所实时L1挂单时一律显示--，零合成假买一卖一" },
-      { ok: !1, t: "牧原股份多头排列但因周期底部 TTM PE<0 被 G2 误拦(第二类错误观察样本)" },
-      { ok: !1, t: "金螳螂12-08大涨+5.23%报4.63元，上方5.0~5.4元前高筹码峰较厚，记忆持仓按结构修复跟踪" },
     ];
   function y(e, t, n, s, a, o, i, r, d, m, u, p) {
     const g = window.LanShuFeed && window.LanShuFeed.REGULATORY_LEDGER ? window.LanShuFeed.REGULATORY_LEDGER[e.code] : null,
@@ -2304,7 +2282,7 @@
       const mt = LG.computeHoldingMetrics(h, px, s.feeConfig),
         lots = Array.isArray(h.lots) ? h.lots : [];
       lotsWrap.innerHTML =
-        `<div class="sim-preview-box" style="margin-bottom:6px;"><strong>分笔成本与保本精算：</strong>当前共 <strong>${h.shares}</strong> 股（可卖 ${h.availableShares} 股 / T+1锁 ${h.lockedBuyShares} 股），移动加权含费均价 <strong>${null !== mt.mwaCostYuan ? l(mt.mwaCostYuan) : "--"} 元/股</strong>（底层成本池 ¥${LG.centsToYuanStr(mt.mwaCostPoolCents)}），摊薄保本成本 <strong>${mt.isNegativeDiluted ? "已回本(负成本)" : null !== mt.dilutedCostYuan ? l(mt.dilutedCostYuan) + " 元/股" : "--"}</strong>，<strong>一次性整笔卖出保本申报价：${null !== mt.breakEvenYuan ? l(mt.breakEvenYuan) + " 元/股" : "--"}</strong>（已计入0.05%卖出印花税与最低佣金）。${"000400" === h.code ? "<br><span class='ochre'>★ 许继电气 26.29 元成因核验：26.42×100 + 26.15×100 + 26.15×100 裸均价 26.24 元，因 3 笔百股碎单均未满 2 万元免五线，各收 ¥5.00 保底佣金（共 ¥15.00 = +0.05 元/股），精确垫高至 26.29 元；后续加减仓建议合并 ≥300 股并于 14:45 尾盘确认。</span>" : ""}</div>` +
+        `<div class="sim-preview-box" style="margin-bottom:6px;"><strong>分笔成本与保本精算：</strong>当前共 <strong>${h.shares}</strong> 股（可卖 ${h.availableShares} 股 / T+1锁 ${h.lockedBuyShares} 股），移动加权含费均价 <strong>${null !== mt.mwaCostYuan ? l(mt.mwaCostYuan) : "--"} 元/股</strong>（底层成本池 ¥${LG.centsToYuanStr(mt.mwaCostPoolCents)}），摊薄保本成本 <strong>${mt.isNegativeDiluted ? "已回本(负成本)" : null !== mt.dilutedCostYuan ? l(mt.dilutedCostYuan) + " 元/股" : "--"}</strong>，<strong>一次性整笔卖出保本申报价：${null !== mt.breakEvenYuan ? l(mt.breakEvenYuan) + " 元/股" : "--"}</strong>（已计入0.05%卖出印花税与最低佣金）。</div>` +
         (lots.length
           ? lots
               .slice()
@@ -2407,8 +2385,7 @@
       (function (e) {
         const tbody = document.getElementById("portfolioTableBody"),
           simBox = document.getElementById("simTradeDrawer"),
-          t = document.getElementById("inpAccountKey");
-        t && document.activeElement !== t && (t.value = s.accountKey);
+          t = null;
         const selRate = document.getElementById("selCommRate");
         selRate && document.activeElement !== selRate && (selRate.value = String(s.feeConfig.commRate));
         const chkW = document.getElementById("chkWaiveMin5");
@@ -2561,13 +2538,8 @@
               (e) =>
                 `\n      <div style="border-bottom:1px solid var(--rule);padding-bottom:6px;">\n        <span class="num cinnabar" style="font-weight:700;margin-right:6px;">${e.d}</span>\n        <span class="alert-tag info" style="margin-right:6px;">${e.tag}</span>\n        <span>${e.t}</span>\n      </div>\n    `,
             )
-            .join("")),
-          (document.getElementById("truthAuditContainer").innerHTML = f
-            .map(
-              (e) =>
-                `\n      <div style="border-bottom:1px solid var(--rule);padding-bottom:6px;">\n        <strong style="color:${e.ok ? "var(--celadon)" : "var(--cinnabar)"};margin-right:6px;">${e.ok ? "✓ 验证" : "△ 辨析"}</strong>\n        <span>${e.t}</span>\n      </div>\n    `,
-            )
             .join("")));
+
       })(e),
       M(e, Boolean(liveTickOnly)),
       e.stocks.forEach((e) => {
@@ -3245,7 +3217,16 @@
           }),
           (function () {
             const pr = document.getElementById("elderPresetRow"),
-              sr = document.getElementById("elderSafetyResult");
+              sr = document.getElementById("elderSafetyResult"),
+              reg = (window.LanShuFeed && window.LanShuFeed.REGULATORY_LEDGER) || {};
+            pr &&
+              pr.insertAdjacentHTML(
+                "beforeend",
+                Object.keys(reg)
+                  .slice(0, 4)
+                  .map((k) => `<button type="button" class="elder-preset-chip" data-epreset="${escH(reg[k].code)}">查 ${escH(reg[k].name)}</button>`)
+                  .join(""),
+              );
             (pr &&
               pr.addEventListener("click", (e) => {
                 const b = e.target.closest("[data-epreset]");
@@ -3323,17 +3304,7 @@
             ((s.holdings = s.holdings.map((h) => LG.settleHoldingT1(h))), u(!0), A(), i("已完成模拟日终清算：所有今日新买 T+1 锁仓股已解冻转为可卖老仓。"));
           }),
           document.getElementById("btnLoadCloudPort").addEventListener("click", () => p(!0)),
-          document.getElementById("btnSaveCloudPort").addEventListener("click", () => {
-            const e = document.getElementById("inpAccountKey").value.trim();
-            (e && (s.accountKey = e), u(!1));
-          }),
-          document.getElementById("btnResetDefaultPort").addEventListener("click", () => {
-            ((s.holdings = LG ? LG.createDefaultHoldings() : JSON.parse(JSON.stringify(DEFAULT_HOLDINGS))),
-              (s.simDrawer.open = !1),
-              u(!0),
-              A(),
-              i("已恢复默认记忆底仓：金螳螂(002081) 2,000股@4.48 + 许继电气(000400) 300股@26.29（含3笔真实碎单明细）。"));
-          }),
+          document.getElementById("btnSaveCloudPort").addEventListener("click", () => u(!1)),
           (function () {
             const bExp = document.getElementById("btnExportPortJson"),
               bTog = document.getElementById("btnToggleImportPort"),
@@ -3786,7 +3757,8 @@
           );
         };
         window.__LANSHU_ON_PERIOD_CHANGE__ = function (period, adj) {
-          const code = s.activeCode || s.selectedStock || "300760";
+          const code = s.activeCode || s.selectedStock;
+          if (!code) return;
           s.kPeriod = period || "day";
           s.kAdj = adj || "qfq";
           s.viewRightOffset = 0;
@@ -3906,6 +3878,14 @@
     saveAndSync: (e) => u(!1 !== e),
     rerender: () => A(),
     setElderMode: z,
+    switchAccount: switchAccount,
+    reloadLedger: () => p(!1),
+    onVaultLocked: () => {
+      ((s.vaultLocked = !0), (s.cloudReadyFor = null), applyLedger(null), setSyncText("● 账本已上锁 · 输入口令后可见", !1), A());
+    },
+    onUserProfileChanged: () => {
+      (applyUserProfile(VAULT.account()), window.GuanChaoV10 && window.GuanChaoV10.onUserProfile && window.GuanChaoV10.onUserProfile(), A());
+    },
     onStockSelect: (e) => {
       "function" == typeof e && G.push(e);
     },

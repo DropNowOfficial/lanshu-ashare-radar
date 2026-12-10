@@ -5,7 +5,7 @@
  * GC-11 ~ GC-15 and the GC-24 pre-order calm checklist.
  *
  * Plain Node script, no framework. Every price used below is either one of the
- * two real ledger positions (002081 金螳螂 2,000 股 @ 4.48, 000400 许继电气
+ * two real ledger positions (000002 万科A 2,000 股 @ 4.48, 000333 美的集团
  * 300 股 @ 26.29) or a scenario input derived from them / a clearly synthetic
  * "测试标的". Nothing here is market data.
  */
@@ -70,9 +70,44 @@ const Ledger = require("../assets/ashare_ledger.js");
 const OS = require("../assets/account_risk_os.js");
 const SRC = fs.readFileSync(SRC_PATH, "utf8");
 
-const JTL = Ledger.buildJinTangLangDefaultHolding(); // 002081 金螳螂 2,000 股 @ 4.48
-const XJ = Ledger.buildXuJiDefaultHolding(); // 000400 许继电气 300 股 @ 26.29
+const DEMO = require("./fixtures/demo_ledger.js");
+const JTL = DEMO.anchorHolding(); // 演示样本：2,000 股 @ 4.48，一笔期初底仓
+const XJ = DEMO.threeLotHolding(); // 演示样本：300 股 @ 26.29，三笔百股碎单
 const REAL = [JTL, XJ];
+// 出厂默认不带任何账户的资金数字；下面两份是测试自带的演示画像（数字是演示假设）
+const DEMO_BASE = {
+  principalCents: 51000000,
+  floorCents: 50000000,
+  drawdownBudgetCents: 1600000,
+  trialSizeMinCents: 6000000,
+  trialSizeMaxCents: 8000000
+};
+// 演示主账本画像：没写的资金数字取 DEMO_BASE，没写的权限默认开创业板（出厂默认两样都不带）
+function demoNP(raw) {
+  const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  if (r.accountId !== undefined && r.accountId !== "lanshu-master") return OS.normalizeProfile(raw);
+  const perms = Object.assign({ MAIN: true, GEM: true, STAR: false, BSE: false, HK: false }, r.permissions && typeof r.permissions === "object" ? r.permissions : {});
+  return OS.normalizeProfile(Object.assign({}, DEMO_BASE, r, { permissions: r.permissions === undefined || (r.permissions && typeof r.permissions === "object") ? perms : r.permissions }));
+}
+function demoProfile() {
+  return OS.normalizeProfile({
+    accountId: "lanshu-master",
+    principalCents: 51000000,
+    floorCents: 50000000,
+    drawdownBudgetCents: 1600000,
+    trialSizeMinCents: 6000000,
+    trialSizeMaxCents: 8000000,
+    permissions: { MAIN: true, GEM: true, STAR: false, BSE: false, HK: false }
+  });
+}
+function demoFamily() {
+  return OS.normalizeProfile({
+    accountId: "family-elder",
+    mode: "full_access",
+    permissions: { MAIN: true, GEM: false, STAR: true, BSE: false, HK: false },
+    watch: [{ code: "688981", name: "中芯国际", shares: null, costCents: null }]
+  });
+}
 
 // ───────────────────────── 0. Module shape, purity, conventions ─────────────────────────
 function testModuleShape() {
@@ -172,35 +207,47 @@ function testAccountsAndProfile() {
   eq(OS.getAccountMeta("family-elder").elderSync, true, "getAccountMeta family");
   eq(OS.getAccountMeta("nope"), null, "getAccountMeta unknown -> null");
 
-  const P = OS.createDefaultProfile("lanshu-master");
-  eq(P.accountId, "lanshu-master", "default profile account id");
-  eq(P.label, "主理人实战账本", "default profile label");
-  eq(P.mode, "floor_guard", "default mode is floor_guard (保级期)");
+  const D = OS.createDefaultProfile("lanshu-master");
+  eq(D.accountId, "lanshu-master", "default profile account id");
+  eq(D.label, "主理人实战账本", "default profile label");
+  eq(D.mode, "floor_guard", "default mode is floor_guard (保级期)");
+  eq([D.principalCents, D.floorCents, D.drawdownBudgetCents, D.trialSizeMinCents, D.trialSizeMaxCents], [null, null, null, null, null], "shipped default carries no money figures: they live only in the cloud ledger");
+  eq(D.permissions, { MAIN: true, GEM: false, STAR: false, BSE: false, HK: false }, "shipped default opens the main board only");
+  eq(D.watch, [], "shipped default has no watch list");
+  eq(OS.createDefaultProfile(), D, "createDefaultProfile() defaults to lanshu-master");
+  eq(OS.createDefaultProfile("lanshu-master"), D, "createDefaultProfile is deterministic");
+  ok(OS.createDefaultProfile() !== OS.createDefaultProfile(), "createDefaultProfile returns fresh objects");
+  const DF = OS.createDefaultProfile("family-elder");
+  eq([DF.principalCents, DF.floorCents, DF.permissions.STAR, DF.watch.length, DF.mode], [null, null, false, 0, "floor_guard"], "shipped family default: no money, no STAR, no watch list, floor_guard");
+  eq(DF.elderSync, true, "family default keeps elderSync");
+  ok(!/"\d{6}"/.test(JSON.stringify([D, DF])), "no shipped default profile names a stock code");
+
+  const P = demoProfile();
+  eq(P.accountId, "lanshu-master", "demo profile account id");
+  eq(P.label, "主理人实战账本", "demo profile label");
+  eq(P.mode, "floor_guard", "demo mode is floor_guard (保级期)");
   eq(P.principalCents, 51000000, "principal 510,000 元");
   eq(P.floorCents, 50000000, "floor 500,000 元");
   eq(P.drawdownBudgetCents, 1600000, "drawdown budget 16,000 元");
   eq(P.perTradeStopBps, 650, "per-trade hard stop 6.5%");
   eq(P.trialSizeMinCents, 6000000, "trial size min 60,000 元");
   eq(P.trialSizeMaxCents, 8000000, "trial size max 80,000 元");
-  eq(P.permissions, { MAIN: true, GEM: true, STAR: false, BSE: false, HK: false }, "default permissions");
+  eq(P.permissions, { MAIN: true, GEM: true, STAR: false, BSE: false, HK: false }, "demo permissions");
   eq(P.feePresetId, "std_2p5", "default fee preset");
   eq(P.elderSync, false, "master elderSync false");
-  eq(P.floorHoldings, [], "no floor holding is pre-registered (the 440,000 in the spec is only an example)");
+  eq(P.floorHoldings, [], "no floor holding is pre-registered");
   eq(OS.fmtPct(Math.round(P.drawdownBudgetCents * 10000 / P.principalCents)), "3.14%", "16,000 / 510,000 = 3.14%");
-  eq(OS.createDefaultProfile(), P, "createDefaultProfile() defaults to lanshu-master");
-  eq(OS.createDefaultProfile("lanshu-master"), P, "createDefaultProfile is deterministic");
-  ok(OS.createDefaultProfile() !== OS.createDefaultProfile(), "createDefaultProfile returns fresh objects");
 
-  const F = OS.createDefaultProfile("family-elder");
+  const F = demoFamily();
   eq(F.label, "外婆/家人关爱账本", "family profile label");
   eq(F.elderSync, true, "family profile elderSync");
-  eq(F.permissions.STAR, true, "family account holds 688008 so STAR is open");
+  eq(F.permissions.STAR, true, "demo family account has STAR open");
   eq([F.principalCents, F.floorCents, F.drawdownBudgetCents], [null, null, null], "family money figures are unknown -> null, never invented");
   eq([F.trialSizeMinCents, F.trialSizeMaxCents], [null, null], "family trial size unknown -> null");
-  const w = F.watch.filter((x) => x.code === "688008")[0];
-  ok(w, "family profile watches 688008");
-  eq(w.name, "澜起科技", "688008 name");
-  eq([w.shares, w.costCents], [null, null], "688008 shares/cost unknown -> null");
+  const w = F.watch.filter((x) => x.code === "688981")[0];
+  ok(w, "demo family profile watches 688981");
+  eq(w.name, "中芯国际", "688981 name");
+  eq([w.shares, w.costCents], [null, null], "688981 shares/cost unknown -> null");
   eq(P.watch, [], "master profile has no default watch list");
 
   const C = OS.createDefaultProfile("my-ira_2");
@@ -213,8 +260,9 @@ function testAccountsAndProfile() {
   eq(OS.createDefaultProfile("x".repeat(80)).accountId.length, 48, "account id capped at 48 chars");
 
   // normalizeProfile: defaults
-  [undefined, null, "junk", 42, [], {}].forEach((v) => eq(OS.normalizeProfile(v), P, "normalizeProfile(" + JSON.stringify(v) + ") -> master defaults"));
-  eq(OS.normalizeProfile({ accountId: "family-elder" }), F, "normalizeProfile fills family defaults");
+  [undefined, null, "junk", 42, [], {}].forEach((v) => eq(demoNP(v), P, "normalizeProfile(" + JSON.stringify(v) + ") -> master defaults"));
+  eq(OS.normalizeProfile({ accountId: "family-elder" }), DF, "normalizeProfile fills the shipped family defaults");
+  [undefined, null, "junk", 42, [], {}].forEach((v) => eq(OS.normalizeProfile(v), D, "OS.normalizeProfile(" + JSON.stringify(v) + ") -> shipped (empty) master defaults"));
 
   // lossless: unknown fields preserved, deep-cloned, input untouched
   const raw = deepFreeze({
@@ -225,9 +273,9 @@ function testAccountsAndProfile() {
     permissions: { STAR: true, FUTURES: true },
     takeProfit: { stage1TriggerBps: 1000, myKnob: 7 },
     floorHoldings: [{ code: "511990", lockedCents: 44000000, brokerNote: "x" }],
-    watch: [{ code: "688008", name: "澜起科技", shares: null, costCents: null, memo: "代盯" }]
+    watch: [{ code: "688981", name: "中芯国际", shares: null, costCents: null, memo: "代盯" }]
   });
-  const N = OS.normalizeProfile(raw);
+  const N = demoNP(raw);
   eq(N.principalCents, 60000000, "edited principal kept");
   eq(N.customTag, "abc", "unknown scalar field preserved");
   eq(N.nested, { a: [1, 2, { b: 3 }] }, "unknown nested field preserved");
@@ -241,10 +289,10 @@ function testAccountsAndProfile() {
   eq(N.floorHoldings[0].brokerNote, "x", "unknown floor-holding field preserved");
   eq(N.floorHoldings[0].name, "华宝添益", "floor holding name filled from catalog");
   eq(N.watch[0].memo, "代盯", "unknown watch field preserved");
-  eq(OS.normalizeProfile(N), N, "normalizeProfile is idempotent");
-  eq(OS.normalizeProfile(JSON.parse(JSON.stringify(N))), N, "profile survives a JSON round trip losslessly");
-  eq(OS.normalizeProfile(JSON.parse(JSON.stringify(P))), P, "default profile survives a JSON round trip");
-  eq(OS.normalizeProfile(JSON.parse(JSON.stringify(F))), F, "family profile (with nulls) survives a JSON round trip");
+  eq(demoNP(N), N, "normalizeProfile is idempotent");
+  eq(demoNP(JSON.parse(JSON.stringify(N))), N, "profile survives a JSON round trip losslessly");
+  eq(demoNP(JSON.parse(JSON.stringify(P))), P, "default profile survives a JSON round trip");
+  eq(demoNP(JSON.parse(JSON.stringify(F))), F, "family profile (with nulls) survives a JSON round trip");
 
   // invalid known fields fall back to defaults
   const bad = OS.normalizeProfile({
@@ -252,23 +300,23 @@ function testAccountsAndProfile() {
     permissions: "all", feePresetId: "nope", trialSizeMinCents: 9000000, trialSizeMaxCents: 7000000,
     elderSync: "yes", floorHoldings: "none", watch: 3
   });
-  eq(bad.principalCents, 51000000, "NaN principal -> default");
-  eq(bad.floorCents, 50000000, "negative floor -> default");
-  eq(bad.drawdownBudgetCents, 1600000, "non-numeric budget -> default");
+  eq(bad.principalCents, null, "NaN principal -> unknown, never an invented figure");
+  eq(bad.floorCents, null, "negative floor -> unknown");
+  eq(bad.drawdownBudgetCents, null, "non-numeric budget -> unknown");
   eq(bad.perTradeStopBps, 650, "zero stop -> default");
   eq(bad.mode, "floor_guard", "unknown mode -> default");
-  eq(bad.permissions, P.permissions, "non-object permissions -> default");
+  eq(bad.permissions, OS.createDefaultProfile().permissions, "non-object permissions -> shipped default (main board only)");
   eq(bad.feePresetId, "std_2p5", "unknown fee preset -> default");
   eq([bad.trialSizeMinCents, bad.trialSizeMaxCents], [7000000, 9000000], "inverted trial range is reordered, numbers kept");
   eq(bad.elderSync, false, "non-boolean elderSync -> default");
   eq(bad.floorHoldings, [], "non-array floorHoldings -> default");
   eq(bad.watch, [], "non-array watch -> default");
-  eq(OS.normalizeProfile({ principalCents: 51000000.4 }).principalCents, 51000000, "fractional cents rounded");
-  eq(OS.normalizeProfile({ principalCents: null }).principalCents, null, "explicit null stays unknown (not silently re-defaulted)");
-  eq(OS.normalizeProfile({ perTradeStopBps: 700 }).perTradeStopBps, 700, "per-trade stop is editable");
-  eq(OS.normalizeProfile({ perTradeStopBps: 10000 }).perTradeStopBps, 650, "100% stop is invalid -> default");
-  eq(OS.normalizeProfile({ permissions: { MAIN: "yes", STAR: 1 } }).permissions, P.permissions, "non-boolean permission values -> default per key");
-  eq(OS.normalizeProfile({ drawdownBudgetCents: 0 }).drawdownBudgetCents, 0, "zero budget is a legal (always fused) setting");
+  eq(demoNP({ principalCents: 51000000.4 }).principalCents, 51000000, "fractional cents rounded");
+  eq(demoNP({ principalCents: null }).principalCents, null, "explicit null stays unknown (not silently re-defaulted)");
+  eq(demoNP({ perTradeStopBps: 700 }).perTradeStopBps, 700, "per-trade stop is editable");
+  eq(demoNP({ perTradeStopBps: 10000 }).perTradeStopBps, 650, "100% stop is invalid -> default");
+  eq(demoNP({ permissions: { MAIN: "yes", STAR: 1 } }).permissions, P.permissions, "non-boolean permission values -> default per key");
+  eq(demoNP({ drawdownBudgetCents: 0 }).drawdownBudgetCents, 0, "zero budget is a legal (always fused) setting");
 
   // mode switch
   const FA = OS.switchToFullAccess(P);
@@ -290,28 +338,28 @@ function testAccountsAndProfile() {
 
 // ───────────────────────── 3. Boards & permissions ─────────────────────────
 function testBoardsAndPermissions() {
-  const P = OS.createDefaultProfile();
-  const F = OS.createDefaultProfile("family-elder");
+  const P = demoProfile();
+  const F = demoFamily();
   const FA = OS.switchToFullAccess(P);
 
   const cases = [
     ["600000", "MAIN"], ["601318", "MAIN"], ["603288", "MAIN"], ["605117", "MAIN"],
-    ["000400", "MAIN"], ["001979", "MAIN"], ["002081", "MAIN"], ["003816", "MAIN"],
+    ["000333", "MAIN"], ["001979", "MAIN"], ["000002", "MAIN"], ["003816", "MAIN"],
     ["300750", "GEM"], ["301236", "GEM"], ["302132", "GEM"],
-    ["688008", "STAR"], ["689009", "STAR"],
+    ["688981", "STAR"], ["689009", "STAR"],
     ["920002", "BSE"], ["835185", "BSE"], ["873223", "BSE"], ["430047", "BSE"],
     ["00700", "HK"], ["HK00700", "HK"], ["00700.HK", "HK"], ["hk09988", "HK"], ["0700.HK", "HK"],
     ["511990", "MAIN"], ["511880", "MAIN"], ["159915", "MAIN"], ["588000", "MAIN"],
-    ["sh600000", "MAIN"], ["SZ300750", "GEM"], ["688008.SH", "STAR"], ["bj920002", "BSE"], [" 002081 ", "MAIN"],
-    [2081, "MAIN"], [688008, "STAR"],
+    ["sh600000", "MAIN"], ["SZ300750", "GEM"], ["688981.SH", "STAR"], ["bj920002", "BSE"], [" 000002 ", "MAIN"],
+    [2081, "MAIN"], [688981, "STAR"],
     ["", "UNKNOWN"], [null, "UNKNOWN"], [undefined, "UNKNOWN"], ["abc", "UNKNOWN"], ["12345678", "UNKNOWN"],
     ["900901", "UNKNOWN"], ["200002", "UNKNOWN"], [{}, "UNKNOWN"], [NaN, "UNKNOWN"]
   ];
   cases.forEach((c) => eq(OS.classifyBoard(c[0]), c[1], "classifyBoard(" + JSON.stringify(c[0]) + ")"));
 
-  const star = OS.getBoardInfo("688008");
+  const star = OS.getBoardInfo("688981");
   eq([star.board, star.minBuyQty, star.buyStep, star.minSellQty, star.isEtf, star.lotKnown], ["STAR", 200, 1, 200, false, true], "STAR lot rule: 200 minimum then 1-share steps");
-  const main = OS.getBoardInfo("002081");
+  const main = OS.getBoardInfo("000002");
   eq([main.board, main.minBuyQty, main.buyStep, main.isEtf], ["MAIN", 100, 100, false], "MAIN lot rule");
   const gem = OS.getBoardInfo("300750");
   eq([gem.board, gem.minBuyQty, gem.buyStep], ["GEM", 100, 100], "GEM lot rule");
@@ -322,36 +370,36 @@ function testBoardsAndPermissions() {
   const hk = OS.getBoardInfo("00700");
   eq([hk.board, hk.lotKnown, hk.minBuyQty], ["HK", false, null], "HK lot size differs per stock -> unknown");
   eq(OS.getBoardInfo("zzz").board, "UNKNOWN", "getBoardInfo unknown code");
-  eq(OS.getBoardInfo("sh688008").code, "688008", "getBoardInfo normalises the code");
+  eq(OS.getBoardInfo("sh688981").code, "688981", "getBoardInfo normalises the code");
 
   // lot rounding
   [[2599, 2500], [100, 100], [99, 0], [0, 0], [-5, 0], [NaN, 0], [1234.9, 1200], [null, 0]].forEach((c) => {
-    eq(OS.roundDownToLot("002081", c[0]), c[1], "roundDownToLot MAIN " + c[0]);
+    eq(OS.roundDownToLot("000002", c[0]), c[1], "roundDownToLot MAIN " + c[0]);
   });
   eq(OS.roundDownToLot("300750", 199), 100, "roundDownToLot GEM 199 -> 100");
   [[199, 0], [200, 200], [201, 201], [555, 555], [0, 0]].forEach((c) => {
-    eq(OS.roundDownToLot("688008", c[0]), c[1], "roundDownToLot STAR " + c[0]);
+    eq(OS.roundDownToLot("688981", c[0]), c[1], "roundDownToLot STAR " + c[0]);
   });
   [[99, 0], [100, 100], [137, 137]].forEach((c) => eq(OS.roundDownToLot("920002", c[0]), c[1], "roundDownToLot BSE " + c[0]));
   eq(OS.roundDownToLot("00700", 137.8), 137, "roundDownToLot HK keeps whole shares (lot unknown)");
   for (let n = 0; n <= 1200; n += 7) {
-    const r = OS.roundDownToLot("000400", n);
+    const r = OS.roundDownToLot("000333", n);
     ok(r <= n && r % 100 === 0 && n - r < 100, "roundDownToLot MAIN invariant at " + n);
     const s = OS.roundDownToLot("688001", n);
     ok(s === (n >= 200 ? n : 0), "roundDownToLot STAR invariant at " + n);
   }
 
   // permissions
-  eq(OS.isPermitted(P, "002081"), true, "master may trade main board");
+  eq(OS.isPermitted(P, "000002"), true, "master may trade main board");
   eq(OS.isPermitted(P, "300750"), true, "master may trade GEM");
-  eq(OS.isPermitted(P, "688008"), false, "master may not trade STAR yet");
+  eq(OS.isPermitted(P, "688981"), false, "master may not trade STAR yet");
   eq(OS.isPermitted(P, "920002"), false, "master may not trade BSE");
   eq(OS.isPermitted(P, "00700"), false, "master may not trade HK connect");
   eq(OS.isPermitted(P, "511990"), true, "master may trade money ETF");
   eq(OS.isPermitted(P, "garbage"), false, "unknown code is never permitted");
-  eq(OS.isPermitted(F, "688008"), true, "family account may trade STAR");
-  eq(OS.isPermitted(FA, "688008"), true, "full-access profile may trade STAR");
-  eq(OS.isPermitted(null, "002081"), true, "isPermitted with no profile uses master defaults");
+  eq(OS.isPermitted(F, "688981"), true, "family account may trade STAR");
+  eq(OS.isPermitted(FA, "688981"), true, "full-access profile may trade STAR");
+  eq(OS.isPermitted(null, "000002"), true, "isPermitted with no profile uses master defaults");
 
   const rows = OS.listBoardPermissions(P);
   eq(rows.map((r) => r.board), ["MAIN", "GEM", "STAR", "BSE", "HK"], "permission rows in fixed order");
@@ -360,8 +408,8 @@ function testBoardsAndPermissions() {
   has(rows[2].label, "50万门槛", "STAR row mentions the 50 万 threshold");
 
   const signals = deepFreeze([
-    { code: "002081", name: "金螳螂", score: 71 },
-    { code: "688008", name: "澜起科技", score: 88, note: "原有备注" },
+    { code: "000002", name: "万科A", score: 71 },
+    { code: "688981", name: "中芯国际", score: 88, note: "原有备注" },
     { code: "300750", name: "测试标的创" },
     { code: "920002" },
     { code: "00700" },
@@ -373,7 +421,7 @@ function testBoardsAndPermissions() {
   eq(ann.map((s) => (s ? s.code : null)), signals.map((s) => (s ? s.code : null)), "annotateSignals keeps order");
   eq([ann[0].permitted, ann[0].permissionNote, ann[0].observeOnly, ann[0].score], [true, "", false, 71], "permitted signal untouched");
   eq([ann[1].permitted, ann[1].permissionNote, ann[1].observeOnly, ann[1].board], [false, "权限未开 · 仅观察", true, "STAR"], "688 signal greyed for master");
-  eq([ann[1].note, ann[1].score, ann[1].name], ["原有备注", 88, "澜起科技"], "greyed signal keeps its own fields");
+  eq([ann[1].note, ann[1].score, ann[1].name], ["原有备注", 88, "中芯国际"], "greyed signal keeps its own fields");
   eq(ann[2].permitted, true, "GEM signal permitted");
   eq([ann[3].permitted, ann[3].permissionNote], [false, "权限未开 · 仅观察"], "BSE signal greyed");
   eq([ann[4].permitted, ann[4].permissionNote], [false, "权限未开 · 仅观察"], "HK signal greyed");
@@ -389,15 +437,15 @@ function testBoardsAndPermissions() {
 
 // ───────────────────────── 4. Risk budget (GC-11) ─────────────────────────
 function testRiskBudget() {
-  const P = OS.createDefaultProfile();
+  const P = demoProfile();
 
   const B = OS.computeRiskBudget(P, { positions: REAL, realizedPnlCents: 0 });
   eq(B.configured, true, "budget configured");
   eq(B.budgetCents, 1600000, "budget 16,000 元");
-  const bj = B.positions.filter((p) => p.code === "002081")[0];
-  const bx = B.positions.filter((p) => p.code === "000400")[0];
-  eq([bj.shares, bj.costCents, bj.stopCents, bj.exposureCents], [2000, 448, 418, 60000], "金螳螂 2,000 × (4.48 − 4.18) = 600 元");
-  eq([bx.shares, bx.costCents, bx.stopCents, bx.exposureCents], [300, 2629, 2458, 51300], "许继电气 300 × (26.29 − 24.58) = 513 元");
+  const bj = B.positions.filter((p) => p.code === "000002")[0];
+  const bx = B.positions.filter((p) => p.code === "000333")[0];
+  eq([bj.shares, bj.costCents, bj.stopCents, bj.exposureCents], [2000, 448, 418, 60000], "万科A 2,000 × (4.48 − 4.18) = 600 元");
+  eq([bx.shares, bx.costCents, bx.stopCents, bx.exposureCents], [300, 2629, 2458, 51300], "美的集团 300 × (26.29 − 24.58) = 513 元");
   eq([bj.stopSource, bj.stopBps, bj.pod], ["profile_default", 650, "SWING"], "stop defaults to profile −6.5%, legacy record defaults to SWING pod");
   eq(B.inflightExposureCents, 111300, "in-flight exposure 1,113 元");
   eq(B.realizedNetLossCents, 0, "no realized loss");
@@ -419,15 +467,15 @@ function testRiskBudget() {
 
   // explicit stops and alternative field spellings
   const ex = (pos) => OS.computeRiskBudget(P, { positions: [pos] });
-  eq(ex({ code: "002081", name: "金螳螂", shares: 2000, cost: 4.48, hardStop: 4.30 }).positions[0].exposureCents, 36000, "explicit hard stop 4.30");
-  eq(ex({ code: "002081", shares: 2000, cost: 4.48, hardStop: 4.30 }).positions[0].stopSource, "price", "explicit stop source");
-  eq(ex({ code: "002081", shares: 2000, costCents: 448, hardStopCents: 430 }).inflightExposureCents, 36000, "cents spellings");
-  eq(ex({ code: "002081", shares: 2000, cost: 4.48, hardStop: 4.60 }).inflightExposureCents, 0, "stop above cost -> max(0, …) = 0");
-  eq(ex({ code: "002081", shares: 2000, cost: 4.48, hardStop: 4.48 }).inflightExposureCents, 0, "stop at cost -> 0");
-  eq(ex({ code: "002081", shares: 2000, cost: 4.48, stopPct: 7 }).positions[0].stopCents, 416, "stopPct 7% -> 4.16");
-  eq(ex({ code: "002081", shares: 2000, cost: 4.48, stopPct: 7 }).inflightExposureCents, 64000, "stopPct 7% exposure");
-  eq(ex({ code: "002081", shares: 2000, cost: 4.48, stopBps: 700 }).positions[0].stopSource, "pct", "stopBps source");
-  eq(ex({ code: "002081", shares: 2000, mwaCostPoolCents: 896000 }).positions[0].costCents, 448, "cost derived from ledger cost pool when unit cost absent");
+  eq(ex({ code: "000002", name: "万科A", shares: 2000, cost: 4.48, hardStop: 4.30 }).positions[0].exposureCents, 36000, "explicit hard stop 4.30");
+  eq(ex({ code: "000002", shares: 2000, cost: 4.48, hardStop: 4.30 }).positions[0].stopSource, "price", "explicit stop source");
+  eq(ex({ code: "000002", shares: 2000, costCents: 448, hardStopCents: 430 }).inflightExposureCents, 36000, "cents spellings");
+  eq(ex({ code: "000002", shares: 2000, cost: 4.48, hardStop: 4.60 }).inflightExposureCents, 0, "stop above cost -> max(0, …) = 0");
+  eq(ex({ code: "000002", shares: 2000, cost: 4.48, hardStop: 4.48 }).inflightExposureCents, 0, "stop at cost -> 0");
+  eq(ex({ code: "000002", shares: 2000, cost: 4.48, stopPct: 7 }).positions[0].stopCents, 416, "stopPct 7% -> 4.16");
+  eq(ex({ code: "000002", shares: 2000, cost: 4.48, stopPct: 7 }).inflightExposureCents, 64000, "stopPct 7% exposure");
+  eq(ex({ code: "000002", shares: 2000, cost: 4.48, stopBps: 700 }).positions[0].stopSource, "pct", "stopBps source");
+  eq(ex({ code: "000002", shares: 2000, mwaCostPoolCents: 896000 }).positions[0].costCents, 448, "cost derived from ledger cost pool when unit cost absent");
 
   // realized P&L handling
   const R1 = OS.computeRiskBudget(P, { positions: REAL, realizedPnlCents: -500000 });
@@ -438,7 +486,7 @@ function testRiskBudget() {
   eq(R2.floor.assetsBaseCents, 51300000, "but realized profit is real money for the floor check");
   const R3 = OS.computeRiskBudget(P, { positions: REAL, realizedPnlCents: 300000, creditRealizedProfit: true });
   eq([R3.remainingCents, R3.realizedProfitCreditCents], [1788700, 300000], "caller may opt in to credit realized profit");
-  const R4 = OS.computeRiskBudget(OS.normalizeProfile({ creditRealizedProfit: true }), { positions: REAL, realizedPnlCents: 300000 });
+  const R4 = OS.computeRiskBudget(demoNP({ creditRealizedProfit: true }), { positions: REAL, realizedPnlCents: 300000 });
   eq(R4.remainingCents, 1788700, "profile-level opt-in works too");
   eq(OS.computeRiskBudget(P, { positions: REAL, realizedPnlCents: -500000, creditRealizedProfit: true }).remainingCents, 988700, "opt-in never hides a realized loss");
   eq(OS.computeRiskBudget(P, { positions: REAL }).realizedSource, "positions", "realized falls back to the per-position ledger figure");
@@ -449,10 +497,11 @@ function testRiskBudget() {
   eq([none.realizedSource, none.inflightExposureCents, none.remainingCents], ["none", 0, 1600000], "no input -> full budget, flagged as no realized data");
   eq(OS.computeRiskBudget(P).remainingCents, 1600000, "computeRiskBudget(profile) with no input");
   eq(OS.computeRiskBudget(P, { positions: "junk", realizedPnlCents: NaN }).remainingCents, 1600000, "junk input tolerated");
-  eq(OS.computeRiskBudget(null, { positions: REAL, realizedPnlCents: 0 }).remainingCents, 1488700, "null profile -> master defaults");
+  eq(OS.computeRiskBudget(null, { positions: REAL, realizedPnlCents: 0 }).remainingCents, null, "null profile -> shipped defaults -> budget unknown, never a number");
+  eq(OS.computeRiskBudget(P, { positions: REAL, realizedPnlCents: 0 }).remainingCents, 1488700, "demo profile with both demo positions");
 
   // state machine thresholds (floor lowered so that only the budget binds)
-  const PB = OS.normalizeProfile({ floorCents: 40000000 });
+  const PB = demoNP({ floorCents: 40000000 });
   const st = (lossCents) => OS.computeRiskBudget(PB, { positions: [], realizedPnlCents: -lossCents });
   eq([st(0).state, st(0).sizingScaleBps], ["normal", 10000], "0% used -> normal");
   eq(st(799999).state, "normal", "49.99% used -> normal");
@@ -471,11 +520,11 @@ function testRiskBudget() {
   eq(st(0).fuseReason, null, "no fuse reason when not fused");
 
   // in-flight exposure alone can move the state
-  const heavy = [{ code: "002081", name: "金螳螂", shares: 30000, cost: 4.48 }]; // 30,000 × 0.30 = 9,000 元
+  const heavy = [{ code: "000002", name: "万科A", shares: 30000, cost: 4.48 }]; // 30,000 × 0.30 = 9,000 元
   eq([OS.computeRiskBudget(PB, { positions: heavy }).state, OS.computeRiskBudget(PB, { positions: heavy }).usedCents], ["caution", 900000], "exposure counts towards the state machine");
 
   // editable thresholds
-  const PT = OS.normalizeProfile({ floorCents: 40000000, sizing: { cautionUsedBps: 3000, tightUsedBps: 6000, cautionScaleBps: 7000, tightScaleBps: 2000 } });
+  const PT = demoNP({ floorCents: 40000000, sizing: { cautionUsedBps: 3000, tightUsedBps: 6000, cautionScaleBps: 7000, tightScaleBps: 2000 } });
   const st2 = (lossCents) => OS.computeRiskBudget(PT, { realizedPnlCents: -lossCents });
   eq([st2(479999).state, st2(480000).state, st2(960000).state], ["normal", "caution", "tight"], "state thresholds are editable");
   eq([st2(480000).sizingScaleBps, st2(960000).sizingScaleBps], [7000, 2000], "sizing scales are editable");
@@ -501,7 +550,7 @@ function testRiskBudget() {
   eq([BF.floor.enforced, BF.state, BF.allowedNewLossCents, BF.fuseReason], [false, "tight", 288700, null], "full_access mode drops the floor check, keeps the budget");
 
   // unconfigured (family) profile fails closed
-  const UB = OS.computeRiskBudget(OS.createDefaultProfile("family-elder"), { positions: [] });
+  const UB = OS.computeRiskBudget(demoFamily(), { positions: [] });
   eq([UB.configured, UB.state, UB.remainingCents, UB.canOpenNew, UB.budgetCents], [false, "unconfigured", null, false, null], "unknown budget -> unconfigured, nothing invented");
   linesHave(UB.lines, "--", "unconfigured budget renders --");
 
@@ -514,13 +563,13 @@ function testRiskBudget() {
   linesHave(BV.lines, "测试价值仓", "skipped position is still disclosed in the derivation");
   const BV2 = OS.computeRiskBudget(P, { positions: [Object.assign({}, valuePos, { hardStop: 18 })], realizedPnlCents: 0 });
   eq([BV2.positions.length, BV2.inflightExposureCents], [1, 200000], "VALUE_CRISIS position with an explicit stop is counted");
-  const BU = OS.computeRiskBudget(P, { positions: [JTL, { code: "688008", name: "澜起科技", shares: null, costCents: null }], realizedPnlCents: 0 });
+  const BU = OS.computeRiskBudget(P, { positions: [JTL, { code: "688981", name: "中芯国际", shares: null, costCents: null }], realizedPnlCents: 0 });
   eq([BU.unknown.length, BU.exposureComplete, BU.inflightExposureCents], [1, false, 60000], "unknown shares/cost: flagged, not guessed");
   linesHave(BU.lines, "--", "unknown position renders --");
   const edge = OS.computeRiskBudget(P, {
     positions: [
-      { code: "002081", shares: 0, cost: 4.48 },
-      { code: "000400", shares: -100, cost: 26.29 },
+      { code: "000002", shares: 0, cost: 4.48 },
+      { code: "000333", shares: -100, cost: 26.29 },
       { code: "000001", shares: 100, cost: NaN },
       { code: "000002", shares: 100.5, cost: 10 },
       null,
@@ -530,12 +579,12 @@ function testRiskBudget() {
   });
   eq([edge.positions.length, edge.inflightExposureCents], [0, 0], "zero-share / invalid positions add no exposure");
   eq(edge.unknown.length, 3, "negative shares, NaN cost and fractional shares are reported as unknown");
-  eq(OS.computeRiskBudget(OS.normalizeProfile({ drawdownBudgetCents: 0 }), {}).state, "fused", "zero budget is fused from the start");
+  eq(OS.computeRiskBudget(demoNP({ drawdownBudgetCents: 0 }), {}).state, "fused", "zero budget is fused from the start");
 }
 
 // ───────────────────────── 5. Order guard ─────────────────────────
 function testOrderGuard() {
-  const P = OS.createDefaultProfile();
+  const P = demoProfile();
   const ctx = { positions: REAL, realizedPnlCents: 0 };
   const codes = (r, level) => r.issues.filter((i) => !level || i.level === level).map((i) => i.code);
 
@@ -583,7 +632,7 @@ function testOrderGuard() {
   eq([O7.stopSource, O7.stopPriceCents, O7.stopBps, O7.lossAtStopCents, O7.verdict], ["price", 935, 650, 65000, "pass"], "stop price 9.35");
   eq(OS.evaluateOrder(P, { code: "000001", priceCents: 1000, shares: 1000, stopPriceCents: 935 }, ctx).lossAtStopCents, 65000, "cents spellings");
   eq(OS.evaluateOrder(P, { code: "000001", price: 10, shares: 1000, stopBps: 650 }, ctx).stopPriceCents, 935, "stopBps spelling");
-  const lowPx = OS.evaluateOrder(P, { code: "002081", name: "金螳螂", price: 4.48, shares: 2000 }, ctx);
+  const lowPx = OS.evaluateOrder(P, { code: "000002", name: "万科A", price: 4.48, shares: 2000 }, ctx);
   eq([lowPx.stopPriceCents, lowPx.lossPerShareCents, lowPx.lossAtStopCents], [418, 30, 60000], "stop price floors to a tradable tick (4.48 × 0.935 = 4.1888 -> 4.18)");
 
   // invalid input
@@ -644,31 +693,31 @@ function testOrderGuard() {
   has(FU.explanation, "熔断", "fused block explained");
 
   // sizing scale in caution state
-  const PB = OS.normalizeProfile({ floorCents: 40000000 });
+  const PB = demoNP({ floorCents: 40000000 });
   const CA = OS.evaluateOrder(PB, { code: "000001", price: 10, shares: 6000 }, { positions: [], realizedPnlCents: -800000 });
   eq([CA.budget.state, CA.suggestedMaxShares, CA.verdict], ["caution", 4000, "warn"], "caution state halves the suggested size (4 万 -> 4,000 股)");
   ok(codes(CA, "warn").indexOf("SIZE_OVER_TRIAL") !== -1, "6 万 is oversize once the scale is 50%");
 
   // averaging-down lock and cool-off hooks
-  const LK = OS.evaluateOrder(P, { code: "002081", name: "金螳螂", price: 4.1, shares: 1000 }, { positions: REAL, realizedPnlCents: 0, lockedCodes: ["002081"] });
+  const LK = OS.evaluateOrder(P, { code: "000002", name: "万科A", price: 4.1, shares: 1000 }, { positions: REAL, realizedPnlCents: 0, lockedCodes: ["000002"] });
   eq(LK.verdict, "block", "buy on an add-locked code is blocked");
   ok(codes(LK, "block").indexOf("ADD_LOCKED") !== -1, "add-lock block code");
-  eq(OS.evaluateOrder(P, { code: "000400", price: 26, shares: 100 }, { positions: REAL, realizedPnlCents: 0, lockedCodes: ["002081"] }).verdict, "pass", "lock is per code");
+  eq(OS.evaluateOrder(P, { code: "000333", price: 26, shares: 100 }, { positions: REAL, realizedPnlCents: 0, lockedCodes: ["000002"] }).verdict, "pass", "lock is per code");
   const coolCtx = { positions: REAL, realizedPnlCents: 0, coolingOffUntil: "2026-12-09T06:30:00.000Z", now: "2026-12-08T10:00:00Z" };
   const CO = OS.evaluateOrder(P, { code: "000001", price: 10, shares: 1000 }, coolCtx);
   eq([CO.verdict, codes(CO, "warn")], ["warn", ["COOL_OFF"]], "cool-off is a confirm-level prompt by default (spec: 冷静提示)");
-  const PH = OS.normalizeProfile({ coolOff: { hardBlock: true } });
+  const PH = demoNP({ coolOff: { hardBlock: true } });
   eq(OS.evaluateOrder(PH, { code: "000001", price: 10, shares: 1000 }, coolCtx).verdict, "block", "cool-off can be made a hard block");
   eq(OS.evaluateOrder(P, { code: "000001", price: 10, shares: 1000 }, Object.assign({}, coolCtx, { now: "2026-12-09T06:30:00.000Z" })).verdict, "pass", "cool-off over at the exact end time");
 
   // unconfigured profile fails closed
-  const UN = OS.evaluateOrder(OS.createDefaultProfile("family-elder"), { code: "688008", name: "澜起科技", price: 50, shares: 200 }, {});
+  const UN = OS.evaluateOrder(demoFamily(), { code: "688981", name: "中芯国际", price: 50, shares: 200 }, {});
   eq(UN.verdict, "block", "order on an unconfigured profile is blocked");
   ok(codes(UN, "block").indexOf("PROFILE_INCOMPLETE") !== -1, "unconfigured block code");
   eq(UN.maxSharesAllowed, null, "no max shares invented for an unconfigured profile");
 
   // sells and value-pod orders are out of scope for this guard
-  const SL = OS.evaluateOrder(P, { code: "002081", side: "SELL", price: 4.5, shares: 1000 }, ctx);
+  const SL = OS.evaluateOrder(P, { code: "000002", side: "SELL", price: 4.5, shares: 1000 }, ctx);
   eq([SL.verdict, SL.applicable], ["pass", false], "sell orders do not consume risk budget");
   const VO = OS.evaluateOrder(P, { code: "601999", name: "测试价值仓", pod: "VALUE_CRISIS", price: 20, shares: 1000 }, ctx);
   eq([VO.governed, VO.lossAtStopCents], [false, null], "VALUE_CRISIS buy is not sized by a price stop here");
@@ -698,7 +747,7 @@ function testOrderGuard() {
 
 // ───────────────────────── 6. Money-ETF floor & STAR qualification (GC-12) ─────────────────────────
 function testFloorAndStarQualification() {
-  const P = OS.createDefaultProfile();
+  const P = demoProfile();
   eq(OS.FLOOR_ETF_CATALOG.map((e) => e.code), ["511990", "511880"], "floor ETF catalog codes");
   eq(OS.FLOOR_ETF_CATALOG.map((e) => e.name), ["华宝添益", "银华日利"], "floor ETF catalog names");
 
@@ -727,7 +776,7 @@ function testFloorAndStarQualification() {
   eq(OS.registerFloorHolding(P, { code: "511990", locked: 440000 }).floorHoldings[0].lockedCents, 44000000, "locked amount may be given in yuan");
   const empty = OS.computeFloorPlan(P);
   eq([empty.lockedCents, empty.swingCapitalCents], [0, 51000000], "no floor holding -> everything is swing capital");
-  eq(OS.computeFloorPlan(OS.createDefaultProfile("family-elder")).swingCapitalCents, null, "unknown principal -> unknown swing capital");
+  eq(OS.computeFloorPlan(demoFamily()).swingCapitalCents, null, "unknown principal -> unknown swing capital");
   const over = OS.computeFloorPlan(OS.registerFloorHolding(P, { code: "511990", lockedCents: 52000000 }));
   eq([over.swingCapitalCents, over.swingMinValueCents], [-1000000, 0], "locking more than the principal is shown as a negative swing balance, not hidden");
 
@@ -816,7 +865,7 @@ function testFloorAndStarQualification() {
     linesHave(Z.lines, "--", "empty tracker renders --");
   });
 
-  const PW = OS.normalizeProfile({ starQualification: { windowDays: 5, thresholdCents: 10000 } });
+  const PW = demoNP({ starQualification: { windowDays: 5, thresholdCents: 10000 } });
   const W = OS.computeStarQualification(PW, snaps(D.slice(0, 5), [10000, 10000, 10000, 10000, 10000]));
   eq([W.windowDays, W.qualified], [5, true], "window and threshold are editable");
   eq(OS.computeStarQualification(PW, snaps(D.slice(0, 4), 10000)).remainingDays, 1, "custom window countdown");
@@ -838,9 +887,9 @@ function testFloorAndStarQualification() {
 
 // ───────────────────────── 7. Two-stage take-profit (GC-14a) ─────────────────────────
 function testTakeProfit() {
-  const P = OS.createDefaultProfile();
+  const P = demoProfile();
 
-  // 金螳螂 2,000 @ 4.48 — +8% is 4.8384, first tradable tick 4.84
+  // 万科A 2,000 @ 4.48 — +8% is 4.8384, first tradable tick 4.84
   const W = OS.planTakeProfit(P, JTL, { priceCents: 483 });
   eq([W.phase, W.triggerPriceCents, W.triggeredBy, W.sellShares], ["WATCH", 484, null, 0], "4.83 is below the +8% trigger 4.84");
   eq(W.governed, true, "swing position is governed");
@@ -849,7 +898,7 @@ function testTakeProfit() {
   const S1 = OS.planTakeProfit(P, JTL, { priceCents: 484 });
   eq([S1.phase, S1.triggeredBy, S1.sellShares, S1.keepShares], ["STAGE1_SELL_HALF", "PROFIT", 1000, 1000], "at 4.84: sell 1,000, keep 1,000");
   eq([S1.breakEvenStopCents, S1.breakEvenSource], [449, "ledger"], "remaining stop moves to the fee-inclusive break-even 4.49");
-  eq(S1.breakEvenStopCents, Ledger.calcBreakEvenCentsForPool(448000, 1000, "002081", "金螳螂", { commRate: 0.00025, waiveMin5: false }), "break-even agrees with the ledger");
+  eq(S1.breakEvenStopCents, Ledger.calcBreakEvenCentsForPool(448000, 1000, "000002", "万科A", { commRate: 0.00025, waiveMin5: false }), "break-even agrees with the ledger");
   eq([S1.lockedProfitCents, S1.floatingPnlBps], [36000, 804], "locks 1,000 × 0.36 = 360 元; floating +8.04%");
   ["1,000", "4.49", "360.00", "MA10", "4.84"].forEach((n) => linesHave(S1.lines, n, "stage-1 card shows " + n));
   eq(OS.planTakeProfit(P, JTL, { price: 4.84 }).phase, "STAGE1_SELL_HALF", "price may be given in yuan");
@@ -869,15 +918,15 @@ function testTakeProfit() {
 
   // lot handling: 300 and 100 shares on the main board
   const X1 = OS.planTakeProfit(P, XJ, { priceCents: 2840 });
-  eq([X1.triggerPriceCents, X1.phase, X1.sellShares, X1.keepShares], [2840, "STAGE1_SELL_HALF", 100, 200], "许继电气 300 股: half (150) rounds down to 100, keep 200");
-  eq(X1.breakEvenStopCents, Ledger.calcBreakEvenCentsForPool(525800, 200, "000400", "许继电气", { commRate: 0.00025, waiveMin5: false }), "break-even for the 200 kept shares (¥5 minimum included)");
+  eq([X1.triggerPriceCents, X1.phase, X1.sellShares, X1.keepShares], [2840, "STAGE1_SELL_HALF", 100, 200], "美的集团 300 股: half (150) rounds down to 100, keep 200");
+  eq(X1.breakEvenStopCents, Ledger.calcBreakEvenCentsForPool(525800, 200, "000333", "美的集团", { commRate: 0.00025, waiveMin5: false }), "break-even for the 200 kept shares (¥5 minimum included)");
   ok(X1.breakEvenStopCents > 2629, "break-even with fees sits above bare cost");
   linesHave(X1.lines, "向下取整", "300-share card explains the rounding");
   const one = OS.planTakeProfit(P, { code: "000001", name: "测试标的甲", shares: 100, cost: 10 }, { priceCents: 1080 });
   eq([one.phase, one.sellShares, one.keepShares], ["STAGE1_STOP_ONLY", 0, 100], "a single lot cannot be halved: no sale, stop moves to break-even");
   linesHave(one.lines, "无法拆分", "single-lot card explains why nothing is sold");
   ok(one.breakEvenStopCents >= 1000, "single-lot stop is at or above cost");
-  const up = OS.normalizeProfile({ takeProfit: { halfRounding: "up" } });
+  const up = demoNP({ takeProfit: { halfRounding: "up" } });
   eq([OS.planTakeProfit(up, XJ, { priceCents: 2840 }).sellShares, OS.planTakeProfit(up, XJ, { priceCents: 2840 }).keepShares], [200, 100], "halfRounding 'up' sells the larger half");
   eq(OS.planTakeProfit(up, { code: "000001", shares: 100, cost: 10 }, { priceCents: 1080 }).sellShares, 0, "…but never the whole position");
   eq(OS.planTakeProfit(up, JTL, { priceCents: 484 }).sellShares, 1000, "even positions are unaffected by the rounding mode");
@@ -901,7 +950,7 @@ function testTakeProfit() {
   eq(S1.t1Limited, false, "fully available position is not T+1 limited");
 
   // editable trigger
-  const P10 = OS.normalizeProfile({ takeProfit: { stage1TriggerBps: 1000 } });
+  const P10 = demoNP({ takeProfit: { stage1TriggerBps: 1000 } });
   eq(OS.planTakeProfit(P10, round, { priceCents: 1080 }).phase, "WATCH", "trigger is editable (+10%)");
   eq(OS.planTakeProfit(P10, round, { priceCents: 1100 }).phase, "STAGE1_SELL_HALF", "+10% trigger fires at 11.00");
 
@@ -924,7 +973,7 @@ function testTakeProfit() {
   eq(OS.planTakeProfit(P, Object.assign({}, rest, { tpStopCents: 455 }), { priceCents: 455, closeCents: 470, ma10: 4.40 }).phase, "STAGE2_EXIT_BREAKEVEN", "a stored stage-2 stop overrides the recomputed one");
 
   // unknown data and other pods
-  const U = OS.planTakeProfit(P, { code: "688008", name: "澜起科技", shares: null, costCents: null }, { priceCents: 5000 });
+  const U = OS.planTakeProfit(P, { code: "688981", name: "中芯国际", shares: null, costCents: null }, { priceCents: 5000 });
   eq([U.phase, U.triggerPriceCents, U.sellShares, U.breakEvenStopCents], ["UNKNOWN", null, null, null], "unknown shares/cost -> nothing computed");
   linesHave(U.lines, "--", "unknown position renders --");
   const NP = OS.planTakeProfit(P, JTL, {});
@@ -952,7 +1001,7 @@ function testTakeProfit() {
 
 // ───────────────────────── 8. Hard-stop averaging-down lock + cool-off (GC-14b) ─────────────────────────
 function testAddLockAndCoolOff() {
-  const P = OS.createDefaultProfile();
+  const P = demoProfile();
 
   const L1 = OS.evaluateAddLock(P, JTL, { priceCents: 418 });
   eq([L1.governed, L1.evaluable, L1.addLocked, L1.breaches, L1.stopPriceCents, L1.stopBps, L1.pod], [true, true, true, ["PRICE_STOP"], 418, 650, "SWING"], "price at the −6.5% stop (4.18) locks adding");
@@ -963,7 +1012,7 @@ function testAddLockAndCoolOff() {
   eq(OS.evaluateAddLock(P, JTL, { price: 4.0 }).addLocked, true, "far below the stop is locked");
   eq(L2.drawdownBps, -647, "current drawdown reported (4.19 vs 4.48 = −6.47%)");
 
-  const P7 = OS.normalizeProfile({ perTradeStopBps: 700 });
+  const P7 = demoNP({ perTradeStopBps: 700 });
   eq([OS.evaluateAddLock(P7, JTL, { priceCents: 417 }).addLocked, OS.evaluateAddLock(P7, JTL, { priceCents: 416 }).addLocked], [false, true], "−7% profile: stop 4.16");
   eq(OS.evaluateAddLock(P7, JTL, { priceCents: 416 }).stopPriceCents, 416, "−7% stop price");
   const own = Object.assign({}, JTL, { hardStop: 4.30 });
@@ -993,7 +1042,7 @@ function testAddLockAndCoolOff() {
   eq([junkDays.addLocked, junkDays.ma20Rule.evaluable], [false, false], "invalid day rows are not usable");
   const both = OS.evaluateAddLock(P, JTL, { priceCents: 410, days: two });
   eq(both.breaches, ["PRICE_STOP", "MA20_2D"], "both breaches reported together");
-  const P97 = OS.normalizeProfile({ addLock: { ma20BreakRatioBps: 9700 } });
+  const P97 = demoNP({ addLock: { ma20BreakRatioBps: 9700 } });
   eq(OS.evaluateAddLock(P97, T, { priceCents: 489, days: below }).addLocked, false, "MA20 ratio is editable (0.97)");
 
   // value pod, unknown data, latch
@@ -1004,7 +1053,7 @@ function testAddLockAndCoolOff() {
   eq([N.evaluable, N.addLocked], [false, false], "no market data: not evaluable, no lock invented");
   has(N.reason, "--", "no market data renders --");
   eq(OS.evaluateAddLock(P, JTL).evaluable, false, "market argument may be omitted");
-  const U = OS.evaluateAddLock(P, { code: "688008", name: "澜起科技", shares: null, costCents: null }, { priceCents: 5000 });
+  const U = OS.evaluateAddLock(P, { code: "688981", name: "中芯国际", shares: null, costCents: null }, { priceCents: 5000 });
   eq([U.evaluable, U.addLocked, U.stopPriceCents], [false, false, null], "unknown cost: no stop price invented");
   const latched = OS.evaluateAddLock(P, Object.assign({}, JTL, { addLocked: true }), { priceCents: 460 });
   eq([latched.addLocked, latched.latched, latched.breaches], [true, true, []], "a lock already recorded on the position stays until it is cleared");
@@ -1012,7 +1061,7 @@ function testAddLockAndCoolOff() {
   eq(OS.evaluateAddLock(P, null, { priceCents: 100 }).addLocked, false, "null position tolerated");
 
   // the lock result feeds the order guard
-  const guard = OS.evaluateOrder(P, { code: "002081", name: "金螳螂", price: 4.18, shares: 1000 }, { positions: REAL, realizedPnlCents: 0, lockedCodes: L1.addLocked ? [L1.code] : [] });
+  const guard = OS.evaluateOrder(P, { code: "000002", name: "万科A", price: 4.18, shares: 1000 }, { positions: REAL, realizedPnlCents: 0, lockedCodes: L1.addLocked ? [L1.code] : [] });
   eq(guard.verdict, "block", "locked position cannot be averaged down through the order guard");
 
   // cool-off after two consecutive losing closes
@@ -1052,14 +1101,14 @@ function testAddLockAndCoolOff() {
     const r = OS.evaluateCoolOff(P, v, "2026-12-08T10:00:00Z");
     eq([r.active, r.consecutiveLosses, r.coolingOffUntil], [false, 0, null], "no trades -> no cool-off (" + JSON.stringify(v) + ")");
   });
-  const PC = OS.normalizeProfile({ coolOff: { consecutiveLosses: 3, hours: 48 } });
+  const PC = demoNP({ coolOff: { consecutiveLosses: 3, hours: 48 } });
   eq(OS.evaluateCoolOff(PC, two2, "2026-12-08T10:00:00Z").active, false, "editable: 3 losses needed");
   eq(OS.evaluateCoolOff(PC, three, "2026-12-08T10:00:00Z").coolingOffUntil, "2026-12-10T07:00:00.000Z", "editable: 48h");
 }
 
 // ───────────────────────── 9. Fee presets (GC-15) ─────────────────────────
 function testFees() {
-  const P = OS.createDefaultProfile();
+  const P = demoProfile();
   const presets = OS.listFeePresets();
   eq(presets.map((p) => p.id), ["std_2p5", "nego_1p2", "nego_1p0", "etf_0p5"], "preset ids");
   eq(presets.map((p) => p.commRateE8), [25000, 12000, 10000, 5000], "preset rates 万2.5 / 万1.2 / 万1.0 / 万0.5");
@@ -1112,20 +1161,20 @@ function testFees() {
   OS.listFeePresets().forEach((preset) => {
     amounts.forEach((amt) => {
       const mine = OS.calcCommission(preset.id, amt);
-      const theirs = Ledger.calcAshareFeesCents({ side: "BUY", code: "000400", priceCents: amt, shares: 1, commRate: preset.commRate, minCommCents: preset.minCommCents });
+      const theirs = Ledger.calcAshareFeesCents({ side: "BUY", code: "000333", priceCents: amt, shares: 1, commRate: preset.commRate, minCommCents: preset.minCommCents });
       ok(mine.commissionCents === theirs.commissionCents && mine.hitMin === theirs.hitMin5, "commission matches ledger: " + preset.id + " @ " + amt);
     });
   });
 
   // editable minimum (e.g. 免五 ETF)
-  const PE = OS.normalizeProfile({ feeOverrides: { etf_0p5: { minCommCents: 0 }, nego_1p0: { commRateE8: 8540 } } });
+  const PE = demoNP({ feeOverrides: { etf_0p5: { minCommCents: 0 }, nego_1p0: { commRateE8: 8540 } } });
   const etf0 = OS.getFeePreset("etf_0p5", PE);
   eq([etf0.minCommCents, etf0.commRateE8], [0, 5000], "minCommCents override applied");
   eq(OS.minCommBreakEvenCents(etf0), 0, "no minimum -> no threshold");
   eq([OS.calcCommission(etf0, 100000).commissionCents, OS.calcCommission(etf0, 100000).hitMin], [5, false], "免五: 1,000 元 at 万0.5 = 0.05 元");
   eq(OS.getFeePreset("nego_1p0", PE).rateText, "万0.854", "edited rate is reflected in the text");
   eq(OS.listFeePresets(PE).map((p) => p.minCommCents), [500, 500, 500, 0], "listFeePresets(profile) applies overrides");
-  eq(OS.getFeePreset("etf_0p5", OS.normalizeProfile({ feeOverrides: { etf_0p5: { minCommCents: -5, commRateE8: NaN } } })).minCommCents, 500, "invalid overrides ignored");
+  eq(OS.getFeePreset("etf_0p5", demoNP({ feeOverrides: { etf_0p5: { minCommCents: -5, commRateE8: NaN } } })).minCommCents, 500, "invalid overrides ignored");
   eq(OS.getFeePreset("etf_0p5").minCommCents, 500, "overrides never leak into the built-in presets");
 
   // preset switching
@@ -1134,30 +1183,30 @@ function testFees() {
   const PEtf = OS.applyFeePreset(PN, "etf_0p5");
   eq([PEtf.feePresetId, PEtf.etfFeePresetId], ["nego_1p0", "etf_0p5"], "an ETF preset is stored separately from the stock preset");
   eq(OS.applyFeePreset(P, "nope"), P, "unknown preset leaves the profile unchanged");
-  eq(OS.resolveFeeConfig(P, "000400"), { presetId: "std_2p5", commRate: 0.00025, waiveMin5: false, minCommCents: 500 }, "ledger-shaped fee config for a stock");
+  eq(OS.resolveFeeConfig(P, "000333"), { presetId: "std_2p5", commRate: 0.00025, waiveMin5: false, minCommCents: 500 }, "ledger-shaped fee config for a stock");
   eq(OS.resolveFeeConfig(P, "511990").presetId, "std_2p5", "ETF follows the stock preset until an ETF preset is chosen");
   eq(OS.resolveFeeConfig(PEtf, "511990").presetId, "etf_0p5", "ETF preset used for ETF codes");
-  eq(OS.resolveFeeConfig(PEtf, "000400").presetId, "nego_1p0", "stock preset used for stock codes");
-  eq(OS.resolveFeeConfig(PE, "000400").minCommCents, 500, "stock fee config unaffected by the ETF override");
+  eq(OS.resolveFeeConfig(PEtf, "000333").presetId, "nego_1p0", "stock preset used for stock codes");
+  eq(OS.resolveFeeConfig(PE, "000333").minCommCents, 500, "stock fee config unaffected by the ETF override");
 
   // full round trip (commission + stamp duty + transfer fee) through the ledger
-  const rtX = OS.calcRoundTripCost("std_2p5", { code: "000400", name: "许继电气", priceCents: 2629, shares: 300 });
-  eq([rtX.buyFeeCents, rtX.sellFeeCents, rtX.totalCents, rtX.source, rtX.complete], [500, 894, 1394, "ledger", true], "许继电气 300 股 round trip 13.94 元");
+  const rtX = OS.calcRoundTripCost("std_2p5", { code: "000333", name: "美的集团", priceCents: 2629, shares: 300 });
+  eq([rtX.buyFeeCents, rtX.sellFeeCents, rtX.totalCents, rtX.source, rtX.complete], [500, 894, 1394, "ledger", true], "美的集团 300 股 round trip 13.94 元");
   eq(rtX.costBps, 18, "round trip costs 0.18% of the position");
-  const rtJ = OS.calcRoundTripCost("std_2p5", { code: "002081", name: "金螳螂", price: 4.48, shares: 2000 });
-  eq([rtJ.buyFeeCents, rtJ.sellFeeCents, rtJ.totalCents], [500, 948, 1448], "金螳螂 2,000 股 round trip 14.48 元");
+  const rtJ = OS.calcRoundTripCost("std_2p5", { code: "000002", name: "万科A", price: 4.48, shares: 2000 });
+  eq([rtJ.buyFeeCents, rtJ.sellFeeCents, rtJ.totalCents], [500, 948, 1448], "万科A 2,000 股 round trip 14.48 元");
   const rtSh = OS.calcRoundTripCost("std_2p5", { code: "600000", priceCents: 1000, shares: 1000 });
   eq([rtSh.buyFeeCents, rtSh.sellFeeCents, rtSh.totalCents], [510, 1010, 1520], "Shanghai stock adds the transfer fee on both sides");
   eq(rtSh.breakdown.sell, { commissionCents: 500, stampDutyCents: 500, transferFeeCents: 10 }, "sell-side breakdown");
-  const rtBig = OS.calcRoundTripCost("nego_1p0", { code: "000400", priceCents: 1000, shares: 8000 });
+  const rtBig = OS.calcRoundTripCost("nego_1p0", { code: "000333", priceCents: 1000, shares: 8000 });
   eq([rtBig.buyFeeCents, rtBig.sellFeeCents, rtBig.totalCents], [800, 4800, 5600], "80,000 元 at 万1.0");
-  eq(OS.calcRoundTripCost("std_2p5", { code: "000400", priceCents: 1000, shares: 8000, sellPriceCents: 1080 }).sellFeeCents, 2160 + 4320, "sell leg may use its own price");
+  eq(OS.calcRoundTripCost("std_2p5", { code: "000333", priceCents: 1000, shares: 8000, sellPriceCents: 1080 }).sellFeeCents, 2160 + 4320, "sell leg may use its own price");
   eq(OS.calcRoundTripCost("etf_0p5", { code: "511990", priceCents: 10000, shares: 1000 }).totalCents, 1000, "ETF round trip: commission only, no stamp duty");
-  eq(OS.calcRoundTripCost("std_2p5", { code: "000400", priceCents: 0, shares: 100 }), null, "invalid order -> null");
-  eq(OS.calcRoundTripCost("nope", { code: "000400", priceCents: 1000, shares: 100 }), null, "unknown preset -> null");
+  eq(OS.calcRoundTripCost("std_2p5", { code: "000333", priceCents: 0, shares: 100 }), null, "invalid order -> null");
+  eq(OS.calcRoundTripCost("nope", { code: "000333", priceCents: 1000, shares: 100 }), null, "unknown preset -> null");
 
   // side-by-side comparison
-  const cmpSmall = OS.compareFeePresets({ code: "000400", name: "许继电气", priceCents: 2629, shares: 300 }, P);
+  const cmpSmall = OS.compareFeePresets({ code: "000333", name: "美的集团", priceCents: 2629, shares: 300 }, P);
   eq([cmpSmall.amountCents, cmpSmall.baselineId, cmpSmall.isEtf], [788700, "std_2p5", false], "comparison header");
   eq(cmpSmall.rows.map((r) => r.presetId), ["std_2p5", "nego_1p2", "nego_1p0", "etf_0p5"], "comparison rows in preset order");
   eq(cmpSmall.rows.map((r) => r.commissionCents), [500, 500, 500, 500], "7,887 元: every preset is stuck on the ¥5 minimum");
@@ -1166,7 +1215,7 @@ function testFees() {
   eq(cmpSmall.rows.map((r) => r.isCurrent), [true, false, false, false], "current preset marked");
   eq(cmpSmall.rows[0].roundTripCents, 1394, "comparison carries the round-trip cost");
   linesHave(cmpSmall.lines, "5.00", "small-order comparison explains the minimum");
-  const cmpBig = OS.compareFeePresets({ code: "000400", priceCents: 1000, shares: 8000 }, OS.applyFeePreset(P, "nego_1p2"));
+  const cmpBig = OS.compareFeePresets({ code: "000333", priceCents: 1000, shares: 8000 }, OS.applyFeePreset(P, "nego_1p2"));
   eq(cmpBig.rows.map((r) => r.commissionCents), [2000, 960, 800, 500], "80,000 元: 20.00 / 9.60 / 8.00");
   eq(cmpBig.rows.map((r) => r.savingVsBaselineCents).slice(0, 3), [0, 1040, 1200], "saving per side vs 万2.5");
   eq(cmpBig.rows.map((r) => r.roundTripCents).slice(0, 3), [8000, 5920, 5600], "round trip 80.00 / 59.20 / 56.00");
@@ -1184,7 +1233,7 @@ function testFees() {
 
 // ───────────────────────── 10. Pre-order checklist (GC-24) & elder reminders (GC-13) ─────────────────────────
 function testChecklistAndElder() {
-  const P = OS.createDefaultProfile();
+  const P = demoProfile();
   const ctx = { positions: REAL, realizedPnlCents: 0 };
 
   const CL = OS.buildPreOrderChecklist(P, { code: "000001", name: "测试标的甲", price: 10, shares: 6000 }, ctx);
@@ -1202,20 +1251,20 @@ function testChecklistAndElder() {
   eq([CLG.cooldownSeconds, CLG.verdict, CLG.blocked], [15, null, false], "generic checklist without an order");
   has(CLG.items.map((it) => it.text).join("\n"), "--", "generic checklist renders unknown numbers as --");
   eq(CLG.items.map((it) => it.id), CL.items.map((it) => it.id), "same items with or without an order");
-  eq(OS.buildPreOrderChecklist(OS.normalizeProfile({ preOrderCooldownSeconds: 30 })).cooldownSeconds, 30, "cool-down seconds are editable");
-  eq(OS.buildPreOrderChecklist(OS.normalizeProfile({ preOrderCooldownSeconds: -1 })).cooldownSeconds, 15, "invalid cool-down -> 15");
+  eq(OS.buildPreOrderChecklist(demoNP({ preOrderCooldownSeconds: 30 })).cooldownSeconds, 30, "cool-down seconds are editable");
+  eq(OS.buildPreOrderChecklist(demoNP({ preOrderCooldownSeconds: -1 })).cooldownSeconds, 15, "invalid cool-down -> 15");
   ok(typeof CL.title === "string" && CL.title.indexOf("15") !== -1, "title names the 15 seconds");
 
   // elder reminders: only for elderSync accounts
-  const F = OS.createDefaultProfile("family-elder");
+  const F = demoFamily();
   const item = { position: { code: "000001", name: "测试标的甲", shares: 1000, cost: 10 }, market: { priceCents: 1080 } };
   eq(OS.buildElderReminders(P, [item]), [], "master account does not feed the elder view");
   const def = OS.buildElderReminders(F);
-  eq(def.length, 1, "family account: one reminder for the watched 688008");
-  eq([def[0].code, def[0].kind], ["688008", "INFO"], "688008 reminder is informational");
+  eq(def.length, 1, "family account: one reminder for the watched 688981");
+  eq([def[0].code, def[0].kind], ["688981", "INFO"], "688981 reminder is informational");
   has(def[0].text, "--", "unknown shares/cost render as --");
-  has(def[0].text, "澜起科技", "reminder names the stock");
-  ok(!/\d+\.\d\d 元/.test(def[0].text), "no price level is invented for 688008");
+  has(def[0].text, "中芯国际", "reminder names the stock");
+  ok(!/\d+\.\d\d 元/.test(def[0].text), "no price level is invented for 688981");
   const tp = OS.buildElderReminders(F, [item]);
   eq([tp.length, tp[0].kind], [1, "TAKE_PROFIT"], "take-profit reminder for the elder view");
   ["测试标的甲", "500", "10.80"].forEach((n) => has(tp[0].text, n, "elder take-profit text shows " + n));
@@ -1235,10 +1284,11 @@ function testWithoutLedger() {
   const Bare = sandbox.GuanChaoAccountOS;
   ok(Bare && Bare.VERSION === "4.1.0", "browser-style load registers the global without module/require");
   ok(sandbox.LanShuLedger === undefined, "sandbox really has no ledger");
-  const P = Bare.createDefaultProfile();
-  eq(P, OS.createDefaultProfile(), "same default profile with or without the ledger");
-  eq(Bare.classifyBoard("688008"), "STAR", "board classification works without the ledger");
-  eq([Bare.roundDownToLot("688008", 199), Bare.roundDownToLot("002081", 2599)], [0, 2500], "lot rules work without the ledger");
+  eq(Bare.createDefaultProfile(), OS.createDefaultProfile(), "same shipped default profile with or without the ledger");
+  const P = Bare.normalizeProfile(demoProfile());
+  eq(P, demoProfile(), "the demo profile normalises identically without the ledger");
+  eq(Bare.classifyBoard("688981"), "STAR", "board classification works without the ledger");
+  eq([Bare.roundDownToLot("688981", 199), Bare.roundDownToLot("000002", 2599)], [0, 2500], "lot rules work without the ledger");
   eq(Bare.getBoardInfo("511990").isEtf, true, "ETF detection works without the ledger");
   const B = Bare.computeRiskBudget(P, { positions: clone(REAL), realizedPnlCents: 0 });
   eq([B.inflightExposureCents, B.remainingCents], [111300, 1488700], "risk budget identical without the ledger");
@@ -1246,15 +1296,15 @@ function testWithoutLedger() {
   const S1 = Bare.planTakeProfit(P, clone(JTL), { priceCents: 484 });
   eq([S1.phase, S1.sellShares, S1.breakEvenStopCents, S1.breakEvenSource], ["STAGE1_SELL_HALF", 1000, 448, "cost"], "take-profit falls back to bare cost as break-even");
   linesHave(S1.lines, "未含", "the fallback says fees are not included");
-  const rt = Bare.calcRoundTripCost("std_2p5", { code: "000400", priceCents: 2629, shares: 300 });
+  const rt = Bare.calcRoundTripCost("std_2p5", { code: "000333", priceCents: 2629, shares: 300 });
   eq([rt.totalCents, rt.source, rt.complete], [1000, "commission_only", false], "round trip degrades to commission only and says so");
   eq(Bare.calcCommission("std_2p5", 262900).commissionCents, 500, "commission math needs no ledger");
-  eq(Bare.compareFeePresets({ code: "000400", priceCents: 2629, shares: 300 }, P).rows[0].commissionCents, 500, "comparison works without the ledger");
+  eq(Bare.compareFeePresets({ code: "000333", priceCents: 2629, shares: 300 }, P).rows[0].commissionCents, 500, "comparison works without the ledger");
 
   sandbox.LanShuLedger = Ledger;
   const S2 = Bare.planTakeProfit(P, clone(JTL), { priceCents: 484 });
   eq([S2.breakEvenStopCents, S2.breakEvenSource], [449, "ledger"], "ledger is picked up lazily once the script has loaded");
-  eq(Bare.calcRoundTripCost("std_2p5", { code: "000400", priceCents: 2629, shares: 300 }).totalCents, 1394, "full round trip once the ledger is present");
+  eq(Bare.calcRoundTripCost("std_2p5", { code: "000333", priceCents: 2629, shares: 300 }).totalCents, 1394, "full round trip once the ledger is present");
 }
 
 // ───────────────────────── 12. Determinism, immutability, wording ─────────────────────────
@@ -1266,8 +1316,8 @@ function collectStrings(value, out) {
 }
 
 function testDeterminismAndWording() {
-  const P = deepFreeze(OS.createDefaultProfile());
-  const F = deepFreeze(OS.createDefaultProfile("family-elder"));
+  const P = deepFreeze(demoProfile());
+  const F = deepFreeze(demoFamily());
   const positions = deepFreeze(clone(REAL));
   const D = weekdays("2026-11-02", 20);
   const order = deepFreeze({ code: "000001", name: "测试标的甲", price: 10, shares: 10000, stopPct: 16 });
@@ -1295,13 +1345,13 @@ function testDeterminismAndWording() {
     lock: OS.evaluateAddLock(P, positions[0], { priceCents: 410, days: days }),
     lockNone: OS.evaluateAddLock(P, positions[0], {}),
     cool: OS.evaluateCoolOff(P, trades, "2026-12-08T10:00:00Z"),
-    fees: OS.compareFeePresets({ code: "000400", priceCents: 2629, shares: 300 }, P),
+    fees: OS.compareFeePresets({ code: "000333", priceCents: 2629, shares: 300 }, P),
     comm: OS.calcCommission("std_2p5", 262900),
     checklist: OS.buildPreOrderChecklist(P, order, { positions: positions, realizedPnlCents: 0 }),
     checklistGeneric: OS.buildPreOrderChecklist(P),
     elder: OS.buildElderReminders(F),
     perms: OS.listBoardPermissions(P),
-    signals: OS.annotateSignals(P, [{ code: "688008", name: "澜起科技" }]),
+    signals: OS.annotateSignals(P, [{ code: "688981", name: "中芯国际" }]),
     accounts: OS.listAccounts(),
     presets: OS.listFeePresets(P)
   });

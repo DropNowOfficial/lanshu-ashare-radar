@@ -93,3 +93,9 @@ ts	unit	decision	why	evidence	result
 2026-12-10T09:38:31Z	U8	Final: fixed 隔夜传导标题的颜色和旁边的涨跌色反着来	偏强 +2.8% 用的是「安全绿」，而同一栏每条腿的 +3.3% 是涨红；A 股读者会把绿读成跌（零冲突信号）。标题改为跟行情色走：偏强用涨色，偏弱用跌色，没有方向用灰	assets/brief_view.js leadCls ; assets/brief.css:14-15 ; tests/unit_tonight_brief.js 第 8d 节 ; tests/e2e/brief_flow.js 比对实际算出的颜色	先红后绿，brief_flow 51
 2026-12-10T09:38:31Z	U8	Ruling：收盘后不自动重取日线；页面开着跨过收盘时，价位沿用上一根已收盘日线，重新打开页面才更新	主理人的用法是美东晚上（A 股开盘前）打开，这时取到的全是已收盘日线；盘中自动重取会让价位在一天里变一次，和「价位只在收盘后变」的契约相抵。代价若错：收盘后一直不刷新的页面，买入区和减仓位是前一天的（止损同理）	assets/terminal_ui.js T() 每只票每次会话取一次 ; U1 同名裁决	维持，写入最终报告
 2026-12-10T09:41:34Z	U8	门禁（上线后三处修补之后，在最终代码上再跑一遍）	第二次推 main 之前，每一道门禁重新实测	tests/run_all.js ; tests/e2e/{brief_flow,tutorial_targets,elder_honesty,stop_replay --polls 200,style_audit --all --gate}.js ; scripts/sync_worker.js --check ; scratchpad/prod/{replay_ledger.mjs,live_ledger_page.js}	ALL 33 SUITES PASSED；brief_flow 51、tutorial_targets 112、elder_honesty 26、STOP REPLAY PASSED、style_audit 66 个状态 <12px 全为 0、sync_worker 通过、长辈单文件 936、账本回放与真实账本页面检查通过
+2026-12-10T13:10:13Z	U9	出厂默认持仓清空（worker/ledger/terminal_ui/account_risk_os/elder 单文件）	公开仓库不能带任何人的仓位；默认值就是数据泄漏	unit_no_personal_data 168 断言；严格模式（读私有账本）只剩 U10/U11 待删的两个旧文件	保留
+2026-12-10T13:10:13Z	U9	GET 缺失账本不再写 KV，默认 rev=0	读操作不该有副作用；否则打错账号也会在目录里长出一个用户	unit_worker_v10 / unit_worker_u0 / unit_worker_vault / stress_v320 相应断言	保留；代价：若有旧前端依赖首读播种则首存才落库
+2026-12-10T13:10:13Z	U9	删除 swing_quant_engine 里“≥1000 股至少减 600 股”的硬下限	这是按某一笔 2000 股仓位调出来的补丁：1000 股会被建议减 60%	stress_test_v340：1000 股 → 300~400 股（先红后绿）	保留
+2026-12-10T13:10:13Z	U9	守卫按形状判定 + 环境变量严格模式，不在仓库里列真实代码	把真实代码写进守卫本身就是再泄漏一次	GUANCHAO_PRIVATE_LEDGER 严格扫描抓到 terminal_ui 里一段带真实分笔价的提示并已删除	保留
+2026-12-10T13:10:13Z	U9	旧测试改用合成账本夹具（tests/fixtures/demo_ledger.js），“默认=某人仓位”的断言换成“默认为空/已有记录原样返回”	不变量②；断言只增不减	run_all 36 套全绿；account_risk_os 2830、order_planner 1225、elder_standalone 945	保留
+2026-12-10T13:10:13Z	U9	长辈单文件默认产物改为“还没登记股票”空页；--portfolio 才嵌入持仓	dist/ 入库，不能带仓位	unit_elder_standalone：空页断言先红后绿；显式空持仓仍拒绝	保留

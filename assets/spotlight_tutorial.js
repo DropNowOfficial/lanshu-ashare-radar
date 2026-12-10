@@ -82,33 +82,33 @@
     },
     // ---- 第二阶（6 步）----
     {
-      id: "s2_box", stage: 2, view: "viewChart", target: "#gcChartActionBanner", stock: "002081", mode: "kline",
+      id: "s2_box", stage: 2, view: "viewChart", target: "#gcChartActionBanner", stock: "@first", mode: "kline",
       title: "20 日箱体 + ATR14 波动带",
       body: "全站只用一套尺子：MA20 是近 20 天的平均成本，ATR14 是这只股票平常一天的波动幅度。买入区在 MA20 一带；止损放在 MA20 下方约 2.2 倍日均波幅，只看收盘价；第一减仓位至少在成本上方 8%。止损和减仓位之间很宽，价格在里面怎么晃都不用操作。这一行横幅就是把结论写成一句话，右侧可在「波段」和「短线」两档之间切换。",
     },
     {
-      id: "s2_rail", stage: 2, view: "viewChart", target: "#chartStage", stock: "002081", mode: "kline",
+      id: "s2_rail", stage: 2, view: "viewChart", target: "#chartStage", stock: "@first", mode: "kline",
       title: "右侧战术标尺：四条线",
       body: "图表右边的窄栏列出四类价位：▲ 买入区（可以分批买的区间）、● 持仓成本、▼ 减仓位（到了先卖一部分）、✕ 止损线（收盘跌破就执行）。主图里只留细虚线，文字全部放在标尺栏，不压 K 线。几条线挤在一起时会收成短标签，鼠标移到标尺栏上展开。",
     },
     {
-      id: "s2_minute", stage: 2, view: "viewChart", target: "#chartModeGroup", stock: "002081", mode: "kline",
+      id: "s2_minute", stage: 2, view: "viewChart", target: "#chartModeGroup", stock: "@first", mode: "kline",
       title: "动手：切到「分时」",
       body: "日 K 看的是这几周的位置，分时看的是今天盘中离各条线还有多远。离得远的线不会硬塞进分时图把走势压扁，而是在图的上下边缘用一个小标签告诉你方向和距离。",
       task: { selector: MINUTE_BTN, hint: "请亲手点击高亮框里的【分时】按钮（专业布局里叫【实时分时】）。" },
     },
     {
-      id: "s2_caseA", stage: 2, view: "viewChart", target: "#rUnifiedSwingPlanBox", stock: "002081", mode: "kline",
-      title: "案例 A · 002081 金螳螂：冲高次日回落，为什么不补",
+      id: "s2_caseA", stage: 2, view: "viewChart", target: "#rUnifiedSwingPlanBox", stock: "@first", mode: "kline",
+      title: "案例 A：冲高次日回落，为什么不补",
       body: "前一天冲高、第二天单边回落，说明上方有人在卖。此时价格在 MA5 下方，补仓等于在下跌途中加码。计划卡写的是：站回 MA5 之前不补；如果反抽到减仓带但成交量跟不上，先减三到四成，把剩下的仓位的止损线守住。",
     },
     {
-      id: "s2_caseB", stage: 2, view: "viewChart", target: "#gcChartActionBanner", stock: "000400", mode: "kline",
-      title: "案例 B · 000400 许继电气：涨到第一压力带怎么卖",
+      id: "s2_caseB", stage: 2, view: "viewChart", target: "#gcChartActionBanner", stock: "@second", mode: "kline",
+      title: "案例 B：涨到第一压力带怎么卖",
       body: "A 股按 100 股一手交易。持有 300 股时，到第一减仓带先卖 100 股，把这部分利润落袋，其余继续持有并把止损上移到成本附近。这样即使随后回落，这笔交易整体也不容易由盈转亏。",
     },
     {
-      id: "s2_chip", stage: 2, view: "viewChart", target: "#togChip", stock: "000400", mode: "kline",
+      id: "s2_chip", stage: 2, view: "viewChart", target: "#togChip", stock: "@second", mode: "kline",
       title: "筹码峰：获利盘与上方套牢盘",
       body: "「筹码峰」开关收在「图表设置」里。打开后，图表右侧会画出各价位的持仓分布估算。现价下方的是获利盘，上方的是套牢盘。上方紧挨着一大堆套牢盘时，反弹到那里容易遇到卖压。这是按成交量推算的估计值，不是交易所的真实持仓数据。",
       task: { selector: "#togChip", hint: "请点击高亮的【筹码峰】开关，观察右侧分布图出现或消失。" },
@@ -177,7 +177,7 @@
       body: "因子是可以算出来的选股条件，比如动量、换手、波动。条件叠得越多，历史回测越好看，但越可能只是凑巧。这里用三项检查给红黄绿灯：样本外是否还有效、换个时间段是否还有效、扣掉交易成本后是否还有效。",
     },
     {
-      id: "s5_errors", stage: 5, view: "viewChart", target: "#rFalsePosFlags", stock: "002081", mode: "kline",
+      id: "s5_errors", stage: 5, view: "viewChart", target: "#rFalsePosFlags", stock: "@first", mode: "kline",
       title: "两类错误：假突破与错杀",
       body: "一类错误是信号说买、买完就跌，常见于带长上影的放量突破。二类错误是信号说别碰、结果它是被大盘暴跌拖下来的好公司。前者靠止损控制损失，后者靠下一步讲的另一套规则处理。这一栏列出当前信号被扣分的原因。",
     },
@@ -284,6 +284,13 @@
     const spaceBelow = vp.height - (cut.top + cut.height);
     return { side: "overlay", left: cl(cx), top: spaceBelow >= cut.top ? maxT : EDGE };
   }
+  function demoStock(tag, st) {
+    if (/^\d{6}$/.test(tag)) return tag;
+    const held = ((st && st.holdings) || []).filter((x) => x && Number(x.shares) > 0).map((x) => x.code);
+    const pool = ((st && st.data && st.data.watchlist) || []).map((x) => x.code);
+    const all = held.concat(pool.filter((c) => held.indexOf(c) < 0));
+    return all[tag === "@second" ? 1 : 0] || all[0] || "";
+  }
   function isTypingTarget(el) {
     if (!el) return false;
     const tag = String(el.tagName || "").toUpperCase();
@@ -291,7 +298,7 @@
   }
 
   const api = {
-    VERSION, STORAGE_KEY, MASK_COLOR, STAGES, STEPS,
+    VERSION, STORAGE_KEY, MASK_COLOR, STAGES, STEPS, demoStock,
     stepLabel, stageOf, resetProgress, loadProgress, saveProgress, advance, markTask, canResume,
     computeCutout, placeCard, isTypingTarget, findTarget,
   };
@@ -438,7 +445,8 @@
     try {
       if (app) {
         const st = app.getState ? app.getState() : null;
-        if (step.stock && app.jumpTo && (!st || st.selectedStock !== step.stock)) app.jumpTo(step.stock);
+        const demo = step.stock ? demoStock(step.stock, st) : "";
+        if (demo && app.jumpTo && (!st || st.selectedStock !== demo)) app.jumpTo(demo);
         if (app.switchView && (!st || app.getState().activeView !== step.view)) app.switchView(step.view);
       }
       if (step.mode) {
