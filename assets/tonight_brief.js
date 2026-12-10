@@ -49,9 +49,15 @@
   }
   function stockOf(code, name, sim, st) {
     var list = (sim && sim.stocks) || [];
-    for (var i = 0; i < list.length; i++) if (list[i] && list[i].code === code) return list[i];
     var q = st && st.liveQuotes && st.liveQuotes[code];
-    return { code: code, name: name || code, px: q && !q.isSeed ? q.price : null, ret1: q && !q.isSeed ? q.pct : null };
+    /* 早先按代码接入的票，名字一栏存的就是代码：显示时用行情带回来的简称，账本不动。 */
+    var quoteName = q && !q.isSeed && q.name && q.name !== code ? String(q.name) : "";
+    for (var i = 0; i < list.length; i++)
+      if (list[i] && list[i].code === code) {
+        var row = list[i];
+        return (!row.name || row.name === code) && quoteName ? Object.assign({}, row, { name: quoteName }) : row;
+      }
+    return { code: code, name: name && name !== code ? name : quoteName || name || code, px: q && !q.isSeed ? q.price : null, ret1: q && !q.isSeed ? q.pct : null };
   }
   function sparkOf(st, code, n) {
     var bars = st && st.data && st.data.stock_bars && st.data.stock_bars[code];
