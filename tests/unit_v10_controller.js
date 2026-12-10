@@ -127,6 +127,14 @@ ok(C.profileFor("lanshu-master", s1).accountId === "lanshu-master", "owner ledge
   ok(/没有对应/.test(C.crowdingError("no_proxy_for_board").text) && C.crowdingError("no_proxy_for_board").pct === null, "unmapped board → says there is no ETF to proxy with");
   ok(/名称对不上/.test(C.crowdingError("proxy_name_mismatch").text), "name mismatch → says so");
   ok(/无法核对/.test(C.crowdingError("proxy_name_unverified").text), "name missing → says it could not be checked");
+  // 盘中取到的「今日」只是半天的量：要写明，收盘后才算数
+  const live = { ok: true, mode: "etf_proxy", lastDate: "2026-12-10", shareToday: 58, shareHistory: hist, proxy: { symbol: "sh512480", name: "半导体ETF", nameVerified: true } };
+  const mid = C.crowdingLabel(live, Date.parse("2026-12-10T03:01:00Z")); // 北京时间 11:01
+  ok(mid.intraday === true && /盘中/.test(mid.text), "same Beijing day before the close → marked intraday");
+  const eod = C.crowdingLabel(live, Date.parse("2026-12-10T07:30:00Z")); // 北京时间 15:30
+  ok(eod.intraday === false && !/盘中/.test(eod.text), "after the close → not marked");
+  ok(C.crowdingLabel(live, Date.parse("2026-12-11T02:00:00Z")).intraday === false, "last bar is from an earlier day → not marked");
+  ok(C.crowdingLabel(live).intraday === false, "no clock passed → not marked");
   ok(/取数失败/.test(C.crowdingError("upstream_http_502").text), "other errors → generic failure, still --");
 }
 // 冲突草稿恢复：档案、契约、底盘登记换成草稿里的；本地手填项不动
