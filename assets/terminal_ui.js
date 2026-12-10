@@ -2578,6 +2578,16 @@
         iq && (s.prevPrices[ic] = iq.price);
       }));
   }
+  /* 简报上的票（持仓 + 观察名单前 6 只）都用开页后现取的已收盘日线算价位：
+     只给当前打开的那只取的话，没点开过的池内持仓会一直停在随包存档的旧日线上。每只票一次，T() 自己去重。 */
+  function briefBarCodes() {
+    const held = (s.holdings || []).filter((h) => h && h.code && Number(h.shares) > 0).map((h) => h.code);
+    let stars = [];
+    try {
+      stars = Array.from(s.stars || []);
+    } catch (e) {}
+    return held.concat(stars.filter((c) => held.indexOf(c) < 0).slice(0, 6));
+  }
   async function T(e) {
     if (e && "688121" !== e && !s.enrichedKlineSet.has(e) && window.LanShuFeed && !(Date.now() < (s.klineRetryAt[e] || 0))) {
       s.enrichedKlineSet.add(e);
@@ -2643,6 +2653,7 @@
       ((s.lastQuoteAtMs = Date.now()),
         (s.lastSyncStr = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour12: !1, hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(nowD)),
         T(s.activeCode),
+        briefBarCodes().forEach((c) => T(c)),
         ensureTickDetailLoaded(s.selectedStock));
       if ("minute" === s.chartMode) {
         const lastM = s.lastMinuteFetchAt[s.activeCode] || 0;

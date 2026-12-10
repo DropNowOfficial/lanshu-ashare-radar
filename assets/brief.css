@@ -11,8 +11,8 @@
 .gb-brief .gb-kicker{font-size:12.5px;letter-spacing:.04em;color:var(--ink-3);margin-bottom:10px}
 .gb-brief .gb-h1{font-family:var(--font-serif);font-size:38px;line-height:1.15;font-weight:700;letter-spacing:-.01em;margin:0 0 6px}
 .gb-brief .gb-deck{font-size:17px;color:var(--ink-2);margin-bottom:22px}
-.gb-brief .gb-deck.t-broken,.gb-brief .gb-title.t-broken{color:var(--cinnabar)}
-.gb-brief .gb-deck.t-seal,.gb-brief .gb-title.t-seal{color:var(--celadon)}
+.gb-brief .gb-deck.up,.gb-brief .gb-title.up{color:var(--up)}
+.gb-brief .gb-deck.down,.gb-brief .gb-title.down{color:var(--down)}
 .gb-brief .gb-deck.t-muted,.gb-brief .gb-title.t-muted{color:var(--ink-3)}
 .gb-brief .gb-link{border:none;background:none;padding:0;font:inherit;font-size:13.5px;color:var(--indigo);cursor:pointer;min-height:28px}
 .gb-brief .gb-link:hover{text-decoration:underline;text-underline-offset:3px}

@@ -63,6 +63,26 @@ const toBrief = async (page) => {
     // 雷达上的两只 ETF 不在股票池里，也要跟着轮询行情：隔夜传导里的「昨收」用三位小数的真实报价，不用两位的日线
     const rq = await page.evaluate(() => { const q = window.LanShuApp.getState().liveQuotes["588200"]; return q ? { px: q.price, seed: !!q.isSeed } : null; });
     ok(rq && !rq.seed && rq.px > 0, "radar ETF quotes are polled without the user opening them (got " + JSON.stringify(rq) + ")");
+    // 简报上每只票（持仓 + 观察名单）的日线都要是开页后现取的：没点开过图表的池内票不能一直用随包存档的旧日线算价位
+    await page.waitForTimeout(1500);
+    const hyd = await page.evaluate(() => {
+      const st = window.LanShuApp.getState();
+      const v = window.GuanChaoBrief.build();
+      return v.holdings.concat(v.watch).map((c) => { const b = st.data.stock_bars[c.code] || []; return { code: c.code, focused: st.activeCode === c.code, fetched: st.enrichedKlineSet.has(c.code), last: b.length ? b[b.length - 1].d : null }; });
+    });
+    ok(hyd.length >= 3 && hyd.some((x) => !x.focused) && hyd.every((x) => x.fetched && x.last === "2026-12-10"), "every Brief card runs on daily bars fetched after load (last bar 2026-12-10), not only the focused stock: " + JSON.stringify(hyd));
+    // 隔夜传导标题的颜色跟行情走：和同方向那条腿的涨跌幅是同一个颜色（实际算出来的颜色，不只是类名）
+    const leadColor = await page.evaluate(() => {
+      const L = window.GuanChaoBrief.build().lead;
+      const col = (el) => (el ? getComputedStyle(el).color : null);
+      const probe = document.createElement("span");
+      probe.className = L.bias === "TAILWIND" ? "up" : "down";
+      document.querySelector("#viewBrief .gb-brief").appendChild(probe);
+      const want = col(probe);
+      probe.remove();
+      return { bias: L.bias, want, deck: col(document.querySelector("#viewBrief .gb-deck")), title: col(document.querySelector("#gbLead .gb-title")), ink: col(document.querySelector("#viewBrief .gb-kicker")) };
+    });
+    ok(/^(TAILWIND|HEADWIND)$/.test(leadColor.bias) && leadColor.deck === leadColor.want && leadColor.title === leadColor.want && leadColor.want !== leadColor.ink, "lead headline is painted in the market colour of its direction: " + JSON.stringify(leadColor));
     // —— 一次点击到图表：今晚要做的事 / 持仓名 / 观察名单 / ETF 雷达 / 指数 ——
     await page.click('#viewBrief .gb-todo [data-gb-jump="688203"]');
     await page.waitForFunction(() => document.querySelector("#viewChart.active"));

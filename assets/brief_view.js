@@ -9,6 +9,10 @@
   if (!B || !B.setRenderer) return;
   var TONE = { RUNNER: "run", SEALED: "seal", BROKEN: "broken", HOLD: "hold", TRIMMED: "trim", ENTRY: "trim", WATCH: "watch", UNVERIFIED: "unv" };
   var SLOT_ORDER = { OPEN30: 0, INTRADAY: 1, CLOSE: 2 };
+  /* 隔夜传导的标题带正负号：颜色跟行情走（涨红跌绿），和旁边每条腿的涨跌色一致；没有方向时用灰。 */
+  function leadCls(L) {
+    return L && L.status === "OK" && L.bias === "TAILWIND" ? "up" : L && L.status === "OK" && L.bias === "HEADWIND" ? "down" : "t-muted";
+  }
   function render(vm, ui) {
     var e = ui.esc;
     var chip = function (code, name) {
@@ -67,7 +71,7 @@
       })
       .join("");
     var lead =
-      '<section class="gb-sec" id="gbLead"><h2 class="gb-h2">隔夜传导</h2><p class="gb-title t-' + e(L.tone) + '">' + e(L.label) + '</p><ul class="gb-legs">' + legs + "</ul>" +
+      '<section class="gb-sec" id="gbLead"><h2 class="gb-h2">隔夜传导</h2><p class="gb-title ' + leadCls(L) + '">' + e(L.label) + '</p><ul class="gb-legs">' + legs + "</ul>" +
       (L.script.length ? '<ol class="gb-ifs">' + L.script.map(ifRow).join("") + "</ol>" : '<p class="gb-note">' + (L.status === "UNVERIFIED" ? "能核验的外盘线不够，今晚不给方向。每条线缺什么写在它下面。" : e(L.detail)) + "</p>") +
       '<p class="gb-more"><button type="button" class="gb-link" data-gb-view="viewMacroAuction">全部外盘与情绪 →</button></p></section>';
 
@@ -151,7 +155,7 @@
       : "";
     return (
       '<div class="gb-brief"><div class="gb-wrap">' +
-      '<header class="gb-hero"><p class="gb-kicker"><span class="num">北京 ' + e(vm.at.bj) + " · 美东 " + e(vm.at.et) + " " + e(vm.at.etAbbr) + "</span> · 为" + e(vm.at.forSession) + '准备</p><h1 class="gb-h1">' + e(h1) + '</h1><p class="gb-deck t-' + e(L.tone) + '">' + e(L.label) + "</p>" + todoHtml + floor + "</header>" +
+      '<header class="gb-hero"><p class="gb-kicker"><span class="num">北京 ' + e(vm.at.bj) + " · 美东 " + e(vm.at.et) + " " + e(vm.at.etAbbr) + "</span> · 为" + e(vm.at.forSession) + '准备</p><h1 class="gb-h1">' + e(h1) + '</h1><p class="gb-deck ' + leadCls(L) + '">' + e(L.label) + "</p>" + todoHtml + floor + "</header>" +
       '<main class="gb-main"><h2 class="gb-h2">持仓剧本</h2>' + (vm.holdings.map(article).join("") || '<p class="gb-note">账本里没有持仓。</p>') +
       (vm.watch.length ? '<details class="gb-watch" data-gb-key="watch"><summary>观察名单 · ' + vm.watch.length + " 只的买入剧本</summary>" + vm.watch.map(article).join("") + "</details>" : "") +
       "</main>" +
