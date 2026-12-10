@@ -134,3 +134,4 @@ ts	unit	decision	why	evidence	result
 2026-12-10T18:30:50Z	U14	涨停池按日期核对：东财答的不是所问日期、或名单与上一交易日逐行相同，就当作今天还没有数据	发布后线上只读核验发现：北京 02:26 按今天日期去要，东财返回昨天的 59 只，接口把它标成了今天的涨停池（不变量⑥）	tests/unit_worker_pulse.js（三种回声形态 + 不误伤 + 不归档）· 2 个新变异	开盘前显示「今天的涨停池还没出来」，温度不再掺昨天的封板/炸板
 2026-12-10T18:30:50Z	U14	用户菜单加「整理用户列表」：收起/放回，只改目录标记，账本不动	线上 KV 里有两本以前留下的测试账本（default、e2e-ci-probe）被自动认成用户，界面上没有办法拿掉；我不替你删线上数据	tests/e2e/vault_flow.js（8 条）· tests/unit_worker_vault.js（4 条）· 1 个新变异	两下收起，随时放回；云端账本逐字节不变
 2026-12-10T18:36:53Z	U14	门禁（修补提交上重跑）	第二次发布的条件同第一次	run_all 45 套 61155 断言 · mutation 36/36 · chaos 150 步 31/31 · style_audit 88 次渲染 · 9 个 E2E · KV 回放两级（含私有副本）· 严格个人数据守卫 · sync_worker --check	全绿
+2026-12-10T18:39:57Z	U14	发布与线上核验（两次，均只发 GET）	main 推送触发 Worker 与 gh-pages；第二次带上开盘前涨停池与整理用户列表两处修补	main@ab4f80b · 两本线上账本发布前后逐字节相同（rev 5 / rev 1）· market-pulse 北京 02:39 返回 session.empty=true、prev=2026-12-10 · Sync gh-pages 成功	已上线；ADMIN_PIN 未设；旧 pages.dev 镜像仍是旧页面
