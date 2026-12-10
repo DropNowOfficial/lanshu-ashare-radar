@@ -24,9 +24,11 @@
     sh000001: { symbol: "sh000001", exchange: "sh", code: "000001", name: "上证指数", longName: "上证综合指数" },
     sz399001: { symbol: "sz399001", exchange: "sz", code: "399001", name: "深证成指", longName: "深证成份指数" },
     sz399006: { symbol: "sz399006", exchange: "sz", code: "399006", name: "创业板指", longName: "创业板指数" },
+    sh000688: { symbol: "sh000688", exchange: "sh", code: "000688", name: "科创50", longName: "上证科创板50成份指数" },
+    bj899050: { symbol: "bj899050", exchange: "bj", code: "899050", name: "北证50", longName: "北证50成份指数" },
     sh000300: { symbol: "sh000300", exchange: "sh", code: "000300", name: "沪深300", longName: "沪深300指数" }
   };
-  const INDEX_KEYS = ["sh000001", "sz399001", "sz399006", "sh000300"];
+  const INDEX_KEYS = ["sh000001", "sz399001", "sz399006", "sh000688", "bj899050", "sh000300"];
 
   // 单日跳变上限（%）：超过即视为脏数据。指数取 12%，个股取 35%（北交所 ±30% 之上留余量）。
   const JUMP_LIMIT_PCT = { index: 12, stock: 35 };
@@ -39,9 +41,9 @@
     return { ok: false, reason: reason, symbol: null, exchange: null, code: null, kind: null, stateKey: null, emSecid: null, name: null, ambiguous: false };
   }
 
-  // 沪市 000xxx 与深市 399xxx 号段只发行指数。
+  // 沪市 000xxx、深市 399xxx 与北交所 899xxx 号段只发行指数。
   function isIndexSegment(exchange, code) {
-    return (exchange === "sh" && /^000\d{3}$/.test(code)) || (exchange === "sz" && /^399\d{3}$/.test(code));
+    return (exchange === "sh" && /^000\d{3}$/.test(code)) || (exchange === "sz" && /^399\d{3}$/.test(code)) || (exchange === "bj" && /^899\d{3}$/.test(code));
   }
 
   function exchangeOfStockCode(code) {
@@ -110,10 +112,14 @@
       return res;
     }
 
-    // 裸码：399xxx 只可能是深市指数；000xxx 中与沪市指数重号的才有歧义。
+    // 裸码：399xxx 只可能是深市指数，899xxx 只可能是北证指数；000xxx 中与沪市指数重号的才有歧义。
     if (/^399\d{3}$/.test(code)) {
       if (o.kind === "stock") return fail("kind_mismatch");
       return build("sz", code, false);
+    }
+    if (/^899\d{3}$/.test(code)) {
+      if (o.kind === "stock") return fail("kind_mismatch");
+      return build("bj", code, false);
     }
     const collidesWithIndex = Boolean(INDEX_REGISTRY["sh" + code]);
     if (o.kind === "index") {
