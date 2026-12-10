@@ -32,7 +32,10 @@ KILLED    unit_worker_v410.js                      baseRev 落后 → 412
 KILLED    unit_worker_v410.js                      防空覆盖 → 409
 KILLED    unit_worker_vault.js                     口令不对 → 401
 KILLED    unit_worker_v410.js                      expectedRev 兼容别名
+KILLED    unit_worker_pulse.js                     东财答的是别的日期 → 不归到所问的日期
+KILLED    unit_worker_pulse.js                     开盘前回声名单 → 不当作今天的涨停池
+KILLED    unit_worker_vault.js                     收起用户 → 目录里的标记要落盘
 KILLED    run_all.js --only unit_statechart.js     断言数低于登记下限必须失败
 KILLED    unit_no_personal_data.js                 默认账本模板必须是空持仓
 
-33 / 33 个变异被对应套件拦下，0 个漏网
+36 / 36 个变异被对应套件拦下，0 个漏网
