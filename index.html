@@ -39,6 +39,16 @@
 <span class="idx-px num" id="idxPx_sz399006">2304.29</span>
 <span class="idx-pct num down" id="idxPct_sz399006">-1.35%</span>
 </div>
+<div class="idx-chip" data-idx="sh000688">
+<span class="idx-name">科创50</span>
+<span class="idx-px num" id="idxPx_sh000688">1381.00</span>
+<span class="idx-pct num up" id="idxPct_sh000688">+1.09%</span>
+</div>
+<div class="idx-chip" data-idx="bj899050">
+<span class="idx-name">北证50</span>
+<span class="idx-px num" id="idxPx_bj899050">815.79</span>
+<span class="idx-pct num down" id="idxPct_bj899050">-1.20%</span>
+</div>
 <div class="idx-chip" data-idx="sh000300">
 <span class="idx-name">沪深300</span>
 <span class="idx-px num" id="idxPx_sh000300">3995.85</span>
@@ -113,16 +123,25 @@
 <button type="button" class="c-tab gc-sec-tab" data-view="viewStress">压力推演</button>
 </div>
 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-<button type="button" class="ctrl-btn" id="btnBackSse">上证指数</button>
+<select class="ctrl-select" id="selQuickIndex" aria-label="核心指数快切" title="切换沪深创科北核心宽基指数" style="height:26px;font-size:11.5px;">
+<option value="">宽基指数 ▾</option>
+<option value="sh000001">上证指数</option>
+<option value="sz399001">深证成指</option>
+<option value="sz399006">创业板指</option>
+<option value="sh000688">科创50</option>
+<option value="bj899050">北证50</option>
+<option value="sh000300">沪深300</option>
+</select>
+<button type="button" class="ctrl-btn" id="btnBackSse" style="display:none;">上证指数</button>
 <button type="button" class="ctrl-btn" id="btnCopyBrief">复制简报</button>
 </div>
 </div>
 <div class="view-panel active" id="viewChart">
 <div class="chart-header">
 <div class="ch-title-row">
-<span class="ch-name" id="chName">迈瑞医疗 (300760)</span>
-<span class="ch-px num" id="chPx">186.38</span>
-<span class="ch-pct num down" id="chPct">-0.97%</span>
+<span class="ch-name" id="chName">金螳螂 (002081)</span>
+<span class="ch-px num" id="chPx">4.48</span>
+<span class="ch-pct num" id="chPct">0.00%</span>
 <span class="ch-meta num" id="chMeta">通道观察 · RSI14 60.8</span>
 </div>
 <div class="ch-tools">
