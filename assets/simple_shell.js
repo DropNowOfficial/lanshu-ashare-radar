@@ -22,11 +22,18 @@
   var PERIOD_KEYS = ["5d", "day", "week", "month", "15m", "30m", "60m"];
 
   function quickKey(cmode, period) {
+    // 五日 = 五日分时：主程序会强制切到分时模式，这里按周期认
+    if (period === "5d") return "5d";
     if (cmode === "minute") return "minute";
     return PERIOD_KEYS.indexOf(period) >= 0 ? period : "day";
   }
-  function quickActions(key) {
-    if (key === "minute") return [{ group: "cmode", value: "minute" }];
+  function quickActions(key, period) {
+    if (key === "minute") {
+      var acts = [{ group: "cmode", value: "minute" }];
+      if (period === "5d") acts.unshift({ group: "period", value: "day" });
+      return acts;
+    }
+    if (key === "5d") return [{ group: "period", value: "5d" }];
     if (PERIOD_KEYS.indexOf(key) < 0) return [];
     return [
       { group: "cmode", value: "kline" },
@@ -266,6 +273,8 @@
         search.idx = (search.idx + (e.key === "ArrowDown" ? 1 : -1) + search.rows.length) % search.rows.length;
         paintActive();
       } else if (e.key === "Enter") {
+        // 输入法还在选字时的回车是「上屏」，不是「打开」
+        if (e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         pick(search.rows[search.idx]);
       } else if (e.key === "Escape") {
@@ -390,7 +399,8 @@
     return quickKey(m ? m.getAttribute("data-cmode") : "kline", p ? p.getAttribute("data-period") : "day");
   }
   function runQuick(key) {
-    quickActions(key).forEach(function (a) {
+    var cur = doc.querySelector("#periodGroup .active[data-period]");
+    quickActions(key, cur ? cur.getAttribute("data-period") : "").forEach(function (a) {
       var sel = a.group === "cmode" ? '#chartModeGroup [data-cmode="' + a.value + '"]' : '#periodGroup [data-period="' + a.value + '"]';
       var b = doc.querySelector(sel);
       if (b && !b.classList.contains("active")) b.click();
@@ -506,7 +516,8 @@
       setClass(html, "gc-tabmore-open", open);
     });
     if (root.MutationObserver) {
-      new root.MutationObserver(syncTabs).observe(panel, { attributes: true, subtree: true, attributeFilter: ["class"] });
+      // 主程序切标签时会把 #centerTabs 里所有 .c-tab 的 active 一起摘掉（「更多」按钮也在内），所以盯整条标签栏
+      new root.MutationObserver(syncTabs).observe(tabs, { attributes: true, subtree: true, attributeFilter: ["class"] });
     }
     syncTabs();
   }

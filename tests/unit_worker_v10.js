@@ -396,6 +396,15 @@ async function run() {
     r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
     j = await J(r);
     ok(r.status === 502 && j.ok === false && j.error === "proxy_name_mismatch" && j.shareToday === null && j.shareHistory.length === 0, "quote name does not match the expected ETF → refuse instead of serving a mislabeled series");
+    // 行情里没带简称：没法确认这只 ETF 就是想要的那只，同样不出数
+    etfName = "";
+    r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
+    j = await J(r);
+    ok(r.status === 502 && j.ok === false && j.error === "proxy_name_unverified" && j.shareToday === null, "no name in the quote → refuse (got " + r.status + " " + j.error + ")");
+    // 「食品饮料」不等于白酒：不拿酒 ETF 去代表
+    r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("食品饮料")), env);
+    j = await J(r);
+    ok(r.status === 404 && j.error === "no_proxy_for_board", "食品饮料 has no proxy (got " + r.status + ")");
     etfName = "半导体ETF";
     tencent = "down";
     r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);

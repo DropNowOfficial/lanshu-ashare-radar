@@ -461,12 +461,15 @@
   // SWING    = 波段口径：止损距离取 2.2 倍 ATR（夹在 MA20 的 5.5%~9% 之间），第一减仓位取 max(+8%, 1.5R)，
   //            止损与减仓位之间是「持有等待区」，区间内的日内波动不产生任何操作。
   // 区间宽度由波动率决定，仓位大小由止损距离反推（riskPerTradeYuan ÷ 每股止损距离），而不是反过来。
-  var PLAN_PROFILE = { mode: 'TACTICAL', riskPerTradeYuan: 0, maxPositionYuan: 0 };
+  // riskPerTradeYuan / maxPositionYuan：null = 不知道（没有账户档案，退回整手提示）；0 = 知道且为零（不开新仓）
+  var PLAN_PROFILE = { mode: 'TACTICAL', riskPerTradeYuan: null, maxPositionYuan: null };
   function setPlanProfile(p) {
     if (!p || typeof p !== 'object') return getPlanProfile();
     if (p.mode === 'SWING' || p.mode === 'TACTICAL') PLAN_PROFILE.mode = p.mode;
-    if (Number.isFinite(Number(p.riskPerTradeYuan)) && Number(p.riskPerTradeYuan) >= 0) PLAN_PROFILE.riskPerTradeYuan = Number(p.riskPerTradeYuan);
-    if (Number.isFinite(Number(p.maxPositionYuan)) && Number(p.maxPositionYuan) >= 0) PLAN_PROFILE.maxPositionYuan = Number(p.maxPositionYuan);
+    ['riskPerTradeYuan', 'maxPositionYuan'].forEach(function (k) {
+      if (p[k] === null) PLAN_PROFILE[k] = null;
+      else if (p[k] !== undefined && Number.isFinite(Number(p[k])) && Number(p[k]) >= 0) PLAN_PROFILE[k] = Number(p[k]);
+    });
     return getPlanProfile();
   }
   /* 卡片上单独展示的「保护价」：有计划就用计划的止损（同一张卡只出现一条线）；
@@ -492,6 +495,19 @@
     return { mode: PLAN_PROFILE.mode, riskPerTradeYuan: PLAN_PROFILE.riskPerTradeYuan, maxPositionYuan: PLAN_PROFILE.maxPositionYuan };
   }
 
+  /* 这一轮持仓里已经做过几次获利减仓：从最近一笔买入（或成本校准）往后数，成交价高于成本的卖出。
+   * 亏着卖的不算；再买入就算新一轮，从 0 重新数。没有成交明细的持仓按 0 处理。 */
+  function countProfitTrims(holding, costYuan) {
+    var lots = holding && Array.isArray(holding.lots) ? holding.lots : [];
+    if (!(costYuan > 0)) return 0;
+    var n = 0;
+    for (var i = lots.length - 1; i >= 0; i--) {
+      var t = String((lots[i] && lots[i].type) || '').toUpperCase();
+      if (t === 'BUY' || t === 'ANCHOR') break;
+      if (t === 'SELL' && Number(lots[i].priceCents) / 100 > costYuan) n++;
+    }
+    return n;
+  }
   function computeUnifiedSwingPlan(stock, rawBars, holding, advisoryItem, opts) {
     var planMode = opts && (opts.mode === 'SWING' || opts.mode === 'TACTICAL') ? opts.mode : PLAN_PROFILE.mode;
     var isSwing = planMode === 'SWING';
@@ -548,6 +564,7 @@
     var riskR = 0;
     var stopBasis = 'box';
     var entryRef = ma20;
+    var trimStage = 0;
     if (isSwing) {
       riskR = clip(2.2 * atr, 0.055 * ma20, 0.09 * ma20);
       stopBasis = 2.2 * atr < 0.055 * ma20 ? 'floor' : 2.2 * atr > 0.09 * ma20 ? 'cap' : 'atr';
@@ -561,9 +578,18 @@
       buyLow = round2(Math.max(hardStop + 0.25 * riskR, ma20 - 0.8 * atr));
       buyHigh = round2(Math.max(buyLow + 0.02, ma20 + 0.5 * atr));
       entryRef = holdShares0 > 0 && holdCost0 > 0 ? holdCost0 : ma20;
-      t1TrimLow = round2(entryRef + Math.max(0.08 * entryRef, 1.5 * riskR));
+      // 减仓阶梯：每档 = max(8%, 1.5R)。已经获利减过 k 次，下一档就是第 k+1 档，不会停在原地反复提示
+      trimStage = holdShares0 > 0 ? countProfitTrims(holding, holdCost0) : 0;
+      var trimStep = Math.max(0.08 * entryRef, 1.5 * riskR);
+      // 减过仓以后，剩下的部分止损抬到成本价
+      if (trimStage >= 1 && round2(holdCost0) > hardStop) {
+        hardStop = round2(holdCost0);
+        stopBasis = 'breakeven';
+        effBoxLow = round2(Math.min(rawL20, hardStop));
+      }
+      t1TrimLow = round2(entryRef + (trimStage + 1) * trimStep);
       t1TrimHigh = round2(t1TrimLow + 0.5 * riskR);
-      trimLow = round2(Math.max(t1TrimHigh + 0.01, entryRef + Math.max(0.16 * entryRef, 3 * riskR)));
+      trimLow = round2(Math.max(t1TrimHigh + 0.01, entryRef + (trimStage + 2) * trimStep));
       trimHigh = round2(trimLow + 0.5 * riskR);
       effBoxHigh = round2(Math.max(effBoxHigh, t1TrimLow));
     }
@@ -585,6 +611,8 @@
     var advDanger = Boolean(advisoryItem && advisoryItem.level === 'danger');
     var advWarn = Boolean(advisoryItem && advisoryItem.level === 'warn');
     var highBiasTrap = bias20Pct >= 20 || (code === '603366');
+    // 波段档：已经持有的票涨得离 MA20 很远，是「该不该减」的问题，不按「禁入」处理
+    if (isSwing && holdShares0 > 0) highBiasTrap = false;
 
     // 检测“昨日冲高、今日全天单边回落退守区间下沿”（如 002081 金螳螂 12-08 涨5.23%至4.63 -> 12-09 跌-4.54%至4.42）
     // 波段档不把「昨天冲高、今天回落」这种单日形态当成操作信号：它落在持有等待区里
@@ -598,6 +626,8 @@
     var reboundTrimLow = round2(px + 0.48 * Math.max(0.08, prevBar.h - px));
     var reboundTrimHigh = round2(Math.max(reboundTrimLow + 0.04, prevBar.h - 0.03));
 
+    var swingLot = String(code).indexOf('688') === 0 ? 200 : 100;
+    var oneLotTrail = false;
     var state = 'CHANNEL_HOLD';
     var stateLabel = '通道中轨持仓 · 待上沿减仓';
     var badgeTone = 'ok';
@@ -614,9 +644,15 @@
       state = 'ROLLOVER_DEFENSE';
       stateLabel = '冲高单边回落 · 退守下沿警戒';
       badgeTone = 'warn';
-    } else if (isSwing ? (px >= t1TrimLow || bias20Pct >= 15) : (px >= trimLow || bias20Pct >= 8.5)) {
+    } else if (isSwing && holdShares0 > 0 && holdShares0 < 2 * swingLot && px >= t1TrimLow) {
+      // 只有一手：拆不了，不给卖出信号
+      state = 'CHANNEL_HOLD';
+      stateLabel = '只有一手 · 不拆，沿 MA10 跟踪';
+      badgeTone = 'ok';
+      oneLotTrail = true;
+    } else if (isSwing ? (px >= t1TrimLow || (trimStage === 0 && bias20Pct >= 15)) : (px >= trimLow || bias20Pct >= 8.5)) {
       state = 'UPPER_TRIM';
-      stateLabel = isSwing ? '到达第一减仓位 · 减半，其余沿 MA10 跟踪' : '触及波段上沿压力 · 分批减仓锁利';
+      stateLabel = isSwing ? (holdShares0 > 0 ? '到达第 ' + (trimStage + 1) + ' 档减仓位 · 减一半' : '高出 MA20 较多 · 不追') : '触及波段上沿压力 · 分批减仓锁利';
       badgeTone = 'warn';
     } else if (px >= (isSwing ? buyLow : hardStop) && px <= buyHigh && (ma20 >= 0.985 * ma50 || (ma20 >= 0.975 * ma50 && Number(stock && stock.ma50_slope5 || 0) >= 0))) {
       if (advWarn) {
@@ -629,7 +665,7 @@
         badgeTone = 'buy';
       }
     }
-    if (isSwing && state === 'CHANNEL_HOLD') {
+    if (isSwing && state === 'CHANNEL_HOLD' && !oneLotTrail) {
       stateLabel = px < buyLow ? '回撤观察区 · 持有等待，收盘破位才动' : '区间内持有 · 等待，不操作';
     }
 
@@ -699,44 +735,66 @@
     }
 
     var sizingBasis = 'lot';
-    if (isSwing && state !== 'VETO_TRAP') {
+    if (isSwing) {
       var f2 = function (v) { return Number(v).toFixed(2); };
       var entryMid = (buyLow + buyHigh) / 2;
       var perShareRisk = Math.max(0.01, entryMid - hardStop);
       // 仓位：风险额度 ÷ 每股止损距离，再受单票上限约束；没有账户档案时退回整手提示
-      if (PLAN_PROFILE.riskPerTradeYuan > 0) {
+      var zeroWhy = '当前风险额度不够买一手，先不动';
+      if (PLAN_PROFILE.riskPerTradeYuan !== null) {
         var byRisk = PLAN_PROFILE.riskPerTradeYuan / perShareRisk;
-        var room = PLAN_PROFILE.maxPositionYuan > 0 ? Math.max(0, PLAN_PROFILE.maxPositionYuan - totalShares * px) / entryMid : byRisk;
+        var room = PLAN_PROFILE.maxPositionYuan !== null ? Math.max(0, PLAN_PROFILE.maxPositionYuan - totalShares * px) / entryMid : byRisk;
         addLots = Math.max(0, Math.floor(Math.min(byRisk, room) / minBuyLot) * minBuyLot);
         sizingBasis = 'risk';
+        if (!(PLAN_PROFILE.riskPerTradeYuan > 0)) zeroWhy = '账户风险预算已用完，不开新仓';
+        else if (room < minBuyLot && byRisk >= minBuyLot) zeroWhy = '这只已到单票上限，不再加';
       } else {
         addLots = Math.max(minBuyLot, (px * 100 < 5000 ? 300 : minBuyLot));
       }
       var belowMa = (Math.abs(hardStop / ma20 - 1) * 100).toFixed(1) + '%';
-      var stopWhy = stopBasis === 'cost' ? '成本下方 7%，账户硬止损上限'
+      var stopWhy = stopBasis === 'breakeven' ? '已减过仓，剩下的止损抬到成本价'
+        : stopBasis === 'cost' ? '成本下方 7%，账户硬止损上限'
         : stopBasis === 'floor' ? 'MA20 下方 5.5%，波动很小时的最小止损距离'
         : stopBasis === 'cap' ? 'MA20 下方 9%，止损距离上限'
         : 'MA20 下方 ' + belowMa + '，约 2.2 倍日均波幅';
-      var sizeTxt = addLots > 0 ? addLots + ' 股' + (sizingBasis === 'risk' ? '（按单笔风险额度 ÷ 每股止损距离 ' + f2(perShareRisk) + ' 元算出）' : '') : '0 股（当前风险额度不够买一手，先不动）';
+      var sizeTxt = addLots > 0 ? addLots + ' 股' + (sizingBasis === 'risk' ? '（按单笔风险额度 ÷ 每股止损距离 ' + f2(perShareRisk) + ' 元算出）' : '') : '0 股（' + zeroWhy + '）';
+      var isVeto = state === 'VETO_TRAP';
+      if (isVeto) { addLots = 0; sizeTxt = '0 股'; }
       if (totalShares > 0) {
-        trimLots = availShares >= 200 ? roundLot(availShares * 0.5, 100) : availShares;
+        var canSplit = totalShares >= 2 * swingLot;
+        trimLots = !canSplit ? 0 : (availShares >= 2 * swingLot ? roundLot(availShares * 0.5, swingLot) : availShares);
         trimRatioPct = totalShares > 0 ? Math.round((trimLots / totalShares) * 100) : 0;
-        if (state === 'STOP_BREACH' && px >= hardStop) {
+        var ma10v = bars.length >= 10 ? bars.slice(-10).reduce(function (a, b) { return a + Number(b.c); }, 0) / 10 : 0;
+        var ma10Txt = ma10v > 0 ? ' MA10（现 ' + f2(ma10v) + ' 元）' : ' MA10 ';
+        var doneTxt = trimStage > 0 ? '已减过 ' + trimStage + ' 次。' : '';
+        if (isVeto) {
+          actionHeadline = stateLabel + '：不加仓。持有的 ' + totalShares + ' 股收盘跌破 ' + f2(hardStop) + ' 元卖出。';
+        } else if (oneLotTrail) {
+          actionHeadline = '现价 ' + f2(px) + ' 元已过减仓位 ' + f2(t1TrimLow) + ' 元，但只有一手，拆不了：继续持有，收盘跌破' + ma10Txt + '或止损线 ' + f2(hardStop) + ' 元再卖。';
+        } else if (state === 'STOP_BREACH' && px >= hardStop) {
           actionHeadline = '现价 ' + f2(px) + ' 元，MA20 已落到 MA50 下方（中期下行通道）：不加仓，持有的部分收盘跌破 ' + f2(hardStop) + ' 元就卖出。';
         } else if (state === 'STOP_BREACH') {
           actionHeadline = '现价 ' + f2(px) + ' 元在波段止损线 ' + f2(hardStop) + ' 元下方：收盘仍在线下就卖出可卖的 ' + availShares + ' 股；盘中刺破后收回不算。';
         } else if (state === 'UPPER_TRIM') {
-          actionHeadline = '现价 ' + f2(px) + ' 元到了第一减仓位 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元：卖出 ' + trimLots + ' 股（约一半），剩下的把止损抬到成本价，沿 MA10 跟踪。';
+          actionHeadline = trimLots > 0
+            ? '现价 ' + f2(px) + ' 元' + (px >= t1TrimLow ? '到了第 ' + (trimStage + 1) + ' 档减仓位 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元' : '比 MA20 高出 ' + bias20Pct.toFixed(0) + '%，涨得偏急') + '：卖出 ' + trimLots + ' 股（约一半），剩下的把止损抬到成本价，沿' + ma10Txt + '跟踪。'
+            : '现价 ' + f2(px) + ' 元到了减仓位 ' + f2(t1TrimLow) + ' 元，但今天买的还在 T+1 锁定、没有可卖的：明天再看，仍在这个价位以上再减一半。';
         } else if (state === 'DIP_BUY') {
           actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元：老仓持有；要加仓等收盘站稳，一次最多 ' + sizeTxt + '。';
         } else {
           actionHeadline = '现价 ' + f2(px) + ' 元在持有等待区（' + f2(hardStop) + ' ~ ' + f2(t1TrimLow) + ' 元）' + (costYuan ? '，成本 ' + f2(costYuan) + ' 元' : '') + '：持有不动。区间内的涨跌是正常波动，不构成加仓、减仓或止损的理由。';
         }
-        trimRuleText = '减仓：涨到 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元（成本 +' + ((t1TrimLow / entryRef - 1) * 100).toFixed(0) + '%）卖 ' + trimLots + ' 股，约一半；其余不设固定卖点，收盘跌破 MA10 再走，上方 ' + f2(trimLow) + ' 元以上可再减。';
-        addRuleText = '加仓：只在 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）且收盘站稳时加，一次最多 ' + sizeTxt + '；价格在买入区下方时不补仓。';
+        trimRuleText = !canSplit
+          ? '减仓：只有一手，不拆。涨过 ' + f2(t1TrimLow) + ' 元后继续持有，收盘跌破' + ma10Txt + '再卖。'
+          : '减仓：' + doneTxt + '涨到 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元（成本 +' + ((t1TrimLow / entryRef - 1) * 100).toFixed(0) + '%）卖 ' + (trimLots > 0 ? trimLots + ' 股，约一半' : '一半（今天没有可卖的，T+1 解锁后执行）') + '；再往上到 ' + f2(trimLow) + ' 元再减剩下的一半。' + (trimStage > 0 ? '剩下的收盘跌破' + ma10Txt + '就全部卖出。' : '减过仓以后，剩下的收盘跌破' + ma10Txt + '就全部卖出。');
+        addRuleText = isVeto
+          ? '加仓：当前不加仓（' + stateLabel + '）。'
+          : '加仓：只在 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）且收盘站稳时加，一次最多 ' + sizeTxt + '；价格在买入区下方时不补仓。';
         stopRuleText = '止损：收盘价跌破 ' + f2(hardStop) + ' 元（' + stopWhy + '）卖出全部 ' + availShares + ' 股可卖仓位；只看收盘，盘中刺破不动。';
       } else {
-        if (state === 'DIP_BUY') {
+        if (isVeto) {
+          actionHeadline = stateLabel + '：不建仓。';
+        } else if (state === 'DIP_BUY') {
           actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元：可分两笔建仓，合计不超过 ' + sizeTxt + '。';
         } else if (state === 'UPPER_TRIM') {
           actionHeadline = '现价 ' + f2(px) + ' 元已高出 MA20 较多：不追，等回到 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元再看。';
@@ -745,8 +803,10 @@
         } else {
           actionHeadline = '现价 ' + f2(px) + ' 元不在买入区：等回到 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）再考虑，现在不操作。';
         }
-        addRuleText = '买入：' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）收盘站稳后分两笔，合计不超过 ' + sizeTxt + '。';
-        trimRuleText = '减仓：买入后涨到 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元卖一半，其余沿 MA10 跟踪，不设固定卖点。';
+        addRuleText = isVeto
+          ? '买入：当前不设买点（' + stateLabel + '）。'
+          : '买入：' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）收盘站稳后分两笔，合计不超过 ' + sizeTxt + '。';
+        trimRuleText = '减仓：买入后涨到 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元卖一半，再往上到 ' + f2(trimLow) + ' 元再减剩下的一半；减过仓的部分收盘跌破 MA10 全部卖出。';
         stopRuleText = '止损：收盘价跌破 ' + f2(hardStop) + ' 元（' + stopWhy + '）离场；只看收盘，盘中刺破不动。';
       }
     }
@@ -793,6 +853,7 @@
       availShares: availShares,
       costYuan: costYuan,
       trimLots: trimLots,
+      trimStage: trimStage,
       trimRatioPct: trimRatioPct,
       addLots: addLots,
       actionHeadline: actionHeadline,

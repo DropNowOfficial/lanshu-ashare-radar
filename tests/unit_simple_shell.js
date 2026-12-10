@@ -92,6 +92,11 @@ ok(core.quickKey("kline", "week") === "week", "K线模式 → 当前周期");
 ok(core.quickKey("kline", "30m") === "30m", "分钟周期");
 ok(core.quickKey("kline", "") === "day" && core.quickKey("kline", "weird") === "day", "未知周期回落日K");
 eq(core.quickActions("minute"), [{ group: "cmode", value: "minute" }], "分时只切模式");
+// 五日是「五日分时」：主程序会把图强制切到分时模式，快捷栏仍应点亮「五日」而不是「分时」
+ok(core.quickKey("minute", "5d") === "5d" && core.quickKey("kline", "5d") === "5d", "周期为五日时，不论模式都算五日");
+eq(core.quickActions("5d"), [{ group: "period", value: "5d" }], "五日只点周期（不先切回K线，避免来回闪）");
+eq(core.quickActions("minute", "5d"), [{ group: "period", value: "day" }, { group: "cmode", value: "minute" }], "从五日切到当日分时：先离开五日，再切分时");
+eq(core.quickActions("minute", "week"), [{ group: "cmode", value: "minute" }], "不在五日时分时仍只切模式");
 eq(core.quickActions("week"), [{ group: "cmode", value: "kline" }, { group: "period", value: "week" }], "周K = 切回K线 + 周期");
 eq(core.quickActions("15m"), [{ group: "cmode", value: "kline" }, { group: "period", value: "15m" }], "15 分钟");
 eq(core.quickActions("nope"), [], "未知键不动作");

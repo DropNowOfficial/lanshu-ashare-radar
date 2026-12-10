@@ -130,4 +130,80 @@ ok(SQ.computeUnifiedSwingPlan(stock, bars, null, null).hardStop === tac.hardStop
   ok(near(SQ.guardPriceFor({ code: "x", px: 10 }, [], null, null), 9.35, 1e-9), "no MA20 at all → 6.5% below price");
   ok(SQ.guardPriceFor(null, bars, holder, null) === null, "no stock → null");
 }
+// ---- 7. 0 和「不知道」不是一回事 ----
+{
+  SQ.setPlanProfile({ mode: "SWING", riskPerTradeYuan: 0, maxPositionYuan: 80000 });
+  const z = SQ.computeUnifiedSwingPlan(stock, bars, null, null);
+  ok(z.addLots === 0 && z.cadence.sizing === "risk", "known zero risk budget → 0 shares (got " + z.addLots + ")");
+  ok(/风险预算已用完/.test(z.addRuleText) && !/[1-9]\d*00 股/.test(z.addRuleText), "and the text says the budget is used up, not a lot count");
+  SQ.setPlanProfile({ riskPerTradeYuan: 4000, maxPositionYuan: 0 });
+  const c0 = SQ.computeUnifiedSwingPlan(stock, bars, null, null);
+  ok(c0.addLots === 0 && /单票上限/.test(c0.addRuleText), "known zero cap → 0 shares, text names the cap");
+  SQ.setPlanProfile({ riskPerTradeYuan: 4000, maxPositionYuan: null });
+  const nc = SQ.computeUnifiedSwingPlan(stock, bars, null, null);
+  const e2 = (nc.buyLow + nc.buyHigh) / 2;
+  ok(nc.addLots === Math.floor(4000 / (e2 - nc.hardStop) / 100) * 100 && nc.addLots > 0, "unknown cap → sized by risk alone");
+  SQ.setPlanProfile({ riskPerTradeYuan: null, maxPositionYuan: null });
+  ok(SQ.getPlanProfile().riskPerTradeYuan === null && SQ.getPlanProfile().maxPositionYuan === null, "null clears the profile back to unknown");
+  const u = SQ.computeUnifiedSwingPlan(stock, bars, null, null);
+  ok(u.cadence.sizing === "lot" && u.addLots >= 100, "unknown budget → whole-lot hint, as before");
+}
+// ---- 8. 减仓有记忆：卖过一次，下一档就往上挪一格，不会每次刷新都喊「再卖一半」 ----
+{
+  const C0 = 8.8;
+  const mk = (shares, lots) => ({ code: "600176", shares, availableShares: shares, cost: C0, lots });
+  const at = (px) => ({ code: "600176", name: "中国巨石", px: r2(px), ret1: 1 });
+  const run = (px, h) => SQ.computeUnifiedSwingPlan(at(px), bars, h, null);
+  // 当天涨得多，ATR 跟着变大，档位会略微上移；找一个「按当时的计划已经到位」的价格
+  const reach = (h) => { let px = 9.5; for (let i = 0; i < 80; i++) { const q = run(px, h); if (q.px >= q.t1TrimLow) return q.px; px = q.t1TrimLow + 0.03; } throw new Error("level never reached"); };
+  const buy = { type: "BUY", shares: 2000, priceCents: 880 };
+  const h0 = mk(2000, [buy]);
+  const base = run(last.c, h0);
+  const step = Math.max(0.08 * C0, 1.5 * R);
+  ok(base.trimStage === 0 && near(base.t1TrimLow, C0 + step), "no earlier profit sell → stage 0, first level = cost + max(8%, 1.5R)");
+  const px0 = reach(h0);
+  const p0 = run(px0, h0);
+  ok(p0.state === "UPPER_TRIM" && p0.trimLots === 1000, "stage 0 at the first level → sell half");
+  const h1 = mk(1000, [buy, { type: "SELL", shares: 1000, priceCents: Math.round(px0 * 100) }]);
+  const p1 = run(px0, h1);
+  ok(p1.trimStage === 1 && near(p1.t1TrimLow - C0, 2 * (p0.t1TrimLow - C0), 0.03), "after one profit sell the next level moves up one step (got " + p1.t1TrimLow + ")");
+  ok(p1.state !== "UPPER_TRIM", "same price, already trimmed once → no second sell signal (state " + p1.state + ")");
+  ok(/已减过 1 次/.test(p1.trimRuleText), "text says a trim has been done");
+  const px1 = reach(h1);
+  const p1b = run(px1, h1);
+  ok(p1b.state === "UPPER_TRIM" && p1b.trimLots === 500, "next level reached → sell half of what is left (got " + p1b.trimLots + ")");
+  const h2 = mk(500, h1.lots.concat([{ type: "SELL", shares: 500, priceCents: Math.round(px1 * 100) }]));
+  const p2 = run(px1, h2);
+  ok(p2.trimStage === 2 && p2.t1TrimLow > p1b.t1TrimLow + 0.5 && p2.state !== "UPPER_TRIM", "second trim done → level moves up again");
+  ok(run(last.c, mk(1500, [buy, { type: "SELL", shares: 500, priceCents: 850 }])).trimStage === 0, "a sell below cost is not a profit trim");
+  ok(run(last.c, mk(1500, h1.lots.concat([{ type: "BUY", shares: 500, priceCents: 950 }]))).trimStage === 0, "buying again starts a new cycle");
+  ok(run(last.c, { code: "600176", shares: 2000, availableShares: 2000, cost: C0 }).trimStage === 0, "holding without lot history → stage 0");
+  // 减过仓以后，剩下的止损抬到成本价
+  const hc1 = { code: "600176", shares: 1000, availableShares: 1000, cost: 10.0, lots: [{ type: "BUY", shares: 2000, priceCents: 1000 }, { type: "SELL", shares: 1000, priceCents: 1120 }] };
+  const pc1 = run(10.6, hc1);
+  ok(pc1.hardStop === 10 && /成本价/.test(pc1.stopRuleText), "after a profit trim the stop is raised to cost (got " + pc1.hardStop + ")");
+  // 乖离过大只在第一次提醒减仓，卖过以后不再因为乖离反复触发
+  ok(run(ma20 * 1.16, hc1).state !== "UPPER_TRIM" || run(ma20 * 1.16, hc1).px >= run(ma20 * 1.16, hc1).t1TrimLow, "bias alone does not re-trigger after a trim");
+  // 只有一手：不拆
+  const one = mk(100, [{ type: "BUY", shares: 100, priceCents: 880 }]);
+  const po = run(px0, one);
+  ok(po.state !== "UPPER_TRIM" && po.trimLots === 0 && /只有一手/.test(po.actionHeadline + po.trimRuleText), "one lot → no split, trail instead (state " + po.state + ")");
+  // 今天买的还在 T+1 锁定：到位也不提示卖 0 股
+  const locked = { code: "600176", shares: 2000, availableShares: 0, cost: C0, lots: [buy] };
+  const pl = run(px0, locked);
+  ok(pl.trimLots === 0 && !/卖出 0 股/.test(pl.actionHeadline) && /T\+1/.test(pl.actionHeadline), "nothing sellable today → says so instead of 'sell 0 shares'");
+}
+// ---- 9. 波段档下的禁入标的：文案不再带短线档的 0.98×MA20 ----
+{
+  SQ.setPlanProfile({ mode: "SWING", riskPerTradeYuan: null, maxPositionYuan: null });
+  const st = { code: "600001", name: "*ST 测试", px: last.c, ret1: 0, isStStock: true };
+  const v = SQ.computeUnifiedSwingPlan(st, bars, null, null);
+  ok(v.state === "VETO_TRAP" && !/0\.98/.test(v.stopRuleText + v.trimRuleText + v.addRuleText) && v.addLots === 0, "non-holder veto: no legacy wording, no size");
+  const vh = SQ.computeUnifiedSwingPlan(st, bars, { code: "600001", shares: 1000, availableShares: 1000, cost: 10 }, null);
+  ok(vh.state === "VETO_TRAP" && !/0\.98/.test(vh.stopRuleText) && /不加仓/.test(vh.actionHeadline) && !/安心持股/.test(vh.actionHeadline), "holder veto: told not to add, stop text matches the swing stop");
+  // 持仓涨得离 MA20 很远，是减仓问题，不是「禁入」
+  const far = SQ.computeUnifiedSwingPlan({ code: "600176", name: "中国巨石", px: r2(ma20 * 1.22), ret1: 3 }, bars, { code: "600176", shares: 2000, availableShares: 2000, cost: 10, lots: [{ type: "BUY", shares: 2000, priceCents: 1000 }] }, null);
+  ok(far.state === "UPPER_TRIM", "holder 22% above MA20 → trim signal, not the entry veto (state " + far.state + ")");
+  SQ.setPlanProfile({ mode: "TACTICAL" });
+}
 console.log("=== PLAN CADENCE SUITE PASSED: " + n + " assertions ===");

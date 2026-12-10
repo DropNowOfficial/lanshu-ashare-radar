@@ -729,24 +729,42 @@
   /* 持仓接口去哪儿读写。本机地址（开发服务器、截图验收、局域网调试）只认同源，
    * 绝不回落到线上 Worker：否则本机页面上的任何一次保存都会写进真实账本。 */
   const PROD_PORTFOLIO_API = "https://lanshu-ashare-radar.alainakyol468.workers.dev/api/portfolio";
-  function isLocalHost(h) {
-    h = String(h || "").toLowerCase();
-    return h === "localhost" || h === "[::1]" || h === "::1" || /\.local$/.test(h) || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
-  }
+  /* 账本接口地址。只有三类公开域名会碰线上 Worker：
+   *   *.github.io（纯静态托管）→ 线上 Worker；*.pages.dev / *.workers.dev → 自己，失败再退线上 Worker。
+   * 其余任何 http(s) 主机（localhost、局域网、容器名、自定义域名……）只访问自己，
+   * 这样本机或内网的调试页面不可能把测试数据写进线上账本。 */
   function portfolioEndpoints(loc, acct) {
     const q = "account=" + encodeURIComponent(acct);
     const fb = PROD_PORTFOLIO_API + "?" + q;
     if (loc && /^https?:$/.test(String(loc.protocol || ""))) {
-      const h = String(loc.hostname || "");
+      const h = String(loc.hostname || "").toLowerCase();
       const own = loc.origin + "/api/portfolio?" + q;
-      if (isLocalHost(h)) return [own];
-      if (h.endsWith(".pages.dev") || h.endsWith(".workers.dev") || h.includes("lanshu")) return own === fb ? [fb] : [own, fb];
+      if (h.endsWith(".github.io")) return [fb];
+      if (h.endsWith(".pages.dev") || h.endsWith(".workers.dev")) return own === fb ? [fb] : [own, fb];
+      return [own];
     }
     return [fb];
   }
+  /* 写入口令要放进请求头，只能是可打印 ASCII。全角字符先折成半角；折完仍有别的字符就算无效（返回空串）。 */
+  function normalizePin(pin) {
+    let s = pin === null || pin === undefined ? "" : String(pin);
+    try { s = s.normalize("NFKC"); } catch (_e) {}
+    s = s.trim();
+    return /^[\x21-\x7E]{1,128}$/.test(s) ? s : "";
+  }
   function withWritePin(init, pin) {
-    if (!init || !pin || !/^(POST|PUT)$/i.test(String(init.method || ""))) return init;
-    return Object.assign({}, init, { headers: Object.assign({}, init.headers || {}, { "X-GuanChao-Pin": String(pin) }) });
+    const p = normalizePin(pin);
+    if (!init || !p || !/^(POST|PUT)$/i.test(String(init.method || ""))) return init;
+    return Object.assign({}, init, { headers: Object.assign({}, init.headers || {}, { "X-GuanChao-Pin": p }) });
+  }
+  // 草稿只留恢复时真正用到的三样；缓存、表单草稿之类不进草稿，免得把本机存储撑满
+  function draftV10(v) {
+    if (!v || typeof v !== "object") return null;
+    const out = {};
+    if (v.profile && typeof v.profile === "object") out.profile = v.profile;
+    if (Array.isArray(v.valueContracts)) out.valueContracts = v.valueContracts;
+    if (Array.isArray(v.floorHoldings)) out.floorHoldings = v.floorHoldings;
+    return out;
   }
   function buildConflictBackup(o) {
     o = o || {};
@@ -756,7 +774,7 @@
       account: o.account || "",
       holdings: Array.isArray(o.holdings) ? o.holdings : [],
       stars: Array.isArray(o.stars) ? o.stars : [],
-      v10: o.v10 && typeof o.v10 === "object" ? o.v10 : null
+      v10: draftV10(o.v10)
     };
   }
   function parseConflictBackup(raw, account) {
@@ -872,6 +890,7 @@
     shouldFailover: shouldFailover,
     fetchWithFailover: fetchWithFailover,
     withWritePin: withWritePin,
+    normalizePin: normalizePin,
     buildConflictBackup: buildConflictBackup,
     parseConflictBackup: parseConflictBackup,
     describeConflictBackup: describeConflictBackup

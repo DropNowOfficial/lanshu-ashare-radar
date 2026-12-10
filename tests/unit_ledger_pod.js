@@ -104,6 +104,11 @@ keeps(impHoldings[0], "import");
   eqArr(L.portfolioEndpoints(loc("http://localhost:3000/x"), "a b"), ["http://localhost:3000/api/portfolio?account=a%20b"], "localhost → same origin only");
   eqArr(L.portfolioEndpoints(loc("http://[::1]:8788/"), "a b"), ["http://[::1]:8788/api/portfolio?account=a%20b"], "IPv6 loopback → same origin only");
   eqArr(L.portfolioEndpoints(loc("http://192.168.1.20:8788/"), "a b"), ["http://192.168.1.20:8788/api/portfolio?account=a%20b"], "LAN address → same origin only");
+  // 只有三类公开域名会用到线上账本；其余任何 http(s) 主机一律只访问自己，防止本机/内网调试页写到线上
+  ["http://0.0.0.0:8788/", "http://mybox:8788/", "http://lanshu-pc:8788/", "http://dev.localhost:8788/", "http://nas.lan/", "http://host.docker.internal:8788/", "http://[fe80::1]:8788/", "http://[fd00::2]:8788/", "http://100.64.1.2/", "http://169.254.10.1/", "https://lanshu.example.com/"].forEach((u) => {
+    const l = loc(u);
+    eqArr(L.portfolioEndpoints(l, "a b"), [l.origin + "/api/portfolio?account=a%20b"], u + " → same origin only");
+  });
   eqArr(L.portfolioEndpoints(loc("https://lanshu-ashare-radar.alainakyol468.workers.dev/"), "a b"), [FB], "the Worker itself → itself, listed once");
   eqArr(L.portfolioEndpoints(loc("https://wavewatch-ashare-radar.pages.dev/"), "a b"), ["https://wavewatch-ashare-radar.pages.dev/api/portfolio?account=a%20b", FB], "Pages → same origin, then the Worker");
   eqArr(L.portfolioEndpoints(loc("https://dropnowofficial.github.io/lanshu-ashare-radar/"), "a b"), [FB], "github.io is static hosting → the Worker (unchanged)");
@@ -116,6 +121,18 @@ keeps(impHoldings[0], "import");
   ok(L.withWritePin({ method: "PUT", headers: {} }, "").headers["X-GuanChao-Pin"] === undefined, "no stored PIN → no header");
   ok(L.withWritePin({ method: "GET" }, "pin-1").headers === undefined, "reads never carry the PIN");
   ok(L.withWritePin(undefined, "pin-1") === undefined, "no init → untouched");
+  // 口令只能是可打印 ASCII：全角数字先折成半角，中文等放不进请求头的直接判无效（否则 fetch 会抛 TypeError，被当成断网）
+  ok(L.normalizePin("  ab-12 ") === "ab-12", "PIN trimmed");
+  ok(L.normalizePin("１２３４") === "1234", "full-width digits folded to ASCII");
+  ok(L.normalizePin("口令1234") === "" && L.normalizePin("a b") === "" && L.normalizePin(null) === "" && L.normalizePin("") === "", "non-ASCII / inner space / empty → invalid");
+  ok(L.withWritePin({ method: "PUT", headers: {} }, "１２３４").headers["X-GuanChao-Pin"] === "1234", "header carries the normalised PIN");
+  ok(L.withWritePin({ method: "PUT", headers: {} }, "口令").headers["X-GuanChao-Pin"] === undefined, "a PIN that cannot go in a header is never sent");
+  // 草稿只留恢复要用的三样，状态再大也不把整个 V10 状态塞进去
+  {
+    const d = L.buildConflictBackup({ account: "a", holdings: [{ code: "1" }], stars: [], v10: { profile: { x: 1 }, valueContracts: [{ id: "c" }], floorHoldings: [{ code: "f" }], crowdingCache: { big: "x".repeat(5000) }, manual: { y: 2 } } });
+    ok(d.v10 && d.v10.profile && d.v10.profile.x === 1 && d.v10.valueContracts.length === 1 && d.v10.floorHoldings.length === 1, "draft keeps profiles / contracts / floor holdings");
+    ok(d.v10.crowdingCache === undefined && d.v10.manual === undefined, "draft drops caches and transient state");
+  }
 
   // 冲突草稿：连同 V10 状态一起留底，只认当前账本的那份
   const bk = L.buildConflictBackup({ account: "acc-a", holdings: [{ code: "600176", shares: 100 }], stars: ["600176"], v10: { valueContracts: [{ code: "600176" }] }, now: "2026-12-10T02:00:00.000Z" });

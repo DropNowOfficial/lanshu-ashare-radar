@@ -137,3 +137,5 @@ html.gc-tools-open .gc-tools-btn{background:var(--panel-alt);color:var(--ink);bo
   html.gc-simple .gc-tactical-strip::-webkit-scrollbar{display:none}
   html.gc-simple .gc-tactical-strip > *{flex-shrink:0}
 }
+/* 没有冲突草稿时按钮真的不显示（.ctrl-btn 的 display 会盖掉 hidden 属性） */
+#btnRestoreConflict[hidden]{display:none !important}

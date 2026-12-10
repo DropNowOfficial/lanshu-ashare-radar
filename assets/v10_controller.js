@@ -78,7 +78,7 @@
   }
   function crowdingError(err) {
     const e = String(err && err.message ? err.message : err || "");
-    const why = e === "no_proxy_for_board" ? "没有对应的行业 ETF 可代理" : e === "proxy_name_mismatch" ? "ETF 名称对不上，未出数" : "取数失败";
+    const why = e === "no_proxy_for_board" ? "没有对应的行业 ETF 可代理" : e === "proxy_name_mismatch" ? "ETF 名称对不上，未出数" : e === "proxy_name_unverified" ? "行情没带 ETF 简称，无法核对，未出数" : "取数失败";
     return { pct: null, warn: null, text: "拥挤度 " + DASH + "（" + why + "）" };
   }
   /* 冲突草稿恢复：只换会上云的三样（档案、价值契约、底盘登记），本地手填项不动 */
@@ -164,9 +164,10 @@
   }
   // 交易计划按风险定仓位：单笔风险额度取剩余风险预算的 1/4（连续止损 4 次才会用完预算），单票上限取试仓上限。
   function sizingFromBudget(budget) {
-    const rem = budget && Number.isFinite(budget.remainingCents) ? Math.max(0, budget.remainingCents) : 0;
-    const cap = budget && Number.isFinite(budget.suggestedTrialMaxCents) ? Math.max(0, budget.suggestedTrialMaxCents) : 0;
-    return { riskPerTradeYuan: Math.floor(rem / 4 / 100), maxPositionYuan: Math.floor(cap / 100) };
+    // null = 不知道（没有账户档案），0 = 知道且为零（预算用完 / 上限为零）。两者在计划里的处理不同。
+    const rem = budget && Number.isFinite(budget.remainingCents) ? Math.max(0, budget.remainingCents) : null;
+    const cap = budget && Number.isFinite(budget.suggestedTrialMaxCents) ? Math.max(0, budget.suggestedTrialMaxCents) : null;
+    return { riskPerTradeYuan: rem === null ? null : Math.floor(rem / 4 / 100), maxPositionYuan: cap === null ? null : Math.floor(cap / 100) };
   }
   const core = { sizingFromBudget, STATE_KEY, classifyFreshness, buildPositions, crowdingPercentile, buildCrisisInput, defaultState, loadState, saveState, mergeCloud, cloudExtras, profileFor, crowdingLabel, crowdingError, restoreDraft };
   const api = { VERSION: "4.1.0", core };

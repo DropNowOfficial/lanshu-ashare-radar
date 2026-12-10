@@ -98,8 +98,9 @@ const merged2 = C.mergeCloud(s1, { valueContracts: [{ id: "c9" }, { id: "c8" }] 
 eq(merged2.valueContracts.map((c) => c.id), ["c9", "c8"], "non-empty cloud contracts adopted");
 // 交易计划的仓位口径：单笔风险额度 = 剩余风险预算的 1/4，单票上限 = 账户页的试仓上限
 eq(C.sizingFromBudget({ remainingCents: 1554400, suggestedTrialMaxCents: 8000000 }), { riskPerTradeYuan: 3886, maxPositionYuan: 80000 }, "sizing from budget");
-eq(C.sizingFromBudget({ remainingCents: -500, suggestedTrialMaxCents: null }), { riskPerTradeYuan: 0, maxPositionYuan: 0 }, "exhausted budget → no new risk");
-eq(C.sizingFromBudget(null), { riskPerTradeYuan: 0, maxPositionYuan: 0 }, "no budget tolerated");
+eq(C.sizingFromBudget({ remainingCents: -500, suggestedTrialMaxCents: null }), { riskPerTradeYuan: 0, maxPositionYuan: null }, "exhausted budget → zero risk; unknown cap stays unknown");
+eq(C.sizingFromBudget(null), { riskPerTradeYuan: null, maxPositionYuan: null }, "no budget → unknown (null), which is not the same as zero");
+eq(C.sizingFromBudget({ remainingCents: 0, suggestedTrialMaxCents: 0 }), { riskPerTradeYuan: 0, maxPositionYuan: 0 }, "a known zero stays zero");
 // 换账本：另一个账本的云端记录原样采用，空列表也采用，契约不跨账本串户
 const sA = Object.assign({}, s1, { cloudAccount: "lanshu-master" });
 const sw = C.mergeCloud(sA, { account: "family-elder", valueContracts: [], floorHoldings: [] });
@@ -125,6 +126,7 @@ ok(C.profileFor("lanshu-master", s1).accountId === "lanshu-master", "owner ledge
   ok(d.pct === null && /样本不足/.test(d.text) && /ETF 口径/.test(d.text), "short sample still explains the basis");
   ok(/没有对应/.test(C.crowdingError("no_proxy_for_board").text) && C.crowdingError("no_proxy_for_board").pct === null, "unmapped board → says there is no ETF to proxy with");
   ok(/名称对不上/.test(C.crowdingError("proxy_name_mismatch").text), "name mismatch → says so");
+  ok(/无法核对/.test(C.crowdingError("proxy_name_unverified").text), "name missing → says it could not be checked");
   ok(/取数失败/.test(C.crowdingError("upstream_http_502").text), "other errors → generic failure, still --");
 }
 // 冲突草稿恢复：档案、契约、底盘登记换成草稿里的；本地手填项不动

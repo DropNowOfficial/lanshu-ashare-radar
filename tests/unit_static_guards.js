@@ -49,4 +49,16 @@ for (const f of shipped) {
   const s = read(f);
   for (const w of ["稳赚", "必涨", "包赚", "躺赢", "保证盈利"]) ok(!s.includes(w), f + " must not promise outcomes: " + w);
 }
+// 评审修补：口令进请求头前必须规范化；冲突草稿按钮在没有草稿时真的隐藏；长辈卡先判破位再夸趋势
+{
+  const tu = read("assets/terminal_ui.js");
+  ok(tu.includes("LG.normalizePin(") && !/setItem\(PIN_KEY,\s*pin\.trim\(\)\)/.test(tu), "PIN is normalised before it is stored");
+  ok(tu.includes("草稿也没能存下"), "a failed draft save is reported, not claimed as saved");
+  ok(tu.indexOf("现价已经低于安心保护价") > 0 && tu.indexOf("现价已经低于安心保护价") < tu.indexOf("趋势健康向上（已站稳5日与20日均线）"), "elder card checks the guard price before praising the trend");
+  ok(/#btnRestoreConflict\[hidden\]\{display:none/.test(read("assets/simple_shell.css")), "restore button honours [hidden]");
+  // 底部信号列表里的止损和计划里的止损必须是同一个数
+  ok(!/持\$\{n\.shares\}股[^`]*止损\$\{l\(a\)\}/.test(tu) && tu.includes("止损${l(planStop(s, n))}"), "signal list quotes the plan's stop, not a second rule");
+  const v3 = read("assets/v340_controller.js");
+  ok(!/n\.hasHolding \? " \((卖|减)" \+ n\.trimLots/.test(v3), "plan banner never prints '卖 0 股'");
+}
 console.log("=== STATIC GUARD SUITE PASSED: " + n + " assertions ===");

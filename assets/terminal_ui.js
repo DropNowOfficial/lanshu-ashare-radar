@@ -260,10 +260,13 @@
     ((s.holdings = d.holdings.map(LG.normalizeHoldingRecord).filter(Boolean)),
       (s.stars = new Set(d.stars)),
       d.v10 && window.GuanChaoV10 && window.GuanChaoV10.restoreDraft && window.GuanChaoV10.restoreDraft(d.v10));
+    let kept = !0;
     try {
       localStorage.setItem(CONFLICT_KEY, JSON.stringify(cur));
-    } catch (_e) {}
-    (refreshConflictBtn(), A(), u(!1), i("已恢复冲突草稿并开始上传；恢复前的内容已另存，可再点一次换回。"));
+    } catch (_e) {
+      kept = !1;
+    }
+    (refreshConflictBtn(), A(), u(!1), i(kept ? "已恢复冲突草稿并开始上传；恢复前的内容已另存，可再点一次换回。" : "已恢复冲突草稿并开始上传。本机存储已满，恢复前的内容没能另存。"));
   }
   async function uNow(e) {
     const t = document.getElementById("cloudSyncStatus"),
@@ -311,11 +314,18 @@
     } catch (n) {
       if ("http_412" === String((n && n.message) || "")) {
         // 版本冲突：本机这次改动另存为冲突备份，然后载入云端最新账本
+        let drafted = !0;
         try {
           localStorage.setItem(CONFLICT_KEY, JSON.stringify(snapshotAsDraft()));
-        } catch (_e) {}
+        } catch (_e) {
+          drafted = !1;
+        }
         t && ((t.textContent = "● 云端已被其他设备更新 · 已重新载入"), t.classList.remove("syncing"));
-        i("这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突草稿（持仓页可恢复）。");
+        i(
+          drafted
+            ? "这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突草稿（持仓页可恢复）。"
+            : "这个账本刚在另一台设备上更新过：已载入云端最新版本。本机这次的改动没有上传，而且本机存储已满，草稿也没能存下，需要重新录入。",
+        );
         return void (await p(!1), refreshConflictBtn());
       }
       if ("http_401" === String((n && n.message) || "")) {
@@ -324,11 +334,19 @@
         if (!e || !s.pinAsked) {
           s.pinAsked = !0;
           const pin = window.prompt("这个云端账本开启了写入口令。输入后本机会记住；点取消则这次改动只保存在本机。", "");
-          if (pin && pin.trim()) {
+          const np = LG.normalizePin(pin);
+          if (np) {
             try {
-              localStorage.setItem(PIN_KEY, pin.trim());
+              localStorage.setItem(PIN_KEY, np);
             } catch (_e) {}
             return void (await uNow(e));
+          }
+          if (pin && pin.trim()) {
+            // 中文、空格之类放不进请求头：不保存，也不拿去试
+            try {
+              localStorage.removeItem(PIN_KEY);
+            } catch (_e) {}
+            return void i("口令只能用英文字母、数字和常见符号（不含空格），刚才输入的没有保存。这次改动只保存在本机，可点「同步」重新输入。");
           }
         }
         return void (e || i("云端需要写入口令，这次改动只保存在本机。"));
@@ -1105,10 +1123,10 @@
               i = null != gp ? gp : n ? Math.max(0.935 * n.px, 0.98 * n.simMa20) : +(0.935 * px).toFixed(2),
               d = a >= 0,
               m =
-                n && n.allSix
-                  ? `趋势健康向上（已站稳5日与20日均线），安心持有；整笔卖出保本价为 ${l(beShow)} 元，若日后跌破保护价 ${l(i)} 元再减仓保护本金。`
-                  : px < i
-                    ? `现价已经低于安心保护价 ${l(i)} 元。按计划只看收盘：收盘仍在这条线下方，就减仓保护本金，不要硬扛。`
+                px < i
+                  ? `现价已经低于安心保护价 ${l(i)} 元。按计划只看收盘：收盘仍在这条线下方，就减仓保护本金，不要硬扛。`
+                  : n && n.allSix
+                    ? `趋势健康向上（已站稳5日与20日均线），安心持有；整笔卖出保本价为 ${l(beShow)} 元，若日后跌破保护价 ${l(i)} 元再减仓保护本金。`
                     : `今日走势平稳修复中，现价高于安心保护价 ${l(i)} 元，整笔卖出保本价 ${l(beShow)} 元，不用急着频繁买卖，耐心持有观察。`;
             return `<div class="elder-card">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n      </div>`;
           })
@@ -2451,16 +2469,24 @@
       k(e),
       (function (e) {
         const t = [];
+        // 止损一律取交易计划里的那条线（与图上、卡片上一致）；K 线不够算计划时才退回旧规则
+        const barsAll = (s.data && s.data.stock_bars) || {},
+          sqg = window.SwingQuantEngine && window.SwingQuantEngine.guardPriceFor,
+          advAll = (window.LanShuRegimeAdvisor && window.LanShuRegimeAdvisor.STOCK_ADVISORY) || {},
+          planStop = (stk, hold) => {
+            const v = sqg ? sqg(stk, barsAll[stk.code] || [], hold || null, advAll[stk.code] || null) : null;
+            return null != v ? v : Math.max(0.935 * stk.px, 0.98 * stk.simMa20);
+          };
         s.holdings.forEach((n) => {
           const s = e.stocks.find((e) => e.code === n.code);
           if (!s) return;
-          const a = Math.max(0.935 * s.px, 0.98 * s.simMa20),
+          const a = planStop(s, n),
             o = +(s.px * n.shares).toFixed(2);
           t.push({
             type: s.allSix ? "buy" : s.px < a ? "trap" : "news",
             tag: "记忆持仓",
             code: s.code,
-            text: `${s.name}(${s.code}) 持${n.shares}股(市值¥${r(o, 0)}) · 现价${l(s.px)}(${c(s.ret1)}) · ${s.simLabel} · 止损${l(a)}`,
+            text: `${s.name}(${s.code}) 持${n.shares}股(市值¥${r(o, 0)}) · 现价${l(s.px)}(${c(s.ret1)}) · ${s.simLabel} · 止损${l(planStop(s, n))}`,
           });
         });
         const n = e.stocks.filter((e) => e.allSix && !s.holdings.some((t) => t.code === e.code)),
@@ -2471,7 +2497,7 @@
             type: "buy",
             tag: "6/6买点",
             code: e.code,
-            text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · RSI14 ${l(e.rsi14, 1)} · Q${e.qScore}分 · 止损 ${l(Math.max(0.935 * e.px, 0.98 * e.simMa20))}`,
+            text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · RSI14 ${l(e.rsi14, 1)} · Q${e.qScore}分 · 止损 ${l(planStop(e, null))}`,
           }),
         ),
           a.forEach((e) =>

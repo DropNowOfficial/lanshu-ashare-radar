@@ -981,7 +981,7 @@ const CROWD_PROXIES = [
 { keys: ["半导体", "芯片", "集成电路"], sym: "sh512480", expect: "半导体" },
 { keys: ["证券", "券商"], sym: "sh512880", expect: "证券" },
 { keys: ["医药", "制药", "生物制品", "中药"], sym: "sh512010", expect: "医药" },
-{ keys: ["白酒", "酿酒", "酒类", "食品饮料", "饮料制造"], sym: "sh512690", expect: "酒" },
+{ keys: ["白酒", "酿酒", "酒类"], sym: "sh512690", expect: "酒" },
 { keys: ["银行"], sym: "sh512800", expect: "银行" },
 { keys: ["红利"], sym: "sh510880", expect: "红利" },
 { keys: ["军工", "国防", "航天", "航空装备"], sym: "sh512660", expect: "军工" },
@@ -1008,7 +1008,9 @@ return { vols, name: Array.isArray(qt) && typeof qt[1] === "string" && qt[1] ? q
 }
 async function crowdingViaEtf(boardName, proxy) {
 const [etf, sh, sz] = await Promise.all([tencentDailyVolumes(proxy.sym, 61), tencentDailyVolumes("sh000001", 61), tencentDailyVolumes("sz399001", 61)]);
-if (etf.name && etf.name.indexOf(proxy.expect) < 0) throw new Error("proxy_name_mismatch");
+// 代码是写死的：行情没带简称就无法确认这只 ETF 还是不是想要的那只，一律不出数
+if (!etf.name) throw new Error("proxy_name_unverified");
+if (etf.name.indexOf(proxy.expect) < 0) throw new Error("proxy_name_mismatch");
 const dates = Array.from(etf.vols.keys()).filter((d) => sh.vols.has(d) && sz.vols.has(d)).sort();
 if (!dates.length) throw new Error("no_overlapping_dates");
 const shares = dates.map((d) => ({ d, share: etf.vols.get(d) / (sh.vols.get(d) + sz.vols.get(d)) }));
@@ -1017,7 +1019,7 @@ return {
 ok: true, mode: "etf_proxy", name: boardName, asOf: new Date().toISOString(), lastDate: last.d,
 shareToday: last.share, shareHistory: shares.slice(0, -1).slice(-60).map((x) => x.share),
 basis: "volume", source: "tencent_fqkline",
-proxy: { symbol: proxy.sym, name: etf.name || null, nameVerified: Boolean(etf.name) },
+proxy: { symbol: proxy.sym, name: etf.name, nameVerified: true },
 note: "代理口径：用行业 ETF 的成交量占沪深两市成交量的比例近似板块热度，不是板块全部成份股的成交额占比。"
 };
 }

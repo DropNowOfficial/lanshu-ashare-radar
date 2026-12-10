@@ -124,7 +124,7 @@
   function g(t, e) {
     var a = [],
       n = "ROLLOVER_DEFENSE" === t.state,
-      o = t.hasHolding && t.trimLots > 0 ? "减" + t.trimLots + "股" : "减3~4成",
+      o = t.hasHolding ? (t.trimLots > 0 ? "减" + t.trimLots + "股" : "一手不拆") : t.cadence && "SWING" === t.cadence.mode ? "减一半" : "减3~4成",
       r = t.addLots > 0 ? "补" + t.addLots + "股" : "低吸区";
     (n
       ? a.push({
@@ -254,13 +254,13 @@
                 "~" +
                 n.reboundTrimHigh.toFixed(2) +
                 "</strong>" +
-                (n.hasHolding ? " (减" + n.trimLots + "股)" : "")
+                (n.hasHolding && n.trimLots > 0 ? " (减" + n.trimLots + "股)" : "")
               : "获利减仓 <strong>¥" +
                 n.t1TrimLow.toFixed(2) +
                 "~" +
                 n.t1TrimHigh.toFixed(2) +
                 "</strong>" +
-                (n.hasHolding ? " (减" + n.trimLots + "股)" : ""),
+                (n.hasHolding && n.trimLots > 0 ? " (减" + n.trimLots + "股)" : ""),
           l =
             "VETO_TRAP" === n.state
               ? "低吸位 <strong>风控禁入</strong>"
@@ -284,7 +284,7 @@
             return null === v || void 0 === v ? "--" : (v > 0 ? "+" : "") + Number(v).toFixed(1) + "%";
           };
         sw &&
-          ((i = "减仓 <strong>¥" + n.t1TrimLow.toFixed(2) + "</strong> <em>" + pctTxt(cad.t1Pct) + "</em>" + (n.hasHolding ? " (卖" + n.trimLots + "股)" : "")),
+          ((i = "减仓 <strong>¥" + n.t1TrimLow.toFixed(2) + "</strong> <em>" + pctTxt(cad.t1Pct) + "</em>" + (n.hasHolding ? (n.trimLots > 0 ? " (卖" + n.trimLots + "股)" : " (一手不拆)") : "")),
           "VETO_TRAP" !== n.state &&
             (l = "买入区 <strong>¥" + n.buyLow.toFixed(2) + "~" + n.buyHigh.toFixed(2) + "</strong>" + (n.addLots > 0 ? " (最多" + n.addLots + "股)" : "")));
         var stopKv =
