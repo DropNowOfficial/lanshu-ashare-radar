@@ -72,4 +72,11 @@ ok(!/guardPriceFor/.test(stripComments(read("assets/swing_quant_engine.js"))), "
   ok(!/setMode\s*:/.test(stripComments(read("assets/plan_cadence.js"))) && /mode:\s*"SWING"/.test(read("assets/plan_cadence.js")), "cadence is fixed to SWING");
   ok(!/data-switch-cmode/.test(all), "the duplicate chart-mode switch in the plan strip is gone");
 }
+// 6. 当日禁买锁：任何给出「买点」的地方都要先问内核有没有锁
+{
+  const ui = stripComments(read("assets/terminal_ui.js"));
+  const row = ui.slice(ui.indexOf("n.forEach((e) =>", ui.indexOf("e.allSix")), ui.indexOf("a.forEach((e) =>", ui.indexOf("e.allSix")));
+  ok(/6\/6买点/.test(row) && /kLock\(e\)/.test(row), "the legacy buy-signal list asks the kernel for a buy lock before calling something a 买点");
+  ok(/buyLock/.test(read("assets/conditional_order_planner.js")), "the conditional-order planner honours the kernel buy lock");
+}
 console.log("=== KERNEL GUARD SUITE PASSED: " + n + " assertions ===");

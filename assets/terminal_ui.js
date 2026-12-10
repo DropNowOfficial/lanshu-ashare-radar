@@ -206,6 +206,15 @@
   }
   /* 止损只有一个出处：决策内核。拿不到就是 null，界面显示 -- */
   const kStop = (stk, hold) => (stk && window.GuanChaoKernel ? window.GuanChaoKernel.stopFor(stk, hold) : null);
+  // 当日禁买锁（炸板 / 封板）：给「买点」之前先问内核
+  const kLock = (stk) => {
+    try {
+      const d = stk && window.GuanChaoKernel ? window.GuanChaoKernel.decisionFor(stk, null) : null;
+      return d ? d.buyLock : null;
+    } catch (e) {
+      return null;
+    }
+  };
   const l = (e, t = 2) => (null == e || Number.isNaN(Number(e)) ? "--" : Number(e).toFixed(t)),
     r = (e, t = 2) => (null == e || Number.isNaN(Number(e)) ? "--" : Number(e).toLocaleString("en-US", { minimumFractionDigits: t, maximumFractionDigits: t })),
     c = (e, t = 2) => (null == e || Number.isNaN(Number(e)) ? "--" : (Number(e) > 0 ? "+" : "") + Number(e).toFixed(t) + "%"),
@@ -2285,9 +2294,14 @@
         const n = e.stocks.filter((e) => e.allSix && !s.holdings.some((t) => t.code === e.code)),
           a = e.stocks.filter((e) => e.isHoldingGuard),
           o = e.stocks.filter((e) => e.simRuleC);
-        (n.forEach((e) =>
-          t.push({ type: "buy", tag: "6/6买点", code: e.code, text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · RSI14 ${l(e.rsi14, 1)} · Q${e.qScore}分 · 止损 ${l(kStop(e, null))}` }),
-        ),
+        (n.forEach((e) => {
+          const lk = kLock(e);
+          t.push(
+            lk
+              ? { type: "trap", tag: "禁买锁", code: e.code, text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · ${lk.reason}` }
+              : { type: "buy", tag: "6/6买点", code: e.code, text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · RSI14 ${l(e.rsi14, 1)} · Q${e.qScore}分 · 止损 ${l(kStop(e, null))}` },
+          );
+        }),
           a.forEach((e) =>
             t.push({ type: "info", tag: "持仓守线", code: e.code, text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · 前序买点守MA20 · 止损 ${l(kStop(e))}` }),
           ),

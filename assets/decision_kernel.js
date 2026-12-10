@@ -373,6 +373,247 @@
   var levelMemo = {};
   /* 算一份决策。input：{code, name, quote:{px,pct}, bars, nowMs, barsCapturedMs?, holding, advisory}
    * 返回冻结的 Decision；同一 (code, 日线版本, 持仓) 下 levels 是同一个对象。 */
+  /* ---------------- 涨跌停事件 ----------------
+   * 只用行情快照（现价 / 最高 / 涨跌停价 / 买一卖一）和当日快讯判断。没有逐笔成交，所以开板次数一律未核验；
+   * 封单按抓取那一刻的买一挂单量计。
+   *   SEALED       现价 = 涨停价，卖一为空，买一挂在涨停价
+   *   AT_LIMIT     现价 = 涨停价，但卖一还有挂单，或盘口没取到
+   *   BROKEN       最高 = 涨停价，现价在板下（炸板）
+   *   DOWN_SEALED  现价 = 跌停价，买一为空（卖不出）
+   *   AT_LIMIT_DOWN / NONE / UNVERIFIED */
+  var RX_LIMIT_FLASH = /涨停|封板|触板/;
+  var RX_SELL_FLASH = /净卖出|炸板|开板|打开涨停|跳水|冲高回落|出货/;
+  var RX_CATALYST = /订单|中标|业绩|大增|预增|扭亏|回购|增持|获批|签约|合作|突破|上调|中选|落地/;
+  var RX_BAD_NEWS = /净卖出|减持|下修|亏损|预亏|问询|处罚|立案|监管函|警示函|炸板|跳水/;
+  var SEAL_THICK_PCT = 30;
+  var SEAL_FAIR_PCT = 10;
+  function thousands(n) {
+    return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+  function fmtYuan(yuan) {
+    var v = num(yuan);
+    if (v === null) return "--";
+    return Math.abs(v) >= 1e8 ? (v / 1e8).toFixed(2) + " 亿" : thousands(v / 1e4) + " 万";
+  }
+  function signedPct(v, digits) {
+    return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(digits === undefined ? 1 : digits) + "%";
+  }
+  /* 某一天的快讯，按时间从早到晚；catalysts 不是数组 = 没取到 → null */
+  function dayFlashes(catalysts, day) {
+    if (!Array.isArray(catalysts)) return null;
+    return catalysts
+      .filter(function (it) {
+        return it && typeof it.title === "string" && it.title && typeof it.time === "string" && day && it.time.slice(0, 10) === day;
+      })
+      .map(function (it) {
+        return { title: it.title, time: it.time, ms: noticeMs(it.time) };
+      })
+      .sort(function (a, b) {
+        return a.time < b.time ? -1 : a.time > b.time ? 1 : 0;
+      });
+  }
+  function limitEvent(input) {
+    input = input || {};
+    var code = String(input.code || "");
+    var name = String(input.name || code);
+    var q = input.quote || null;
+    var nowMs = num(input.nowMs);
+    if (nowMs === null) nowMs = Date.now();
+    var dp = priceDecimals(code, name);
+    var tick = dp === 3 ? 0.001 : 0.01;
+    var fp = function (v) {
+      return Number(v).toFixed(dp);
+    };
+    var res = { state: "NONE", label: "", detail: "", tone: "muted", code: code, name: name, tradeDate: "", isToday: false, asOf: "", px: null, high: null, limitUp: null, limitDown: null, limitSource: null, offBoardPct: null, sealLots: null, sealAmountYuan: null, sealToTurnoverPct: null, sealGrade: null, breakCount: null, flashAt: null, sellFlashAt: null, sellFlashGapSec: null, evidence: [] };
+    var out = function (o) {
+      return deepFreeze(Object.assign(res, o));
+    };
+    if (instrumentKind(code, name) === "INDEX") return out({ detail: "指数没有涨跌停。" });
+    var px = q ? num(q.price) : null;
+    var hi = q ? num(q.high) : null;
+    var up = q ? num(q.limitUp) : null;
+    var dn = q ? num(q.limitDown) : null;
+    if (!q || q.isSeed || !(px > 0) || !(hi > 0)) return out({ state: "UNVERIFIED", detail: "涨跌停状态未核验：没有取到实时行情。" });
+    if (!(up > 0)) return out({ state: "UNVERIFIED", detail: "涨跌停状态未核验：行情里没有涨停价。" });
+    var stamp = bjStamp(q.timeRaw || q.exchangeTs);
+    var tradeDate = stamp ? stamp.slice(0, 10) : "";
+    var isToday = !!tradeDate && tradeDate === beijing(nowMs).date;
+    var dayTxt = isToday ? "今日" : tradeDate ? tradeDate.slice(5) + " " : "";
+    var eq = function (a, b) {
+      return a !== null && b !== null && Math.abs(a - b) < tick / 2;
+    };
+    var limitSource = q.limitsFromFeed === false ? "computed" : "feed";
+    var srcNote = limitSource === "computed" ? "（涨停价按昨收推算，未经交易所行情核对）" : "";
+    var L1 = "腾讯行情 L1";
+    var bid1 = Array.isArray(q.bids) && q.bids.length ? q.bids[0] : null;
+    var ask1 = Array.isArray(q.asks) && q.asks.length ? q.asks[0] : null;
+    var hasBook = q.hasLiveL1 !== false && !!bid1 && !!ask1;
+    var flashes = dayFlashes(input.catalysts, tradeDate);
+    var limitFlash = null;
+    var sellFlash = null;
+    if (flashes) {
+      for (var i = 0; i < flashes.length; i++) {
+        if (!limitFlash && RX_LIMIT_FLASH.test(flashes[i].title) && !RX_SELL_FLASH.test(flashes[i].title)) limitFlash = flashes[i];
+        else if (limitFlash && !sellFlash && RX_SELL_FLASH.test(flashes[i].title)) sellFlash = flashes[i];
+      }
+    }
+    var flashAt = limitFlash ? limitFlash.time.slice(11) : null;
+    var flashTxt = flashes === null ? "时间未取到（当日快讯未取到）。" : limitFlash ? "快讯 " + flashAt + " 报涨停。" : "当日快讯里没有涨停时间。";
+    var common = { tradeDate: tradeDate, isToday: isToday, asOf: stamp, px: px, high: hi, limitUp: up, limitDown: dn > 0 ? dn : null, limitSource: limitSource, flashAt: flashAt };
+    var evidence = [];
+    var flashEvidence = function (f) {
+      if (f) evidence.push(ev("快讯", "《" + f.title + "》", f.time));
+    };
+    if (eq(px, up)) {
+      var askLots = hasBook ? num(ask1.vol) : null;
+      var bidLots = hasBook ? num(bid1.vol) : null;
+      if (hasBook && !(askLots > 0) && bidLots > 0 && eq(num(bid1.px), up)) {
+        var lots = Math.round(bidLots);
+        var amount = lots * 100 * up;
+        var turnover = num(q.amountWan) > 0 ? Number(q.amountWan) * 1e4 : null;
+        var ratio = turnover ? Math.round((amount / turnover) * 1000) / 10 : null;
+        var grade = ratio === null ? null : ratio >= SEAL_THICK_PCT ? "THICK" : ratio >= SEAL_FAIR_PCT ? "FAIR" : "THIN";
+        var gradeTxt = grade === "THICK" ? "封单厚" : grade === "FAIR" ? "封单中等" : grade === "THIN" ? "封单偏薄：一笔同等金额的卖单就能打开" : "成交额未取到，封单厚薄未核验";
+        evidence.push(ev(L1, "现价 " + fp(px) + " = 涨停价；卖一为空；买一 " + fp(up) + " × " + thousands(lots) + " 手", stamp));
+        flashEvidence(limitFlash);
+        return out(
+          Object.assign(common, {
+            state: "SEALED",
+            tone: "seal",
+            label: dayTxt + "封板 · 封单 " + fmtYuan(amount),
+            detail: "现价 " + fp(px) + " = 涨停价" + srcNote + "，卖一为空，买一 " + thousands(lots) + " 手（约 " + fmtYuan(amount) + (ratio !== null ? "，占当日成交额 " + ratio.toFixed(1) + "%" : "") + "，" + gradeTxt + "）。" + flashTxt + "开板次数未核验（没有逐笔成交）。",
+            sealLots: lots,
+            sealAmountYuan: amount,
+            sealToTurnoverPct: ratio,
+            sealGrade: grade,
+            evidence: evidence,
+          })
+        );
+      }
+      evidence.push(ev(L1, "现价 " + fp(px) + " = 涨停价" + (hasBook ? "；卖一 " + fp(num(ask1.px)) + " × " + thousands(askLots || 0) + " 手" : "；盘口未取到"), stamp));
+      flashEvidence(limitFlash);
+      return out(
+        Object.assign(common, {
+          state: "AT_LIMIT",
+          tone: "warn",
+          label: dayTxt + (hasBook ? "触及涨停 · 未封死" : "涨停价 · 封单未核验"),
+          detail: "现价 " + fp(px) + " = 涨停价" + srcNote + (hasBook ? "，但卖一还有 " + thousands(askLots || 0) + " 手挂单，没有封死。" : "；盘口未取到，是否封住、封单多少都未核验。") + flashTxt,
+          evidence: evidence,
+        })
+      );
+    }
+    if (eq(hi, up)) {
+      var off = Math.round((px / up - 1) * 10000) / 100;
+      var gap = limitFlash && sellFlash && limitFlash.ms !== null && sellFlash.ms !== null ? Math.round((sellFlash.ms - limitFlash.ms) / 1000) : null;
+      evidence.push(ev(L1, "盘中最高 " + fp(hi) + " = 涨停价；现价 " + fp(px) + "（距涨停 " + signedPct(off) + "），炸板", stamp));
+      flashEvidence(limitFlash);
+      flashEvidence(sellFlash);
+      var gapTxt = gap === null ? "" : (gap < 120 ? gap + " 秒后" : Math.round(gap / 60) + " 分钟后") + "（" + sellFlash.time.slice(11) + "）快讯：「" + sellFlash.title + "」。";
+      return out(
+        Object.assign(common, {
+          state: "BROKEN",
+          tone: "broken",
+          label: dayTxt + "炸板 · 距涨停 " + signedPct(off),
+          detail: "盘中最高 " + fp(hi) + " 触及涨停价" + srcNote + "，现价 " + fp(px) + "，距涨停 " + signedPct(off) + "。" + flashTxt + gapTxt + "开板次数未核验（没有逐笔成交）。",
+          offBoardPct: off,
+          sellFlashAt: sellFlash ? sellFlash.time.slice(11) : null,
+          sellFlashGapSec: gap,
+          evidence: evidence,
+        })
+      );
+    }
+    if (dn > 0 && eq(px, dn)) {
+      var bidEmpty = hasBook && !(num(bid1.vol) > 0);
+      evidence.push(ev(L1, "现价 " + fp(px) + " = 跌停价" + (hasBook ? (bidEmpty ? "；买一为空" : "；买一 " + thousands(num(bid1.vol) || 0) + " 手") : "；盘口未取到"), stamp));
+      return out(
+        Object.assign(common, {
+          state: bidEmpty ? "DOWN_SEALED" : "AT_LIMIT_DOWN",
+          tone: "broken",
+          label: dayTxt + (bidEmpty ? "跌停封死" : "触及跌停"),
+          detail: bidEmpty ? "现价 " + fp(px) + " = 跌停价，买一为空：卖单只能排队，挂出去的条件卖单大概率卖不出。" : "现价 " + fp(px) + " = 跌停价" + (hasBook ? "，买一还有承接。" : "；盘口未取到，能否卖出未核验。"),
+          flashAt: null,
+          evidence: evidence,
+        })
+      );
+    }
+    return out(Object.assign(common, { flashAt: null }));
+  }
+  /* 消息 vs 盘面：TRAP（消息好、盘面在卖）/ CONFIRMED（消息好、盘面认）/ NEUTRAL / NO_NEWS / UNVERIFIED */
+  function newsTape(input) {
+    input = input || {};
+    var q = input.quote || null;
+    var e = input.event || limitEvent(input);
+    var res = { kind: "UNVERIFIED", label: "", detail: "", tone: "muted", evidence: [] };
+    var out = function (o) {
+      return deepFreeze(Object.assign(res, o));
+    };
+    if (e.state === "UNVERIFIED") return out({ detail: "行情未核验，消息与盘面的关系无从判断。" });
+    var flashes = dayFlashes(input.catalysts, e.tradeDate);
+    if (flashes === null) return out({ detail: "当日快讯未取到，消息与盘面的关系未核验。" });
+    if (!flashes.length) return out({ kind: "NO_NEWS", detail: "当日没有快讯：盘面的变化没有消息对应。" });
+    var good = flashes.filter(function (f) {
+      return RX_CATALYST.test(f.title) && !RX_BAD_NEWS.test(f.title);
+    });
+    var newsEv = good.slice(-2).map(function (f) {
+      return ev("快讯", "《" + f.title + "》", f.time);
+    });
+    var pct = q ? num(q.pct) : null;
+    var px = q ? num(q.price) : null;
+    var hi = q ? num(q.high) : null;
+    var open = q ? num(q.open) : null;
+    var fromHigh = px > 0 && hi > 0 ? (px / hi - 1) * 100 : null;
+    var dp = priceDecimals(e.code, e.name);
+    if (!good.length) return out({ kind: "NEUTRAL", detail: "当日 " + flashes.length + " 条快讯里没有业绩、订单这类催化。" });
+    var weak = (pct !== null && pct <= -3) || (fromHigh !== null && fromHigh <= -5 && open > 0 && px < open);
+    if (e.state === "BROKEN" || weak) {
+      var tapeTxt = e.state === "BROKEN" ? "盘中触及涨停 " + Number(e.limitUp).toFixed(dp) + " 后炸板，现价 " + Number(px).toFixed(dp) + "（距涨停 " + signedPct(e.offBoardPct) + "）" : "现价 " + Number(px).toFixed(dp) + "，较日内高点 " + signedPct(fromHigh) + (pct !== null ? "，当日 " + signedPct(pct) : "");
+      return out({
+        kind: "TRAP",
+        tone: "broken",
+        label: "利好出货 · 消息好，盘面在卖",
+        detail: "消息面是利好，但" + tapeTxt + "：有人借利好卖出。利好当天收不回高点的，不接。",
+        evidence: newsEv.concat([ev("腾讯行情 L1", tapeTxt, e.asOf)]),
+      });
+    }
+    var strong = pct !== null && pct >= 5 && fromHigh !== null && fromHigh >= -1.5;
+    if (e.state === "SEALED" || strong) {
+      var thin = e.state === "SEALED" && e.sealGrade === "THIN";
+      var okTxt = e.state === "SEALED" ? "封在涨停 " + Number(e.limitUp).toFixed(dp) + "，封单约 " + fmtYuan(e.sealAmountYuan) : "当日 " + signedPct(pct) + "，收在日内高点附近（" + signedPct(fromHigh) + "）";
+      return out({
+        kind: "CONFIRMED",
+        tone: "seal",
+        label: "消息与盘面一致 · " + (e.state === "SEALED" ? "催化 + 封板" : "催化 + 强势"),
+        detail: "有催化，盘面也认：" + okTxt + "。" + (thin ? "但封单偏薄（占成交额 " + Number(e.sealToTurnoverPct).toFixed(1) + "%），明天开盘先看能不能守住今天的涨停价。" : ""),
+        evidence: newsEv.concat([ev("腾讯行情 L1", okTxt, e.asOf)]),
+      });
+    }
+    return out({ kind: "NEUTRAL", detail: "有催化，盘面既没有放量出货也没有强势确认。", evidence: newsEv });
+  }
+  /* 当日禁买锁：炸板、封板、贴着涨停价 —— 都不买。只改「做什么」，不改任何价位。 */
+  function buyLockFor(event) {
+    if (!event) return null;
+    var dp = priceDecimals(event.code, event.name);
+    var day = event.isToday ? "今日" : event.tradeDate ? event.tradeDate.slice(5) + " " : "";
+    if (event.state === "BROKEN")
+      return { kind: "BROKEN_BOARD", date: event.tradeDate, short: day + "炸板", zoneLabel: day + "炸板 · " + (event.isToday ? "当日不买" : "下一交易日先看能否收回，不挂买单"), reason: day + "炸板：最高触及涨停 " + Number(event.limitUp).toFixed(dp) + " 后回落到 " + Number(event.px).toFixed(dp) + "（距涨停 " + signedPct(event.offBoardPct) + "）。当日不开新仓、不加仓。" };
+    if (event.state === "SEALED" || event.state === "AT_LIMIT")
+      return { kind: event.state === "SEALED" ? "SEALED_BOARD" : "AT_LIMIT", date: event.tradeDate, short: day + (event.state === "SEALED" ? "封板中" : "贴着涨停价"), zoneLabel: day + (event.state === "SEALED" ? "封板中 · 不追" : "涨停价 · 不追"), reason: day + (event.state === "SEALED" ? "封在涨停 " + Number(event.limitUp).toFixed(dp) + "：买单只能排队，排到的往往是开板那一刻。不追板，不挂买单。" : "现价就是涨停价 " + Number(event.limitUp).toFixed(dp) + " 且没有封死：不在涨停价上买。") };
+    return null;
+  }
+  function applyBuyLock(plan, lock) {
+    var p = Object.assign({}, plan);
+    var holder = !!plan.hasHolding;
+    p.buyLock = lock;
+    p.addLots = 0;
+    p.addRuleText = (holder ? "加仓：" : "买入：") + lock.reason;
+    if (plan.state === "DIP_BUY") {
+      p.state = "BUY_LOCKED";
+      p.stateLabel = lock.zoneLabel;
+      p.badgeTone = "danger";
+      p.actionHeadline = "现价 " + Number(plan.px).toFixed(2) + " 元落在 MA20 买入区 " + Number(plan.buyLow).toFixed(2) + "~" + Number(plan.buyHigh).toFixed(2) + " 元内，但" + lock.reason + (holder ? "止损与减仓规则照旧。" : "");
+    }
+    return p;
+  }
   function decide(input, dep) {
     input = input || {};
     var engine = (dep && dep.engine) || root.SwingQuantEngine;
@@ -387,6 +628,9 @@
     if (px !== null && !(px > 0)) px = null;
     var pct = num(input.quote && input.quote.pct);
     var hKey = holdingKey(input.holding);
+    // 行情快照（input.tape）给了才判涨跌停事件；没给就是 null，不装作判过
+    var event = input.tape !== undefined ? limitEvent({ code: code, name: name, quote: input.tape, catalysts: input.catalysts, nowMs: nowMs }) : null;
+    var lock = buyLockFor(event);
     var basis = version + "#" + hKey;
     var id = code + "@" + basis;
     // 引擎只认成交量大于 0 的交易日，这里用同一口径数根数
@@ -400,7 +644,7 @@
         : jumpAt
           ? jumpAt + " 的收盘价相对前一日跳变超过任何涨跌停幅度，疑似未复权或数据有误，买卖点与止损暂不出数。"
           : "已收盘日线只有 " + tradable.length + " 根，不足 " + MIN_CLOSED_BARS + " 根，买卖点与止损暂不出数。";
-      return deepFreeze({ kernel: VERSION, id: id, code: code, name: name, kind: kind, status: "UNVERIFIED", reason: reason, barsVersion: version, px: px, pct: pct, levels: null, zone: "UNVERIFIED", zoneLabel: "日线未就绪 · 价位未核验", tone: "muted", plan: unverifiedPlan(input, px, reason) });
+      return deepFreeze({ kernel: VERSION, id: id, code: code, name: name, kind: kind, status: "UNVERIFIED", reason: reason, barsVersion: version, px: px, pct: pct, levels: null, event: event, buyLock: lock, zone: "UNVERIFIED", zoneLabel: "日线未就绪 · 价位未核验", tone: "muted", plan: unverifiedPlan(input, px, reason) });
     }
     var lastClose = Number(tradable[tradable.length - 1].c);
     var stock = { code: code, name: name, px: px !== null ? px : lastClose, ret1: pct !== null ? pct : 0, isStStock: !!(input.flags && input.flags.st), isActiveInvestigation: !!(input.flags && input.flags.investigation), unlock_freeze: !!(input.flags && input.flags.unlockFreeze) };
@@ -410,6 +654,7 @@
       return Math.round(Number(v) * m) / m;
     };
     var plan = engine.computeUnifiedSwingPlan(stock, tradable, input.holding || null, input.advisory || null, { mode: "SWING", closedBarsOnly: true, priceDecimals: dp });
+    if (lock) plan = applyBuyLock(plan, lock);
     var memoKey = code + "@" + basis;
     var levels = levelMemo[memoKey];
     if (!levels) {
@@ -450,6 +695,8 @@
       pxLive: !!(input.quote && input.quote.live),
       pct: pct,
       levels: levels,
+      event: event,
+      buyLock: lock,
       zone: hasPx ? plan.state : "UNVERIFIED",
       zoneLabel: hasPx ? plan.stateLabel : "没有现价 · 只给价位，不判断位置",
       tone: hasPx ? plan.badgeTone : "muted",
@@ -493,7 +740,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit };
+  var core = { VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */
@@ -552,6 +799,8 @@
       code: code,
       name: stock.name || code,
       quote: { px: px !== null && px > 0 ? px : null, pct: num(stock.ret1), live: !!(lq && !lq.isSeed) },
+      tape: lq || null,
+      catalysts: catCache[code] ? catCache[code].catalysts : null,
       nowMs: Date.now(),
       holding: holding === undefined ? ledgerHolding(code) : holding,
       advisory: advisory === undefined ? advisoryFor(code) : advisory,
@@ -560,6 +809,21 @@
   }
   function planFor(stock, holding, advisory) {
     return decisionFor(stock, holding, advisory).plan;
+  }
+  /* 涨跌停事件 / 消息与盘面：视图要显示事件时用，不必为此再算一遍方案。碰了板的票顺手去取当日快讯。 */
+  function eventFor(stock) {
+    stock = stock || {};
+    var code = String(stock.code || "");
+    var st = pageState();
+    var e = limitEvent({ code: code, name: stock.name || code, quote: (st && st.liveQuotes && st.liveQuotes[code]) || null, catalysts: catCache[code] ? catCache[code].catalysts : null, nowMs: Date.now() });
+    if (e.state !== "NONE" && e.state !== "UNVERIFIED") loadCatalysts(code);
+    return e;
+  }
+  function newsTapeFor(stock) {
+    stock = stock || {};
+    var code = String(stock.code || "");
+    var st = pageState();
+    return newsTape({ code: code, name: stock.name || code, quote: (st && st.liveQuotes && st.liveQuotes[code]) || null, catalysts: catCache[code] ? catCache[code].catalysts : null, event: eventFor(stock), nowMs: Date.now() });
   }
   function stopFor(stock, holding) {
     var d = decisionFor(stock, holding);
@@ -651,6 +915,8 @@
   api.catalystsFor = catalystsFor;
   api.apiBase = apiBase;
   api.decisionFor = decisionFor;
+  api.eventFor = eventFor;
+  api.newsTapeFor = newsTapeFor;
   api.planFor = planFor;
   api.stopFor = stopFor;
   api.fmtStop = fmtStop;
