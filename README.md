@@ -23,3 +23,13 @@
 - Cloudflare Workers 主站：<https://lanshu-ashare-radar.alainakyol468.workers.dev/>
 - Cloudflare Pages 镜像站：<https://lanshu-ashare-radar.pages.dev/>
 - GitHub Pages 静态站：<https://dropnowofficial.github.io/lanshu-ashare-radar/>
+
+### 可选：给云端账本加写入口令
+
+默认任何知道配对码的人都能保存持仓。要上锁，给 Worker 和 Pages 项目各加一个名为 `ADMIN_PIN` 的密钥（两边用同一个值，建议 12 位以上）：
+
+```bash
+npx wrangler secret put ADMIN_PIN
+```
+
+Pages 项目在控制台「设置 → 变量和机密」里添加同名密钥后重新部署。配置后 `/api/health` 会显示 `writeLock: true`；保存持仓时页面会问一次口令并记在本机，读取不受影响。不配置则行为与之前完全一致。

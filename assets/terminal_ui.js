@@ -210,28 +210,60 @@
             : Math.round(e).toString(),
     m = (e) => (e > 1e-4 ? "up" : e < -1e-4 ? "down" : "muted");
   function getPortfolioApiEndpoints(acct) {
-    const q = `account=${encodeURIComponent(acct)}`,
-      fb = `https://lanshu-ashare-radar.alainakyol468.workers.dev/api/portfolio?${q}`;
-    if ("undefined" != typeof window && window.location && /^https?:$/.test(window.location.protocol)) {
-      const h = window.location.hostname || "";
-      if (h.endsWith(".pages.dev") || h.endsWith(".workers.dev") || h.includes("lanshu"))
-        return [`${window.location.origin}/api/portfolio?${q}`, fb];
-    }
-    return [fb];
+    return LG.portfolioEndpoints("undefined" != typeof window ? window.location : null, acct);
   }
   async function fetchPortfolioApi(acct, init) {
     const eps = getPortfolioApiEndpoints(acct);
-    let lastErr = null;
-    for (const url of eps) {
-      try {
-        const r = await fetch(url, init);
-        if (r.ok) return r;
-        lastErr = new Error("http_" + r.status);
-      } catch (err) {
-        lastErr = err;
-      }
+    let pin = "";
+    try {
+      pin = localStorage.getItem(PIN_KEY) || "";
+    } catch (_e) {}
+    // 备用域名只在主域名连不上（网络错误 / 5xx）时才试；云端明确拒绝（冲突、口令、防空覆盖、超限）原样抛出
+    return LG.fetchWithFailover(eps, LG.withWritePin(init, pin), (u, i) => fetch(u, i));
+  }
+  const PIN_KEY = "guanchao_admin_pin_v1",
+    CONFLICT_KEY = "guanchao_conflict_backup_v1";
+  function conflictDraft() {
+    try {
+      return LG.parseConflictBackup(localStorage.getItem(CONFLICT_KEY), s.accountKey);
+    } catch (_e) {
+      return null;
     }
-    throw lastErr || new Error("sync_failed");
+  }
+  function refreshConflictBtn() {
+    const b = document.getElementById("btnRestoreConflict");
+    if (!b) return;
+    const d = conflictDraft();
+    b.hidden = !d;
+    d && (b.title = LG.describeConflictBackup(d));
+  }
+  function snapshotAsDraft() {
+    return LG.buildConflictBackup({
+      account: s.accountKey,
+      holdings: s.holdings,
+      stars: Array.from(s.stars),
+      v10: window.GuanChaoV10 && window.GuanChaoV10.getState ? window.GuanChaoV10.getState() : null,
+    });
+  }
+  function restoreConflictDraft() {
+    const d = conflictDraft();
+    if (!d) return void refreshConflictBtn();
+    if (
+      !window.confirm(
+        "上次冲突时没传上去的草稿：" +
+          LG.describeConflictBackup(d) +
+          "。\n\n恢复后，当前账本会换成这份草稿并上传云端；现在的内容会先另存为新的草稿，可以再点一次换回来。\n\n确定恢复吗？",
+      )
+    )
+      return;
+    const cur = snapshotAsDraft();
+    ((s.holdings = d.holdings.map(LG.normalizeHoldingRecord).filter(Boolean)),
+      (s.stars = new Set(d.stars)),
+      d.v10 && window.GuanChaoV10 && window.GuanChaoV10.restoreDraft && window.GuanChaoV10.restoreDraft(d.v10));
+    try {
+      localStorage.setItem(CONFLICT_KEY, JSON.stringify(cur));
+    } catch (_e) {}
+    (refreshConflictBtn(), A(), u(!1), i("已恢复冲突草稿并开始上传；恢复前的内容已另存，可再点一次换回。"));
   }
   async function uNow(e) {
     const t = document.getElementById("cloudSyncStatus"),
@@ -280,11 +312,26 @@
       if ("http_412" === String((n && n.message) || "")) {
         // 版本冲突：本机这次改动另存为冲突备份，然后载入云端最新账本
         try {
-          localStorage.setItem("guanchao_conflict_backup_v1", JSON.stringify({ at: new Date().toISOString(), account: s.accountKey, holdings: s.holdings, stars: Array.from(s.stars) }));
+          localStorage.setItem(CONFLICT_KEY, JSON.stringify(snapshotAsDraft()));
         } catch (_e) {}
         t && ((t.textContent = "● 云端已被其他设备更新 · 已重新载入"), t.classList.remove("syncing"));
-        i("这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突备份。");
-        return void (await p(!1));
+        i("这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突草稿（持仓页可恢复）。");
+        return void (await p(!1), refreshConflictBtn());
+      }
+      if ("http_401" === String((n && n.message) || "")) {
+        // 云端开启了写入口令：问一次，记在本机；取消就只保存在本机
+        t && ((t.textContent = "● 云端需要写入口令 · 仅保存在本机"), t.classList.remove("syncing"));
+        if (!e || !s.pinAsked) {
+          s.pinAsked = !0;
+          const pin = window.prompt("这个云端账本开启了写入口令。输入后本机会记住；点取消则这次改动只保存在本机。", "");
+          if (pin && pin.trim()) {
+            try {
+              localStorage.setItem(PIN_KEY, pin.trim());
+            } catch (_e) {}
+            return void (await uNow(e));
+          }
+        }
+        return void (e || i("云端需要写入口令，这次改动只保存在本机。"));
       }
       const refused = /^http_(409|413)$/.test(String((n && n.message) || ""));
       (t && ((t.textContent = refused ? "● 云端未接受这次保存 · 仅保存在本机" : "● 本地自动记忆已保存"), t.classList.remove("syncing")),
@@ -324,6 +371,7 @@
       (o && ((o.textContent = "● 本地自动记忆生效中"), o.classList.remove("syncing")),
         e && i("当前使用本地持久记忆库（金螳螂 2,000股 + 许继电气 300股3笔明细 已就绪）。"));
     }
+    refreshConflictBtn();
   }
   function g(e, t) {
     for (let n = 0; n < e.length; n++) {
@@ -3372,6 +3420,10 @@
               A(),
               i(s.feeConfig.waiveMin5 ? "已开启免5计价模式（按实际佣金比例计收）。" : "已切换为标准A股5元最低佣金计价模式。"));
           }),
+          (() => {
+            const rcb = document.getElementById("btnRestoreConflict");
+            (rcb && rcb.addEventListener("click", restoreConflictDraft), refreshConflictBtn());
+          })(),
           document.getElementById("btnSettleT1All").addEventListener("click", () => {
             if (!LG) return;
             ((s.holdings = s.holdings.map((h) => LG.settleHoldingT1(h))),

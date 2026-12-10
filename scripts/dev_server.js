@@ -79,7 +79,10 @@ async function main() {
   };
 
   const kv = new Map();
+  const pinIdx = args.indexOf("--admin-pin");
   const env = {
+    // 本地验收写入口令流程用：--admin-pin <口令>；不传则与线上未配置时一样不设锁
+    ...(pinIdx >= 0 && args[pinIdx + 1] ? { ADMIN_PIN: args[pinIdx + 1] } : {}),
     PORTFOLIO_KV: {
       get: async (k) => (kv.has(k) ? kv.get(k) : null),
       put: async (k, v) => { kv.set(k, String(v)); },

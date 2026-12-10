@@ -55,4 +55,83 @@ const imp = L.parsePortfolioImport(text);
 const impHoldings = imp && (imp.holdings || (imp.data && imp.data.holdings) || (imp.portfolio && imp.portfolio.holdings));
 ok(Array.isArray(impHoldings) && impHoldings.length === 1, "import parses the exported snapshot");
 keeps(impHoldings[0], "import");
-console.log("=== LEDGER POD SUITE PASSED: " + n + " assertions ===");
+
+(async () => {
+  // 备用域名只在「连不上」时才试：云端明确拒绝（冲突、空覆盖保护、口令、超限）必须原样抛出，
+  // 否则同一笔写入会在第二个域名上再试一次，把 409/412 变成一次静默的重复提交。
+  const mkFetch = (plan) => {
+    const calls = [];
+    const f = async (url) => {
+      calls.push(url);
+      const step = plan[calls.length - 1];
+      if (step instanceof Error) throw step;
+      return { ok: step >= 200 && step < 300, status: step, url };
+    };
+    f.calls = calls;
+    return f;
+  };
+  for (const st of [400, 401, 403, 409, 412, 413]) {
+    ok(L.shouldFailover(st) === false, st + " is a verdict, not an outage");
+    const f = mkFetch([st, 200]);
+    let err = null;
+    try { await L.fetchWithFailover(["https://a/x", "https://b/x"], {}, f); } catch (e) { err = e; }
+    ok(err && err.message === "http_" + st && err.status === st, st + " is thrown as-is");
+    ok(f.calls.length === 1, st + " does not touch the backup domain");
+  }
+  for (const st of [404, 408, 429, 500, 502, 503, 520]) ok(L.shouldFailover(st) === true, st + " fails over");
+  let f = mkFetch([502, 200]);
+  let r = await L.fetchWithFailover(["https://a/x", "https://b/x"], {}, f);
+  ok(r.status === 200 && r.url === "https://b/x" && f.calls.length === 2, "5xx on the primary → backup answers");
+  f = mkFetch([new Error("network down"), 200]);
+  r = await L.fetchWithFailover(["https://a/x", "https://b/x"], {}, f);
+  ok(r.url === "https://b/x", "network error on the primary → backup answers");
+  f = mkFetch([200]);
+  r = await L.fetchWithFailover(["https://a/x", "https://b/x"], {}, f);
+  ok(f.calls.length === 1 && r.url === "https://a/x", "healthy primary → backup untouched");
+  f = mkFetch([503, 502]);
+  let e2 = null;
+  try { await L.fetchWithFailover(["https://a/x", "https://b/x"], {}, f); } catch (e) { e2 = e; }
+  ok(e2 && e2.message === "http_502" && f.calls.length === 2, "both down → last error");
+  e2 = null;
+  try { await L.fetchWithFailover([], {}, mkFetch([])); } catch (e) { e2 = e; }
+  ok(e2 && e2.message === "sync_failed", "no endpoints → sync_failed");
+
+  // 本机开发 / 截图验收页面绝不能碰线上账本：localhost 只认同源接口，没有备用域名
+  const FB = "https://lanshu-ashare-radar.alainakyol468.workers.dev/api/portfolio?account=a%20b";
+  const loc = (href) => { const u = new URL(href); return { protocol: u.protocol, hostname: u.hostname, origin: u.origin }; };
+  const eqArr = (x, y, m) => ok(JSON.stringify(x) === JSON.stringify(y), m + " — got " + JSON.stringify(x));
+  eqArr(L.portfolioEndpoints(loc("http://127.0.0.1:8788/"), "a b"), ["http://127.0.0.1:8788/api/portfolio?account=a%20b"], "127.0.0.1 → same origin only");
+  eqArr(L.portfolioEndpoints(loc("http://localhost:3000/x"), "a b"), ["http://localhost:3000/api/portfolio?account=a%20b"], "localhost → same origin only");
+  eqArr(L.portfolioEndpoints(loc("http://[::1]:8788/"), "a b"), ["http://[::1]:8788/api/portfolio?account=a%20b"], "IPv6 loopback → same origin only");
+  eqArr(L.portfolioEndpoints(loc("http://192.168.1.20:8788/"), "a b"), ["http://192.168.1.20:8788/api/portfolio?account=a%20b"], "LAN address → same origin only");
+  eqArr(L.portfolioEndpoints(loc("https://lanshu-ashare-radar.alainakyol468.workers.dev/"), "a b"), [FB], "the Worker itself → itself, listed once");
+  eqArr(L.portfolioEndpoints(loc("https://wavewatch-ashare-radar.pages.dev/"), "a b"), ["https://wavewatch-ashare-radar.pages.dev/api/portfolio?account=a%20b", FB], "Pages → same origin, then the Worker");
+  eqArr(L.portfolioEndpoints(loc("https://dropnowofficial.github.io/lanshu-ashare-radar/"), "a b"), [FB], "github.io is static hosting → the Worker (unchanged)");
+  eqArr(L.portfolioEndpoints({ protocol: "file:", hostname: "", origin: "null" }, "a b"), [FB], "file:// → the Worker (unchanged)");
+  eqArr(L.portfolioEndpoints(null, "a b"), [FB], "no location → the Worker (unchanged)");
+
+  // 写入口令只加在写请求上，没存口令就不加（不触发多余的跨域预检）
+  const w = L.withWritePin({ method: "PUT", headers: { "Content-Type": "application/json" }, body: "{}" }, "pin-1");
+  ok(w.headers["X-GuanChao-Pin"] === "pin-1" && w.headers["Content-Type"] === "application/json" && w.body === "{}", "PUT carries the PIN next to its other headers");
+  ok(L.withWritePin({ method: "PUT", headers: {} }, "").headers["X-GuanChao-Pin"] === undefined, "no stored PIN → no header");
+  ok(L.withWritePin({ method: "GET" }, "pin-1").headers === undefined, "reads never carry the PIN");
+  ok(L.withWritePin(undefined, "pin-1") === undefined, "no init → untouched");
+
+  // 冲突草稿：连同 V10 状态一起留底，只认当前账本的那份
+  const bk = L.buildConflictBackup({ account: "acc-a", holdings: [{ code: "600176", shares: 100 }], stars: ["600176"], v10: { valueContracts: [{ code: "600176" }] }, now: "2026-12-10T02:00:00.000Z" });
+  ok(bk.v === 2 && bk.at === "2026-12-10T02:00:00.000Z" && bk.account === "acc-a" && bk.holdings.length === 1 && bk.v10.valueContracts.length === 1, "backup carries holdings, stars and the V10 state");
+  const raw = JSON.stringify(bk);
+  const back = L.parseConflictBackup(raw, "acc-a");
+  ok(back && back.holdings[0].code === "600176" && back.stars[0] === "600176" && back.v10.valueContracts[0].code === "600176", "round trip");
+  ok(L.parseConflictBackup(raw, "acc-b") === null, "another ledger's draft is not offered");
+  ok(L.parseConflictBackup("not json", "acc-a") === null && L.parseConflictBackup(null, "acc-a") === null && L.parseConflictBackup("{}", "acc-a") === null, "garbage → null");
+  const v1 = JSON.stringify({ at: "2026-12-09T01:00:00.000Z", account: "acc-a", holdings: [], stars: [] });
+  const old = L.parseConflictBackup(v1, "acc-a");
+  ok(old && old.v10 === null && Array.isArray(old.holdings), "a v1 backup (no V10 part) still loads");
+  ok(/2026-12-10/.test(L.describeConflictBackup(back)) && /1 只持仓/.test(L.describeConflictBackup(back)), "summary line for the confirm dialog: " + L.describeConflictBackup(back));
+
+  console.log("=== LEDGER POD SUITE PASSED: " + n + " assertions ===");
+})().catch((e) => {
+  console.error(e.stack || e);
+  process.exit(1);
+});

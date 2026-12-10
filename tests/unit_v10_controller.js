@@ -112,4 +112,38 @@ const fam = C.profileFor("family-elder", s1);
 ok(fam.accountId === "family-elder" && fam.elderSync === true, "family ledger gets the family profile");
 ok(C.profileFor("lanshu-master", s1).accountId === "lanshu-master", "owner ledger keeps the owner profile");
 
+// 拥挤度的 ETF 代理口径：单元格里必须写明用的是哪只 ETF、是代理不是板块本身
+{
+  const hist = []; for (let i = 1; i <= 60; i++) hist.push(i);
+  const a = C.crowdingLabel({ ok: true, mode: "etf_proxy", shareToday: 58, shareHistory: hist, proxy: { symbol: "sh512480", name: "半导体ETF", nameVerified: true } });
+  ok(a.pct === 97 && a.warn === true && /ETF 口径/.test(a.text) && /半导体ETF/.test(a.text) && /512480/.test(a.text), "ETF proxy label names the ETF: " + a.text);
+  const b = C.crowdingLabel({ ok: true, mode: "etf_proxy", shareToday: 30, shareHistory: hist, proxy: { symbol: "sh512880", name: null, nameVerified: false } });
+  ok(/名称未核对/.test(b.text) && /512880/.test(b.text), "unverified ETF name is said out loud: " + b.text);
+  const c = C.crowdingLabel({ ok: true, mode: "board_amount", shareToday: 30, shareHistory: hist });
+  ok(c.pct === 50 && !/ETF/.test(c.text), "board's own turnover share carries no ETF note");
+  const d = C.crowdingLabel({ ok: true, mode: "etf_proxy", shareToday: 3, shareHistory: [1, 2, 3], proxy: { symbol: "sh512480", name: "半导体ETF", nameVerified: true } });
+  ok(d.pct === null && /样本不足/.test(d.text) && /ETF 口径/.test(d.text), "short sample still explains the basis");
+  ok(/没有对应/.test(C.crowdingError("no_proxy_for_board").text) && C.crowdingError("no_proxy_for_board").pct === null, "unmapped board → says there is no ETF to proxy with");
+  ok(/名称对不上/.test(C.crowdingError("proxy_name_mismatch").text), "name mismatch → says so");
+  ok(/取数失败/.test(C.crowdingError("upstream_http_502").text), "other errors → generic failure, still --");
+}
+// 冲突草稿恢复：档案、契约、底盘登记换成草稿里的；本地手填项不动
+{
+  const st0 = C.defaultState();
+  st0.cloudAccount = "acc-a";
+  st0.valueContracts = [{ code: "600000" }];
+  st0.floorHoldings = [{ code: "511990", amountCents: 100 }];
+  st0.manual = Object.assign({}, st0.manual, { vix: "19.5" });
+  const draft = { profile: Object.assign({}, st0.profile, { totalCapitalCents: 77700 }), valueContracts: [{ code: "600176" }, { code: "601088" }], floorHoldings: [], manual: { vix: "99" } };
+  const st1 = C.restoreDraft(st0, draft);
+  ok(st1.valueContracts.length === 2 && st1.valueContracts[0].code === "600176", "contracts come from the draft");
+  ok(Array.isArray(st1.floorHoldings) && st1.floorHoldings.length === 0, "an empty list in the draft is taken as-is (it is what the user had)");
+  ok(st1.profile.totalCapitalCents === 77700, "profile comes from the draft");
+  ok(st1.manual.vix === "19.5" && st1.cloudAccount === "acc-a", "local-only inputs and the hydrated account stay");
+  ok(st0.valueContracts.length === 1, "input state is not mutated");
+  const st2 = C.restoreDraft(st0, null);
+  ok(st2.valueContracts.length === 1 && st2.floorHoldings.length === 1, "no draft → unchanged");
+  const st3 = C.restoreDraft(st0, { valueContracts: "oops" });
+  ok(st3.valueContracts.length === 1, "malformed draft fields are ignored");
+}
 console.log("=== V10 CONTROLLER SUITE PASSED: " + n + " assertions ===");
