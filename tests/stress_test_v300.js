@@ -10,6 +10,8 @@ const DIST_DIR = path.resolve(__dirname, "..");
 const feedEngine = require(path.join(DIST_DIR, "assets/feed_engine.js"));
 const newsEngine = require(path.join(DIST_DIR, "assets/news_engine.js"));
 const uiExports = require(path.join(DIST_DIR, "assets/terminal_ui.js"));
+const ledgerEngine = require(path.join(DIST_DIR, "assets/ashare_ledger.js"));
+const demoLedger = require(path.join(__dirname, "fixtures/demo_ledger.js"));
 
 // Load packed 50-stock dataset in an isolated VM context to test against all real 50 stocks
 const ctx = { window: {} };
@@ -270,14 +272,17 @@ function check(cond, msg) {
   personaReports.push({ persona: "P7 CTA技术指标研究员", cases: totalAssertions - startA, status: "PASS", note: "Wilder教材基准集误差<0.05，消除预热期fill(50)失真，500组随机游走零越界" });
 }
 
+const NEWS_SAMPLE = require("./fixtures/news_flashes_20261208.js");
+check(!newsEngine.SEED_FLASHES && newsEngine.analyzeFlashes(undefined, simStocks, true).items.length === 0, "the engine ships no archived flashes: no input means no items");
+check(NEWS_SAMPLE.length >= 10, "the flash sample lives in tests/fixtures");
 // Persona 8: 公募红利价值基金经理 (Temporal Anti-Retroactive Audit & Dividend Pool)
 {
   const startA = totalAssertions;
-  const closeMode = newsEngine.analyzeFlashes(newsEngine.SEED_FLASHES, simStocks, true, { quoteSyncTime: "2026-12-08 15:00:00", quoteIsLive: false });
+  const closeMode = newsEngine.analyzeFlashes(NEWS_SAMPLE, simStocks, true, { quoteSyncTime: "2026-12-08 15:00:00", quoteIsLive: false });
   closeMode.items.forEach((it) => {
     check(it.evidence && it.evidence.temporalTag.includes("盘后静态复盘视角"), "Offline/post-close news must warn against retroactive attribution");
   });
-  const liveMode = newsEngine.analyzeFlashes(newsEngine.SEED_FLASHES, simStocks, true, { quoteSyncTime: "2026-12-08 10:35:12", quoteIsLive: true });
+  const liveMode = newsEngine.analyzeFlashes(NEWS_SAMPLE, simStocks, true, { quoteSyncTime: "2026-12-08 10:35:12", quoteIsLive: true });
   liveMode.items.forEach((it) => {
     check(it.evidence && it.evidence.temporalTag.includes("盘中实时对齐"), "Live intraday mode must stamp live quote sync time");
   });
@@ -310,19 +315,21 @@ function check(cond, msg) {
   check(!html.includes("fonts.googleapis.com") && !css.includes("fonts.googleapis.com"), "Must contain 0 Google Fonts links");
   check(!html.includes("cdn.jsdelivr.net") && !css.includes("cdn.jsdelivr.net"), "Must contain 0 jsDelivr links for Mainland China reliability");
 
-  const h1 = uiExports.DEFAULT_HOLDINGS.find((h) => h.code === "002081");
-  const h2 = uiExports.DEFAULT_HOLDINGS.find((h) => h.code === "000400");
-  check(h1 && h1.name === "金螳螂" && h1.shares === 2000, "Default holding #1 must be 金螳螂 2,000 shares");
-  check(h2 && h2.name === "许继电气" && h2.shares === 300, "Default holding #2 must be 许继电气 300 shares");
-  const s1 = simStocks.find((s) => s.code === "002081");
-  const s2 = simStocks.find((s) => s.code === "000400");
-  check(s1.px === 4.63 && +(s1.px * h1.shares).toFixed(2) === 9260.00, `金螳螂 12-08 valuation must be 4.63 * 2000 = 9260.00, got ${s1.px}`);
-  check(s2.px === 26.17 && +(s2.px * h2.shares).toFixed(2) === 7851.00, `许继电气 12-08 valuation must be 26.17 * 300 = 7851.00, got ${s2.px}`);
+  check(Array.isArray(uiExports.DEFAULT_HOLDINGS) && uiExports.DEFAULT_HOLDINGS.length === 0, "Shipped terminal default holdings must be an empty list");
+  const shippedLedgerDefault = ledgerEngine.createDefaultHoldings();
+  check(Array.isArray(shippedLedgerDefault) && shippedLedgerDefault.length === 0, "Shipped ledger default holdings must be an empty list");
+  const demoBook = demoLedger.masterHoldings();
+  const h1 = demoBook.find((h) => h.code === "600036");
+  const h2 = demoBook.find((h) => h.code === "600900");
+  const s1 = simStocks.find((s) => s.code === "600036");
+  const s2 = simStocks.find((s) => s.code === "600900");
+  check(h1.shares === 600 && s1.px === 42.27 && +(s1.px * h1.shares).toFixed(2) === 25362.00, `Demo 招商银行 12-08 valuation must be 42.27 * 600 = 25362.00, got ${s1.px} * ${h1.shares}`);
+  check(h2.shares === 400 && s2.px === 30.5 && +(s2.px * h2.shares).toFixed(2) === 12200.00, `Demo 长江电力 12-08 valuation must be 30.50 * 400 = 12200.00, got ${s2.px} * ${h2.shares}`);
 
   check(html.includes('id="elderShell"') && html.includes('id="btnElderMode"'), "Must include Grandmother Care Edition shell & toggle");
   check(html.includes("中国银河证券") && html.includes("同花顺"), "Elder edition must align with Galaxy PC & Tonghuashun habits");
 
-  personaReports.push({ persona: "P10 大陆长辈关怀体验官", cases: totalAssertions - startA, status: "PASS", note: "金螳螂2000股(¥9,260)+许继300股(¥7,851)默认记忆就绪，0境外受阻CDN，大字语音研报完备" });
+  personaReports.push({ persona: "P10 大陆长辈关怀体验官", cases: totalAssertions - startA, status: "PASS", note: "出厂默认持仓为空，演示账本估值(¥25,362+¥12,200)核对无误，0境外受阻CDN，大字语音研报完备" });
 }
 
 console.log("=== LANSHU v3.0.0 BRUTE-FORCE & 10-PERSONA TRIAL REPORT ===");

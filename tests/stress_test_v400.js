@@ -65,10 +65,9 @@ async function run() {
     "data/radar_v340_c.js",
     "assets/guanchao_art.js",
     "assets/macro_auction_engine.js",
-    "assets/regime_advisor.js",
+    "assets/symbol_resolver.js", "assets/feed_engine.js",
     "assets/swing_quant_engine.js",
     "assets/decision_kernel.js",
-    "assets/guanchao_boards_risk.js",
     "assets/coach_daxiao.js",
     "assets/v340_controller.js"
   ].forEach((rel) => {
@@ -81,25 +80,15 @@ async function run() {
     ok(art && typeof art[k] === "string" && art[k].startsWith("data:image/webp;base64,") && art[k].length > 2500, `Nano Banana art '${k}' embedded validly`);
   });
 
-  // Check 24 Eastmoney / Tonghuashun boards across 3 categories
   const SQ = ctx.window.SwingQuantEngine;
   const ds = ctx.window.RAW_DATASET;
-  const RA = ctx.window.LanShuRegimeAdvisor;
+  const RA = { STOCK_ADVISORY: (ctx.window.LanShuFeed || {}).GUIDANCE_LEDGER };
   ok(SQ.VERSION === "4.1.0", "SwingQuantEngine VERSION is 4.1.0");
-  const matrix = SQ.computeThemeRotationMatrix(ds.watchlist, ds.stock_bars, {
-    "002081": { code: "002081", shares: 2000, availableShares: 2000, cost: 4.48 },
-    "000400": { code: "000400", shares: 300, availableShares: 300, cost: 26.29 }
-  }, RA.STOCK_ADVISORY);
-  ok(matrix.length === 24, `Expected 24 sector/concept/style boards, got ${matrix.length}`);
-  ok(matrix.filter((b) => b.category === "industry").length === 10, "10 Shenwan/Eastmoney subdivided industry boards");
-  ok(matrix.filter((b) => b.category === "concept").length === 10, "10 Tonghuashun/Eastmoney hot concept boards");
-  ok(matrix.filter((b) => b.category === "style").length === 4, "4 market style boards");
-  matrix.forEach((b) => {
-    ok(b.members.length >= 3 && typeof b.boardStage === "string", `Board ${b.id} has valid members & stage`);
-  });
+  ok(!SQ.computeThemeRotationMatrix && !SQ.scanAllStocksRisk && !SQ.computeStockRiskAudit, "static board matrix and the duplicate risk scanner are gone from the quant engine");
+  ok(!fs.existsSync(path.join(ROOT, "assets/guanchao_boards_risk.js")), "guanchao_boards_risk.js is deleted");
 
   // Check 6-Dimension Risk Vetting across all 57 stocks
-  const allRisks = SQ.scanAllStocksRisk(ds.watchlist, ds.stock_bars, RA.STOCK_ADVISORY);
+  const allRisks = ctx.window.GuanChaoKernel.riskScan(ds.watchlist, RA.STOCK_ADVISORY);
   ok(allRisks.length === 57, "All 57 stocks vetted by 6-dimension risk engine");
   allRisks.forEach((r) => {
     ok(r.checks.length === 6 && (r.safetyScore === null || (r.safetyScore >= 0 && r.safetyScore <= 100)), `${r.code} has 6 risk dimensions & a score that is either valid or absent`);
@@ -112,18 +101,26 @@ async function run() {
   const rSafe = allRisks.find((r) => r.code === "601088");
   ok(rSt.level === "DANGER" && rReg.level === "DANGER", "ST / regulatory-letter names are DANGER — from the name and the curated record, not from code literals");
   ok(rReg.checks.find((c) => c.dim === "监管与退市红线").evidence.some((e) => /监管工作函/.test(e.text)), "603366's regulatory verdict quotes the supervisory letter");
+  // U14：基本面记录带自己的日期当证据；删掉的「12-09 技术点评」不再让任何股票在「经营指引」一项上不通过
+  const guide = (code) => allRisks.find((r) => r.code === code).checks.find((c) => c.dim === "经营指引" || /指引/.test(c.dim));
+  ok(guide("603366") && guide("603366").status !== "ok" && guide("603366").evidence.some((e) => /2026-11-12/.test(JSON.stringify(e))), "603366's guidance verdict cites the record with its own date (2026-11-12), not the dataset's");
+  ok(guide("688981") && guide("688981").evidence.some((e) => /2026-11-14/.test(JSON.stringify(e))), "688981's guidance verdict cites the dated margin-guidance record");
+  ["300308", "002261", "002242", "603232"].forEach((c) => {
+    const g = allRisks.find((r) => r.code === c) && guide(c);
+    ok(!g || g.status === "unverified", c + ": with no live notices, guidance is UNVERIFIED — the frozen technical opinion no longer fails it");
+  });
   // 旧断言要求 601088 在没有任何实时行情与公告的情况下是 SAFE——那正是「空真绿灯」。V10 起：没有证据 = 未核验。
   ok(rSafe.level === "UNVERIFIED" && rSafe.safetyScore === null && /未核验/.test(rSafe.levelLabel), "a blue chip with no live evidence is UNVERIFIED, never a default green light");
 
   // Check Tactical Chart Lines for 002081 & 000400
   const GC = ctx.window.GuanChaoV400;
-  const pJtl = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "002081"), ds.stock_bars["002081"], { code: "002081", shares: 2000, availableShares: 2000, cost: 4.48 }, RA.STOCK_ADVISORY["002081"]);
+  const pJtl = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "002081"), ds.stock_bars["002081"], { code: "002081", shares: 1000, availableShares: 1000, cost: 4.5 }, RA.STOCK_ADVISORY["002081"]);
   const linesJtl = GC.buildTacticalLines(pJtl, pJtl.px);
-  ok(linesJtl.some((l) => l.key === "rebound_trim") && linesJtl.some((l) => l.key === "cost" && l.price === 4.48) && linesJtl.some((l) => l.key === "hard_stop" && l.price === 4.39), "002081 tactical chart lines include rebound-trim, cost 4.48, hard-stop 4.39");
+  ok(linesJtl.some((l) => l.key === "rebound_trim") && linesJtl.some((l) => l.key === "cost" && l.price === 4.5) && linesJtl.some((l) => l.key === "hard_stop" && l.price === 4.39), "002081 tactical chart lines include rebound-trim, cost 4.48, hard-stop 4.39");
 
-  const pXj = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "000400"), ds.stock_bars["000400"], { code: "000400", shares: 300, availableShares: 300, cost: 26.29 }, RA.STOCK_ADVISORY["000400"]);
+  const pXj = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "000400"), ds.stock_bars["000400"], { code: "000400", shares: 500, availableShares: 500, cost: 26 }, RA.STOCK_ADVISORY["000400"]);
   const linesXj = GC.buildTacticalLines(pXj, pXj.px);
-  ok(linesXj.some((l) => l.key === "t1_trim") && linesXj.some((l) => l.key === "cost" && l.price === 26.29) && linesXj.some((l) => l.key === "dip_buy") && linesXj.some((l) => l.key === "hard_stop" && l.price === 25.37), "000400 tactical chart lines include T1 profit-trim, cost 26.29, dip-buy, hard-stop 25.37");
+  ok(linesXj.some((l) => l.key === "t1_trim") && linesXj.some((l) => l.key === "cost" && l.price === 26) && linesXj.some((l) => l.key === "dip_buy") && linesXj.some((l) => l.key === "hard_stop" && l.price === 25.37), "000400 tactical chart lines include T1 profit-trim, cost 26.29, dip-buy, hard-stop 25.37");
 
   // Check GuanChaoCoach 24 tour lessons + 18 glossary + orb permanent dismiss
   const coach = ctx.window.GuanChaoCoach;

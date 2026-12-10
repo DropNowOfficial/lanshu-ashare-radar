@@ -728,7 +728,7 @@ button, input, select { font-family: inherit; color: inherit; }
 }
 .elder-header {
   position: relative;
-  z-index: 20;
+  z-index: 46;
   background: #9E1B1B;
   color: #FFFDF8;
   padding: 8px 16px;
@@ -1735,45 +1735,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 @media (max-width: 780px) {
   .elder-sub { display: none; }
   .elder-header { flex-wrap: wrap; }
+  .elder-top-actions { flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
   .elder-nav { overflow-x: auto; justify-content: flex-start; }
 }
 
-/* === v3.3.0 News-Driven Regime & Conviction Advisor (Paper + Ink Dual-Theme Safe) === */
-.regime-deck-card{background:var(--panel);border:1px solid var(--rule-strong);border-radius:8px;padding:12px 14px;margin-bottom:12px;}
-.regime-deck-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
-.regime-title-wrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
-.regime-kicker{font-size:12.5px;font-weight:800;color:var(--ink);letter-spacing:.01em;}
-.regime-badge,.sr-badge{font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;border:1px solid transparent;}
-.regime-badge.bull,.sr-badge.bull{background:var(--cinnabar-bg);color:var(--cinnabar);border-color:rgba(189,75,42,.35);}
-.regime-badge.warn,.sr-badge.warn{background:var(--ochre-bg);color:var(--ochre);border-color:rgba(154,99,14,.35);}
-.regime-badge.danger,.sr-badge.danger{background:var(--celadon-bg);color:var(--celadon);border-color:rgba(30,99,75,.35);}
-.regime-badge.indigo,.sr-badge.indigo{background:var(--panel-alt);color:var(--ink-2);border-color:var(--rule-strong);}
-.regime-ts{font-size:12px;color:var(--ink-3);}
-.regime-baskets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px;}
-@media (max-width:900px){.regime-baskets{grid-template-columns:1fr;}}
-.regime-basket{background:var(--panel-alt);border:1px solid var(--rule);border-radius:6px;padding:9px 10px;}
-.rb-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;}
-.rb-name{font-size:12px;font-weight:700;color:var(--ink);}
-.rb-tag{font-size:12px;color:var(--ink-3);border:1px solid var(--rule-strong);border-radius:4px;padding:1px 5px;background:var(--panel);}
-.rb-metrics{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin-bottom:4px;}
-.rb-desc{font-size:12px;line-height:1.45;color:var(--ink-3);}
-.regime-verdict-box{font-size:12px;line-height:1.58;color:var(--ink-2);background:var(--panel-alt);border-left:3px solid var(--cinnabar);padding:8px 10px;border-radius:4px;margin-bottom:9px;}
-.regime-picks-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
-.regime-pick-btn{background:var(--panel-alt);border:1px solid var(--rule-strong);color:var(--ink);font-size:12px;padding:3px 8px;border-radius:5px;cursor:pointer;transition:border-color .15s,background .15s;}
-.regime-pick-btn:hover{border-color:var(--cinnabar);background:var(--panel);}
-.regime-pick-btn em{font-style:normal;color:var(--ink-2);}
-.regime-pick-btn.bull{border-color:rgba(189,75,42,.45);}
-.regime-pick-btn.warn{border-color:rgba(154,99,14,.45);}
-.regime-pick-btn.danger{border-color:rgba(30,99,75,.45);}
-.stock-regime-card{background:var(--panel-alt);border:1px solid var(--rule-strong);border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:12px;line-height:1.52;}
-.stock-regime-card.warn{border-left:3px solid var(--ochre);}
-.stock-regime-card.bull{border-left:3px solid var(--cinnabar);}
-.stock-regime-card.danger{border-left:3px solid var(--celadon);}
-.sr-head{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;}
-.sr-kicker{font-weight:700;color:var(--ink);font-size:12px;}
-.sr-badge{font-size:12px;padding:1px 6px;}
-.sr-action{color:var(--ink);margin-bottom:4px;}
-.sr-body{color:var(--ink-2);font-size:12px;}
-.sr-links{margin-top:5px;font-size:12px;}
-.sr-links a{color:var(--cinnabar);text-decoration:none;font-weight:600;}
-.sr-links a:hover{text-decoration:underline;}

@@ -62,7 +62,7 @@ async function runV32Suite() {
         if (failMode) {
           return { ok: false, provider: "offline", rttMs: rtt, quotes: {} };
         }
-        return { ok: true, provider: "边缘极速L1通道", rttMs: rtt, quotes: { "000400": { code: "000400", price: 26.17 } } };
+        return { ok: true, provider: "边缘极速L1通道", rttMs: rtt, quotes: { "000333": { code: "000333", price: 26.17 } } };
       },
       onResult: (_res, meta) => {
         resultCount++;
@@ -119,7 +119,7 @@ async function runV32Suite() {
   // 3. Subagent 2 Suite B: Monotonic Anti-Regression & 1s Incremental Tick Synthesis (600 assertions)
   {
     let curr = {
-      code: "000400",
+      code: "000333",
       price: 26.15,
       prevClose: 26.00,
       vol: 120000,
@@ -178,14 +178,14 @@ async function runV32Suite() {
     // Pre-open 09:18 packet: open=0, vol=0, high=0, low=0 -> open/high/low/avgPx/outerVol/innerVol MUST be null (never fake prevClose!)
     const preOpenFields = new Array(55).fill("0");
     preOpenFields[0] = "51";
-    preOpenFields[1] = "许继电气";
-    preOpenFields[2] = "000400";
+    preOpenFields[1] = "美的集团";
+    preOpenFields[2] = "000333";
     preOpenFields[3] = "0.00";
     preOpenFields[4] = "26.17";
     preOpenFields[5] = "0.00";
     preOpenFields[6] = "0";
     preOpenFields[30] = "20261209091800";
-    const preParsed = feed.parseTencentQuote("sz000400", preOpenFields.join("~"));
+    const preParsed = feed.parseTencentQuote("sz000333", preOpenFields.join("~"));
     check(preParsed && preParsed.isPreOpen === true, "Pre-open packet must flag isPreOpen=true");
     check(preParsed.price === 26.17 && preParsed.open === null && preParsed.high === null && preParsed.low === null && preParsed.avgPx === null, "Pre-open packet must keep open/high/low/avgPx strictly null");
     check(preParsed.outerVol === null && preParsed.innerVol === null, "Pre-open packet must keep outerVol/innerVol strictly null");
@@ -194,7 +194,7 @@ async function runV32Suite() {
     const liveZeroOuter = new Array(55).fill("0");
     liveZeroOuter[0] = "51";
     liveZeroOuter[1] = "测试股";
-    liveZeroOuter[2] = "000400";
+    liveZeroOuter[2] = "000333";
     liveZeroOuter[3] = "26.10";
     liveZeroOuter[4] = "26.17";
     liveZeroOuter[5] = "26.12";
@@ -209,43 +209,51 @@ async function runV32Suite() {
     liveZeroOuter[33] = "26.12";
     liveZeroOuter[34] = "26.10";
     liveZeroOuter[37] = "65.28"; // 65.28 wan yuan / 25,000 shares = 26.112 -> 26.11
-    const liveParsed = feed.parseTencentQuote("sz000400", liveZeroOuter.join("~"));
+    const liveParsed = feed.parseTencentQuote("sz000333", liveZeroOuter.join("~"));
     check(liveParsed.outerVol === 0 && liveParsed.innerVol === 250, `Legitimate outerVol=0 must stay numeric 0, got ${liveParsed.outerVol}`);
     check(liveParsed.avgPx === 26.11 && liveParsed.hasLiveL1 === true, `Live VWAP must equal 26.11, got ${liveParsed.avgPx}`);
   }
 
   // 5. Subagent 1 & 3 Suite D: Bidirectional lot_engine <-> ashare_ledger Schema & JSON/CSV Import/Export (400 assertions)
   {
+    const demo = require("./fixtures/demo_ledger.js");
     const lotEngineRecord = {
-      code: "000400",
-      name: "许继电气",
+      code: "000333",
+      name: "美的集团",
       totalShares: 300,
       availableShares: 300,
       t1LockedShares: 0,
-      buyCostPoolCents: 788700,
-      netCashOutflowCents: 788700,
+      buyCostPoolCents: 946500,
+      netCashOutflowCents: 946500,
       lots: [
-        { id: "L1", type: "TRADE", side: "BUY", qty: 100, priceCents: 2642, fees: { totalFeeCents: 500 }, netCashCents: -264700, ts: "09:42" },
-        { id: "L2", type: "TRADE", side: "BUY", qty: 100, priceCents: 2615, fees: { totalFeeCents: 500 }, netCashCents: -262000, ts: "10:38" },
-        { id: "L3", type: "TRADE", side: "BUY", qty: 100, priceCents: 2615, fees: { totalFeeCents: 500 }, netCashCents: -262000, ts: "14:22" }
+        { id: "L1", type: "TRADE", side: "BUY", qty: 100, priceCents: 3120, fees: { totalFeeCents: 500 }, netCashCents: -312500, ts: "09:42" },
+        { id: "L2", type: "TRADE", side: "BUY", qty: 100, priceCents: 3150, fees: { totalFeeCents: 500 }, netCashCents: -315500, ts: "10:38" },
+        { id: "L3", type: "TRADE", side: "BUY", qty: 100, priceCents: 3180, fees: { totalFeeCents: 500 }, netCashCents: -318500, ts: "14:22" }
       ]
     };
     const norm = ledger.normalizeHoldingRecord(lotEngineRecord);
-    check(norm.shares === 300 && norm.totalShares === 300 && norm.mwaCostPoolCents === 788700 && norm.lots.length === 3, "lot_engine schema must normalize losslessly");
-    const mt = ledger.computeHoldingMetrics(norm, 26.17, { commRate: 0.00025, waiveMin5: false });
-    check(mt.mwaCostYuan === 26.29 && mt.dilutedCostYuan === 26.29 && mt.breakEvenYuan === 26.32, "Normalized lot_engine XuJi must preserve 26.29 cost & 26.32 break-even");
+    check(norm.shares === 300 && norm.totalShares === 300 && norm.mwaCostPoolCents === 946500 && norm.lots.length === 3, "lot_engine schema must normalize losslessly");
+    const mt = ledger.computeHoldingMetrics(norm, 31.4, { commRate: 0.00025, waiveMin5: false });
+    check(mt.mwaCostYuan === 31.55 && mt.dilutedCostYuan === 31.55 && mt.breakEvenYuan === 31.59, "Normalized lot_engine record must preserve 31.55 cost & 31.59 break-even");
 
     // Export -> Import JSON round-trip
     const exportedJson = ledger.exportPortfolioSnapshot({
       accountKey: "lanshu-master",
       costBasis: "mwa",
       feeConfig: { commRate: 0.00015, waiveMin5: true },
-      holdings: ledger.createDefaultHoldings(),
-      stars: ["000400", "002081"]
+      holdings: demo.masterHoldings(),
+      stars: ["601088", "600519"]
     });
     const reimported = ledger.parsePortfolioImport(exportedJson);
     check(reimported.format === "json" && reimported.costBasis === "mwa" && reimported.feeConfig.waiveMin5 === true, "JSON import must preserve costBasis & feeConfig");
-    check(reimported.holdings.length === 2 && reimported.holdings[1].lots.length === 3 && reimported.holdings[1].mwaCostPoolCents === 788700, "JSON import must preserve all 3 XuJi lots");
+    check(reimported.holdings.length === 3 && reimported.holdings[0].lots.length === 2 && reimported.holdings[0].mwaCostPoolCents === 2281000, "JSON import must preserve both lots and the cost pool of the first demo holding");
+    let emptyExportRefused = false;
+    try {
+      ledger.parsePortfolioImport(ledger.exportPortfolioSnapshot({ accountKey: "lanshu-master", holdings: ledger.createDefaultHoldings(), stars: [] }));
+    } catch (e) {
+      emptyExportRefused = true;
+    }
+    check(emptyExportRefused, "Importing a snapshot with no holdings must be refused instead of silently wiping the ledger");
 
     // CSV broker export lines test (200 randomized rows)
     const csvLines = ["证券代码,证券名称,持股数量,成本价,可卖数量"];
@@ -286,10 +294,12 @@ async function runV32Suite() {
     // /api/portfolio initial seed on acct:lanshu-master
     const g1 = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/api/portfolio?account=lanshu-master"), mockEnv);
     const p1 = await g1.json();
-    check(p1.holdings.length === 2 && p1.holdings[1].code === "000400" && p1.holdings[1].lots.length === 3 && kvStore.has("acct:lanshu-master"), "GET /api/portfolio must seed acct:lanshu-master with 3 XuJi lots");
+    check(Array.isArray(p1.holdings) && p1.holdings.length === 0 && Array.isArray(p1.stars) && p1.stars.length === 0, "GET /api/portfolio on an unseeded ledger must return holdings: [] and stars: []");
+    check(p1.rev === 0 && !kvStore.has("acct:lanshu-master"), "Reading an unseeded ledger must not write to KV and must report rev 0");
 
     // PUT /api/portfolio lossless update
     const putBody = Object.assign({}, p1, {
+      holdings: require("./fixtures/demo_ledger.js").masterHoldings(),
       costBasis: "mwa",
       feeConfig: { commRate: 0.00015, waiveMin5: true }
     });
@@ -299,7 +309,7 @@ async function runV32Suite() {
       body: JSON.stringify(putBody)
     }), mockEnv);
     const putJson = await putResp.json();
-    check(putJson.ok && putJson.rev === 2 && putJson.costBasis === "mwa" && putJson.feeConfig.waiveMin5 === true && putJson.holdings[1].lots.length === 3, "PUT /api/portfolio must increment rev and preserve costBasis, feeConfig & lots");
+    check(putJson.ok && putJson.rev === 1 && kvStore.has("acct:lanshu-master") && putJson.costBasis === "mwa" && putJson.feeConfig.waiveMin5 === true && putJson.holdings.length === 3 && putJson.holdings[0].lots.length === 2 && putJson.holdings[0].mwaCostPoolCents === 2281000, "PUT /api/portfolio must increment rev and preserve costBasis, feeConfig & lots");
 
     // /elder redirect & static asset serving
     const eldResp = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/elder"), mockEnv);
@@ -335,11 +345,15 @@ async function runV32Suite() {
     check(uiJs.includes("inVol=a>=M&&a<=M+I") && uiJs.includes("a>=k&&a<=k+E"), "Crosshair must draw 4th dark subchart axis pill in both minute & kline modes");
 
     // G-ELDER-08 & G-UI-03: 5 no-typing preset chips + import/export + 12-08 coach update
-    ["000877", "688246", "300878", "873593", "603607 国联股份"].forEach((preset) => {
-      check(html.includes(`data-epreset="${preset}"`), `Elder mode must include no-typing preset chip: ${preset}`);
+    const regKeys = Object.keys(feed.REGULATORY_LEDGER);
+    check(regKeys.length >= 4, "The regulatory ledger must supply at least 4 no-typing preset stocks");
+    ["000877", "688246", "300878", "920593"].forEach((preset) => {
+      check(regKeys.includes(preset) && feed.REGULATORY_LEDGER[preset].name, `Regulatory ledger must still cover preset stock: ${preset}`);
     });
+    check(html.includes('id="elderPresetRow"') && !/data-epreset="\d{6}/.test(html), "Elder preset chips must be rendered from the regulatory ledger, not hardcoded in index.html");
+    check(uiJs.includes('data-epreset="${escH(reg[k].code)}"') && uiJs.includes("Object.keys(reg).slice(0,4)"), "terminal_ui.js must render one preset chip per regulatory-ledger stock");
     check(html.includes('id="btnExportPortJson"') && html.includes('id="btnToggleImportPort"'), "Portfolio settings drawer must include JSON/CSV export & import controls");
-    check(coachJs.includes("3,639.59") && coachJs.includes("3,601.14") && coachJs.includes("lotfee:"), "Coach Daxiao must reflect 12-08 close 3,639.59 & 5-yuan min commission lesson");
+    check(!coachJs.includes("3,639.59") && !coachJs.includes("3,601.14") && coachJs.includes("lotfee:"), "Coach Daxiao keeps the 5-yuan min commission lesson and quotes no frozen index level");
   }
 
   const totalAll = 4841 + 5195 + passed32;

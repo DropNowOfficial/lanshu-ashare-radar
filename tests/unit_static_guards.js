@@ -52,7 +52,9 @@ for (const f of shipped) {
 // 评审修补：口令进请求头前必须规范化；冲突草稿按钮在没有草稿时真的隐藏；长辈卡先判破位再夸趋势
 {
   const tu = read("assets/terminal_ui.js");
-  ok(tu.includes("LG.normalizePin(") && !/setItem\(PIN_KEY,\s*pin\.trim\(\)\)/.test(tu), "PIN is normalised before it is stored");
+  const vc = read("assets/vault_client.js");
+  ok(/const pin = LG\.normalizePin\(rawPin\);[\s\S]{0,400}storage\.set\(PIN_KEY, pin\)/.test(vc) && (vc.match(/storage\.set\(PIN_KEY/g) || []).length === 1, "PIN is normalised before it is stored, and stored in exactly one place");
+  ok(!/PIN_KEY|guanchao_admin_pin/.test(tu) && !/PIN_KEY|guanchao_admin_pin/.test(read("assets/vault_view.js")), "only the vault client touches the stored PIN");
   ok(tu.includes("草稿也没能存下"), "a failed draft save is reported, not claimed as saved");
   // 原断言：破位判断排在“趋势健康向上”那句夸奖之前。夸奖整句已删，换成更严的：破位判断仍在最前，其后只能是内核剧本，夸奖句不许再出现。
   const iBreach = tu.indexOf("现价已经低于安心保护价");
@@ -90,15 +92,112 @@ for (const f of shipped) {
     ok(cv.length === 0, f + " draws no canvas text under 12px (found " + cv.slice(0, 2).join(", ") + ")");
   }
 }
+// ---- 启动恢复：依赖先声明后使用，失败不许被吞掉 ----
+{
+  const ui = read("assets/terminal_ui.js");
+  const decl = ui.search(/\bVAULT\s*=[^,;]*window\.GuanChaoVault\b/);
+  const firstUse = ui.search(/\bVAULT\.[a-zA-Z]/);
+  ok(decl >= 0 && firstUse > decl, "terminal_ui declares VAULT before the boot block first uses it (decl " + decl + ", first use " + firstUse + ")");
+  const boot = ui.slice(ui.indexOf('localStorage.getItem("lanshu_pro_stars")'), ui.indexOf('localStorage.getItem("lanshu_pro_stars")') + 4000);
+  const m = boot.match(/&& \(s\.elderMode = !0\)\);\s*\} catch \((\w+)\) \{([^}]*)\}/);
+  ok(m && /throw/.test(m[2]), "the boot-restore catch re-raises instead of swallowing (so every E2E's zero-page-error check sees it)");
+}
 // ---- 适老页不许把写死的旧稿当“今天” ----
 {
   const frozen = ["两市成交超1.55万亿", "今天沪深两市成交额达到", "重磅政策研报", "今日稳步收涨+0.65%", "今日放量大涨+5.23%", "百分之71.38", "恐慌指数21.83", "下跌百分之1.31", "总仓位控制在五成以内", "安心拿着即可", "耐心持有观察"];
-  for (const f of ["assets/terminal_ui.js", "assets/v330_controller.js", "assets/v340_controller.js", "index.html"]) {
+  for (const f of ["assets/terminal_ui.js", "assets/market_desk.js", "assets/v340_controller.js", "index.html"]) {
     const src = read(f);
     const hit = frozen.filter((t) => src.includes(t));
     ok(hit.length === 0, f + " carries no frozen 'today' copy on the elder page (found " + hit.join(" / ") + ")");
   }
-  const strip = read("assets/v330_controller.js");
-  ok(!/\|\|\s*base\.crossMarketBaseline\[/.test(strip.slice(strip.indexOf("function renderElderAntiTrapStrip"), strip.indexOf("// 绑定事件与图表滚轮缩放"))), "elder overseas strip never falls back to archived cross-market numbers");
+  ok(!fs.existsSync(path.join(root, "assets/v330_controller.js")), "the v330 controller (hardcoded ticker bar, archived macro baseline) is gone");
+  for (const f of ["assets/market_desk.js", "assets/macro_auction_engine.js"]) {
+    const src = read(f);
+    ok(!/20\d\d-\d\d-\d\d/.test(src), f + " carries no hardcoded calendar date");
+    ok(!/MACRO_BASELINE|CAUSAL_RULES|crossMarketBaseline|688008/.test(src), f + " carries no archived baseline or single-ticker causal text");
+    ok(!/data-focus-code="\d{6}"|data-jump-code="\d{6}"/.test(src), f + " hardcodes no ticker buttons");
+  }
+  const desk = read("assets/market_desk.js");
+  ok(/temperatureNow\(\)/.test(desk) && !/tempScore/.test(desk), "the top-bar badge and the desk read the one Kernel temperature");
+  ok(!/tempScore/.test(read("assets/terminal_ui.js").slice(read("assets/terminal_ui.js").indexOf("function S(e)"), read("assets/terminal_ui.js").indexOf("function b(e)"))), "the top-bar badge no longer shows the news-count score as a temperature");
+}
+// U11 · 板块题材：写死的 24 板块矩阵和重复的排雷扫描器已删除，页面只画内核 themeBoard 的输出
+{
+  ok(!fs.existsSync(path.join(root, "assets/guanchao_boards_risk.js")), "guanchao_boards_risk.js (static 24-board matrix) is gone");
+  const html = read("index.html");
+  ok(!/guanchao_boards_risk/.test(html), "index.html no longer loads the static board file");
+  const view = html.slice(html.indexOf('id="viewThemes"'), html.indexOf('id="viewMacroAuction"'));
+  ok(view.length > 200 && /id="gcThemeMain"/.test(view) && /id="gcThemeTraps"/.test(view) && /id="gcThemeAll"/.test(view), "the themes view is the live skeleton (mainlines, traps, drawer)");
+  ok(!/\b[0368]\d{5}\b/.test(view) && !/20\d\d-\d\d-\d\d/.test(view), "the themes skeleton carries no stock code and no date");
+  const v340 = read("assets/v340_controller.js");
+  ok(!/data-board-cat|data-board-pick|boardCategory|renderThemesAndAlertsView/.test(v340), "the v340 static board renderer is gone");
+  const sq = read("assets/swing_quant_engine.js");
+  ok(!/THEME_DEFINITIONS|computeThemeRotationMatrix|scanAllStocksRisk/.test(sq), "the quant engine carries no static theme table or duplicate risk scanner");
+  const desk = read("assets/market_desk.js");
+  const themes = desk.slice(desk.indexOf("var th = "));
+  ok(themes.length > 2000 && /core\.themeBoard\(/.test(themes) && !/\b[0368]\d{5}\b/.test(themes) && !/BK\d{4}/.test(themes), "the themes renderer draws Kernel output only: no stock code, no board code literal");
+}
+// U13 · 量化因子三步向导：旧的 v340 实验台、写死的“今日(12-09)”和预设名里的胜率都已删除
+{
+  const html = read("index.html");
+  const view = html.slice(html.indexOf('id="viewQuantLab"'), html.indexOf('id="viewNews"'));
+  ok(view.length > 400 && ["gcLabSteps", "gcLabPick", "gcLabLight", "gcLabHits", "gcLabFactors", "gcLabAnalogs", "gcLabFormula"].every((id) => view.indexOf('id="' + id + '"') > 0), "the lab skeleton has the step bar, three steps and three drawers");
+  ok((view.match(/data-lab-step=/g) || []).length === 3 && /① 选战法/.test(view) && /② 看灯/.test(view) && /③ 进图表定止损/.test(view), "the three-step human bar is in the static markup");
+  ok(!/v340Knn|selNewFactorName|data-factor-preset|RSV20|Alpha|Qlib|github/i.test(view), "no jargon, code names or GitHub links in the lab's static markup");
+  const v340 = read("assets/v340_controller.js");
+  ok(!/v340Knn|data-factor-preset|data-knn-|sessionTrials|renderQuantLabView|scanCustomFactorCombo|matchHistoricalAnalogs/.test(v340), "the v340 controller no longer renders the lab");
+  ok(!/今日\(12-09\)|12-09/.test(v340), "no frozen 'today (12-09)' label");
+  const sq = read("assets/swing_quant_engine.js");
+  const presets = sq.slice(sq.indexOf("var FACTOR_COMBO_PRESETS"), sq.indexOf("function evalFactorRule"));
+  ok(presets.length > 300 && !/实测|胜率|name:/.test(presets), "engine presets are ids and rules only: no baked-in win-rate claim");
+  const labJs = read("assets/quant_lab.js");
+  ok(/core\.labRead\(/.test(labJs) && /scanCustomFactorCombo\(/.test(labJs) && !/20\d\d-\d\d-\d\d/.test(labJs) && !/["'][0368]\d{5}["']/.test(labJs), "the lab renderer draws engine + Kernel output only: no date and no stock code literal");
+  ok(!/winRate\s*[<>]=?\s*\d/.test(labJs) && !/GREEN"\s*:\s*"YELLOW/.test(labJs.replace(/read\.light === "GREEN" \|\| read\.light === "YELLOW"/, "")), "the light is decided in the Kernel, not in the renderer");
+}
+// U14 · 冻结的「12-09 收盘终审」研判板、个股技术点评和写死的优先股票按钮都已删除；
+//       只留两条有出处、有日期的基本面记录，和监管档案放在一起，由内核当作带日期的证据读
+{
+  const fsx = require("fs");
+  const pathx = require("path");
+  ok(!fsx.existsSync(pathx.join(__dirname, "../assets/regime_advisor.js")), "assets/regime_advisor.js is deleted");
+  const html = read("index.html");
+  ok(!/regime_advisor|regimeDecisionDeck|rStockRegimeBox/.test(html), "index.html carries no regime deck, no per-stock regime box, no script tag for them");
+  const assets = fsx.readdirSync(pathx.join(__dirname, "../assets")).filter((f) => /\.(js|css)$/.test(f));
+  const still = assets.filter((f) => /LanShuRegimeAdvisor|STOCK_ADVISORY|regime-deck|stock-regime-card|regimeDecisionDeck|rStockRegimeBox/.test(read("assets/" + f)));
+  ok(still.length === 0, "no asset still refers to the regime advisor or its markup: " + still.join(","));
+  ok(!/regime_advisor/.test(read("scripts/build_elder_standalone.js")), "the standalone build no longer bundles it");
+  const vm = require("vm");
+  const win = {};
+  const ctx = vm.createContext({ window: win, console, setTimeout, clearTimeout, Date, Math, JSON });
+  win.window = win;
+  vm.runInContext(read("assets/symbol_resolver.js"), ctx);
+  vm.runInContext(read("assets/feed_engine.js"), ctx);
+  const G = win.LanShuFeed && win.LanShuFeed.GUIDANCE_LEDGER;
+  const codes = Object.keys(G || {});
+  ok(codes.length >= 1 && codes.length <= 4, "the guidance ledger is a short list of sourced records (" + codes.length + ")");
+  codes.forEach((c) => {
+    const e = G[c];
+    ok(/^(danger|warn)$/.test(e.level) && typeof e.reason === "string" && e.reason.length > 8, c + ": a level and a factual reason");
+    ok(/^20\d\d-\d\d-\d\d$/.test(e.asOf) && Array.isArray(e.sources) && e.sources.length >= 1 && e.sources.every((x) => /^https:\/\//.test(x.url) && x.label), c + ": its own date and at least one linked source");
+    const text = JSON.stringify(e);
+    ok(!/techNote|action|12-0\d|报\d|MA20|箱体|上沿|下沿|追高|抄底|拉黑/.test(text), c + ": no frozen price level, no day-of technical comment, no trading order");
+  });
+}
+// U14 · 页面代码里不再有写死的行情日期：离线时显示的是「内置日线截至 <数据自己的日期>」，
+//       快讯没接上就是空的并标未核验，不再拿 12-08 / 12-09 的旧快讯顶上
+{
+  const news = read("assets/news_engine.js");
+  ok(!/SEED_FLASHES/.test(news) && !/20\d\d-\d\d-\d\d/.test(news) && !/12-0\d/.test(news), "news_engine carries no archived flashes and no date literal");
+  ok(/items:\s*\[\]/.test(news) && /未核验/.test(news), "when every news channel fails the engine returns an empty list marked unverified");
+  const ui = read("assets/terminal_ui.js");
+  const lit = ui.match(/20\d\d-\d\d-\d\d|\b12-0\d\b|\d\d\.\d\d元/g) || [];
+  ok(lit.length === 0, "terminal_ui carries no date literal and no frozen price (" + lit.slice(0, 6).join(",") + ")");
+  ok(/as_of_date/.test(ui), "offline labels read the built-in data's own date");
+  const feed = read("assets/feed_engine.js");
+  ok(!/20\d\d-\d\d-\d\d 收盘核验快照/.test(feed), "feed_engine's offline provider label carries no date literal");
+  const coach = read("assets/coach_daxiao.js");
+  ok(!/\d,\d{3}\.\d\d 点/.test(coach) && !/12-0\d/.test(coach), "coach lectures quote no frozen index level and no frozen day");
+  const html = read("index.html");
+  ok(!/2026-12-0\d|12-0[89]/.test(html), "index.html carries no frozen day");
 }
 console.log("=== STATIC GUARD SUITE PASSED: " + n + " assertions ===");

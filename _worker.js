@@ -254,115 +254,142 @@ function normalizePod(v) {
 return v === POD_VALUE ? POD_VALUE : POD_SWING;
 }
 const LEDGER_LABELS = { "lanshu-master": "主理人实战账本", "family-elder": "外婆/家人关爱账本" };
-function familyPortfolioPayload(account) {
-return {
-schemaVersion: VERSION,
-account,
-label: LEDGER_LABELS["family-elder"],
-rev: 1,
-updatedAt: "2026-12-09T00:00:00.000Z",
-costBasis: "diluted",
-feeConfig: { commRate: 0.00025, waiveMin5: false },
-holdings: [
-{
-code: "688008",
-name: "澜起科技",
-pod: POD_SWING,
-shares: 0,
-totalShares: 0,
-availableShares: 0,
-lockedBuyShares: 0,
-cost: 0,
-bareAvgYuan: 0,
-mwaCostPoolCents: 0,
-buyCostPoolCents: 0,
-cycleBuyCostCents: 0,
-cycleSellNetCents: 0,
-cycleDivNetCents: 0,
-realizedPnlCents: 0,
-symbolUpdatedAt: "2026-12-09T00:00:00.000Z",
-note: "家人代盯持仓 · 股数与成本待登记",
-lots: []
-}
-],
-stars: ["688008"],
-elderMode: true
-};
-}
 function defaultPortfolioPayload(account) {
-if (account === "family-elder") return familyPortfolioPayload(account);
 return {
 schemaVersion: VERSION,
 account,
 label: LEDGER_LABELS[account] || "",
-rev: 1,
-updatedAt: "2026-12-08T18:30:00.000Z",
+rev: 0,
+updatedAt: new Date(Date.now()).toISOString(),
 costBasis: "diluted",
 feeConfig: { commRate: 0.00025, waiveMin5: false },
-holdings: [
-{
-code: "002081",
-name: "金螳螂",
-pod: POD_SWING,
-shares: 2000,
-totalShares: 2000,
-availableShares: 2000,
-lockedBuyShares: 0,
-cost: 4.48,
-bareAvgYuan: 4.48,
-mwaCostPoolCents: 896000,
-buyCostPoolCents: 896000,
-cycleBuyCostCents: 896000,
-cycleSellNetCents: 0,
-cycleDivNetCents: 0,
-realizedPnlCents: 0,
-symbolUpdatedAt: "2026-12-08T17:15:02.701Z",
-note: "默认记忆持仓 · 建筑装饰公装龙头（券商成本锚点 4.48 元）",
-lots: [
-{
-id: "lot-jtl-1",
-ts: "2026-12-05 14:50",
-type: "ANCHOR",
-shares: 2000,
-priceCents: 448,
-feeCents: 500,
-totalCents: 896000,
-note: "初始记忆底仓 2,000 股 @ 4.48 元（含佣金校准锚点）"
-}
-]
-},
-{
-code: "000400",
-name: "许继电气",
-pod: POD_SWING,
-shares: 300,
-totalShares: 300,
-availableShares: 300,
-lockedBuyShares: 0,
-cost: 26.29,
-bareAvgYuan: 26.24,
-mwaCostPoolCents: 788700,
-buyCostPoolCents: 788700,
-cycleBuyCostCents: 788700,
-cycleSellNetCents: 0,
-cycleDivNetCents: 0,
-realizedPnlCents: 0,
-symbolUpdatedAt: "2026-12-08T17:15:02.701Z",
-note: "3笔100股碎单含3×¥5底佣垫高+0.05元/股至26.29元（整笔保本26.32元）",
-lots: [
-{ id: "lot-xj-1", ts: "2026-12-08 09:42", type: "BUY", shares: 100, priceCents: 2642, feeCents: 500, totalCents: 264700, note: "提醒位首笔试错买入（触发¥5保底佣金）" },
-{ id: "lot-xj-2", ts: "2026-12-08 10:38", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "回踩 26.15 元第一笔加仓（触发¥5保底佣金）" },
-{ id: "lot-xj-3", ts: "2026-12-08 14:22", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "回踩 26.15 元第二笔加仓（触发¥5保底佣金）" }
-]
-}
-],
-stars: ["300760", "600941", "601857", "000333", "688981", "688008", "002081", "000400"],
+holdings: [],
+stars: [],
 elderMode: false
 };
 }
+const REGISTRY_ACCOUNT = "__registry";
+const REGISTRY_KEY = "acct:" + REGISTRY_ACCOUNT;
+const LEGACY_ACCOUNTS = Object.keys(LEDGER_LABELS);
 function sanitizeAccountKey(raw) {
 const cleaned = String(raw || "lanshu-master").trim().replace(/[^a-zA-Z0-9_\-]/g, "").slice(0, 48);
 return cleaned || "lanshu-master";
+}
+function yuanOrNull(v) {
+return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1e12 ? Math.round(v) : null;
+}
+function userFromRecord(key, rec) {
+const prof = rec && rec.accountProfile && typeof rec.accountProfile === "object" ? rec.accountProfile : null;
+const holdings = rec && Array.isArray(rec.holdings) ? rec.holdings : [];
+const cents = prof && typeof prof.principalCents === "number" ? prof.principalCents : null;
+const starPerm = prof && prof.permissions && typeof prof.permissions.STAR === "boolean" ? prof.permissions.STAR : null;
+return {
+key,
+label: String((rec && rec.label) || LEDGER_LABELS[key] || key).slice(0, 24),
+capitalYuan: cents === null ? null : yuanOrNull(cents / 100),
+star688: starPerm !== null ? starPerm : holdings.some((h) => h && /^688/.test(String(h.code || "")) && Number(h.shares) > 0),
+elderMode: Boolean(rec && rec.elderMode),
+archived: false,
+createdAt: String((rec && rec.updatedAt) || new Date(Date.now()).toISOString())
+};
+}
+async function discoverAccounts(kv) {
+if (typeof kv.list !== "function") return LEGACY_ACCOUNTS.slice();
+const found = [];
+let cursor;
+for (let page = 0; page < 5; page++) {
+const res = await kv.list(cursor ? { prefix: "acct:", cursor } : { prefix: "acct:" });
+((res && res.keys) || []).forEach((k) => found.push(String(k.name).slice(5)));
+if (!res || res.list_complete || !res.cursor) break;
+cursor = res.cursor;
+}
+return found.filter((k) => k && k !== REGISTRY_ACCOUNT && sanitizeAccountKey(k) === k);
+}
+async function loadRegistry(kv) {
+const raw = await kv.get(REGISTRY_KEY);
+if (raw) {
+try {
+const reg = JSON.parse(raw);
+if (reg && Array.isArray(reg.users)) return reg;
+} catch (_e) {}
+const bad = new Error("registry_corrupt");
+bad.status = 500;
+throw bad;
+}
+const users = [];
+for (const key of await discoverAccounts(kv)) {
+const rec = await eodReadJson(kv, "acct:" + key, null);
+if (rec && typeof rec === "object") users.push(userFromRecord(key, rec));
+}
+const rank = (k) => (LEGACY_ACCOUNTS.includes(k) ? LEGACY_ACCOUNTS.indexOf(k) : LEGACY_ACCOUNTS.length);
+users.sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key));
+const reg = { v: 1, rev: 1, updatedAt: new Date(Date.now()).toISOString(), users };
+await kv.put(REGISTRY_KEY, JSON.stringify(reg));
+return reg;
+}
+function registryView(reg, env, extra) {
+return Object.assign({ ok: true, rev: reg.rev, updatedAt: reg.updatedAt, vaultLock: vaultLockOn(env), users: reg.users }, extra || {});
+}
+function newUserKey(users) {
+for (let i = 0; i < 8; i++) {
+const key = "u-" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
+if (!users.some((u) => u.key === key)) return key;
+}
+return "u-" + Date.now().toString(36) + "zz" + users.length;
+}
+function applyUserFields(user, body, creating) {
+if (body.label !== undefined || creating) {
+const label = String(body.label === undefined || body.label === null ? "" : body.label).trim().slice(0, 24);
+if (!label) return "invalid_label";
+user.label = label;
+}
+if (body.capitalYuan !== undefined) {
+if (body.capitalYuan === null) user.capitalYuan = null;
+else if (yuanOrNull(body.capitalYuan) === null) return "invalid_capital";
+else user.capitalYuan = yuanOrNull(body.capitalYuan);
+}
+if (body.star688 !== undefined) user.star688 = Boolean(body.star688);
+if (body.elderMode !== undefined) user.elderMode = Boolean(body.elderMode);
+if (body.archived !== undefined && !creating) user.archived = Boolean(body.archived);
+return null;
+}
+async function handleUsersApi(request, env) {
+const denied = checkPin(request, env);
+if (denied) return denied;
+const kv = env && (env.PORTFOLIO_KV || env.LEDGER_KV) ? (env.PORTFOLIO_KV || env.LEDGER_KV) : null;
+if (!kv) return jsonResponse({ ok: false, error: "kv_not_bound" }, 503);
+let reg;
+try {
+reg = await loadRegistry(kv);
+} catch (e) {
+return jsonResponse({ ok: false, error: String(e.message || e) }, e.status || 500);
+}
+if (request.method === "GET") return jsonResponse(registryView(reg, env));
+if (request.method !== "POST" && request.method !== "PUT") return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
+let body = null;
+try {
+body = await request.json();
+} catch (_e) {}
+if (!body || typeof body !== "object") return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+if (Number.isFinite(body.baseRev) && body.baseRev < reg.rev) return jsonResponse({ ok: false, error: "rev_conflict", currentRev: reg.rev, baseRev: body.baseRev }, 412);
+const users = reg.users.map((u) => Object.assign({}, u));
+let created = null;
+if (body.op === "create") {
+if (users.length >= 24) return jsonResponse({ ok: false, error: "too_many_users" }, 409);
+const user = { key: newUserKey(users), label: "", capitalYuan: null, star688: false, elderMode: false, archived: false, createdAt: new Date(Date.now()).toISOString() };
+const bad = applyUserFields(user, body, true);
+if (bad) return jsonResponse({ ok: false, error: bad }, 400);
+users.push(user);
+created = user.key;
+} else if (body.op === "update") {
+const user = users.find((u) => u.key === body.key);
+if (!user) return jsonResponse({ ok: false, error: "unknown_user" }, 404);
+const bad = applyUserFields(user, body, false);
+if (bad) return jsonResponse({ ok: false, error: bad }, 400);
+} else return jsonResponse({ ok: false, error: "invalid_op" }, 400);
+const next = { v: 1, rev: reg.rev + 1, updatedAt: new Date(Date.now()).toISOString(), users };
+await kv.put(REGISTRY_KEY, JSON.stringify(next));
+return jsonResponse(registryView(next, env, created ? { created } : {}));
 }
 function isSmallJson(v, maxLen) {
 if (!v || typeof v !== "object") return false;
@@ -482,8 +509,7 @@ return jsonResponse(
 return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) }, 502);
 }
 }
-// 写入口令：只有在环境里配置了 ADMIN_PIN 才生效；没配就和以前一样开放写入。读取始终开放。
-function writeLockOn(env) {
+function vaultLockOn(env) {
 return Boolean(env && typeof env.ADMIN_PIN === "string" && env.ADMIN_PIN.length > 0);
 }
 function safeEqual(a, b) {
@@ -494,11 +520,14 @@ const n = Math.max(a.length, b.length);
 for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
 return diff === 0;
 }
-function checkWritePin(request, env) {
-if (!writeLockOn(env)) return null;
+function pinGiven(request, env) {
+return vaultLockOn(env) && safeEqual(request.headers.get("X-GuanChao-Pin") || "", env.ADMIN_PIN);
+}
+function checkPin(request, env) {
+if (!vaultLockOn(env)) return null;
 const got = request.headers.get("X-GuanChao-Pin");
-if (!got) return jsonResponse({ ok: false, error: "pin_required", hint: "这个部署开启了写入口令，保存持仓需要带 X-GuanChao-Pin" }, 401);
-if (!safeEqual(got, env.ADMIN_PIN)) return jsonResponse({ ok: false, error: "pin_invalid" }, 401);
+if (!got) return jsonResponse({ ok: false, error: "pin_required", vaultLock: true }, 401);
+if (!safeEqual(got, env.ADMIN_PIN)) return jsonResponse({ ok: false, error: "pin_invalid", vaultLock: true }, 401);
 return null;
 }
 async function handlePortfolioApi(request, url, env) {
@@ -506,15 +535,14 @@ const acct = sanitizeAccountKey(url.searchParams.get("account"));
 const primaryKey = "acct:" + acct;
 const legacyAltKey = "portfolio:" + acct;
 const kv = env && (env.PORTFOLIO_KV || env.LEDGER_KV) ? (env.PORTFOLIO_KV || env.LEDGER_KV) : null;
+const denied = checkPin(request, env);
+if (denied) return denied;
+if (acct === REGISTRY_ACCOUNT) return jsonResponse({ ok: false, error: "reserved_account" }, 400);
 if (request.method === "GET") {
 if (!kv) return jsonResponse(defaultPortfolioPayload(acct));
 let raw = await kv.get(primaryKey);
 if (!raw) raw = await kv.get(legacyAltKey);
-if (!raw) {
-const seed = defaultPortfolioPayload(acct);
-await kv.put(primaryKey, JSON.stringify(seed));
-return jsonResponse(seed);
-}
+if (!raw) return jsonResponse(defaultPortfolioPayload(acct));
 try {
 const parsed = JSON.parse(raw);
 return jsonResponse(migratePortfolioRecord(acct, parsed));
@@ -524,8 +552,6 @@ return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }
 }
 }
 if (request.method === "POST" || request.method === "PUT") {
-const denied = checkWritePin(request, env);
-if (denied) return denied;
 let body = null;
 try {
 body = await request.json();
@@ -534,6 +560,7 @@ return jsonResponse({ ok: false, error: "invalid_json" }, 400);
 }
 if (!body || typeof body !== "object") return jsonResponse({ ok: false, error: "invalid_json" }, 400);
 if (body.holdings !== undefined && !Array.isArray(body.holdings)) return jsonResponse({ ok: false, error: "invalid_holdings" }, 400);
+if (body.account !== undefined && body.account !== null && sanitizeAccountKey(body.account) !== acct) return jsonResponse({ ok: false, error: "account_mismatch", account: acct }, 400);
 let prevRev = 0;
 let existingRaw = null;
 let existing = null;
@@ -588,15 +615,15 @@ return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
 }
 async function handleGlobal() {
 const keyMap = {
-"KS11": { key: "KOSPI", yahoo: "%5EKS11", name: "韩国 KOSPI", market: "亚太盘前(08:00开盘)", impactSector: "半导体/存储/AI算力", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
-"SKHYNIX": { key: "SKHYNIX", yahoo: "000660.KS", name: "SK海力士(HBM龙头)", market: "韩国芯片风向标", impactSector: "DDR5/HBM存储芯片链", impactStocks: ["688008 澜起科技", "688981 中芯国际"] },
-"SAMSUNG": { key: "SAMSUNG", yahoo: "005930.KS", name: "三星电子(参考)", market: "韩国芯片风向标", impactSector: "存储与晶圆代工链", impactStocks: ["688008 澜起科技", "688981 中芯国际"] },
-"N225": { key: "N225", yahoo: "%5EN225", name: "日经225", market: "亚太盘前(08:00开盘)", impactSector: "亚太风险偏好/出口制造", impactStocks: ["300750 宁德时代", "002594 比亚迪"] },
-"SOX": { key: "SOX", yahoo: "%5ESOX", name: "费城半导体 SOX", market: "隔夜美股", impactSector: "A股半导体全链条", impactStocks: ["688008 澜起科技", "688981 中芯国际", "002371 北方华创"] },
-"NDX": { key: "NDX", yahoo: "%5ENDX", name: "纳斯达克100", market: "隔夜美股", impactSector: "AI科技/成长股情绪", impactStocks: ["002230 科大讯飞", "300059 东方财富"] },
-"VIX": { key: "VIX", yahoo: "%5EVIX", name: "Cboe VIX 恐慌指数", market: "隔夜波动率", impactSector: "全球权益风险偏好", impactStocks: ["全市场仓位上限参考"] },
-"CN00Y": { key: "A50", yahoo: "FXI", name: "中国大盘ETF/A50风向", market: "海外中国资产", impactSector: "A股大盘权重开盘风向", impactStocks: ["600519 贵州茅台", "601318 中国平安", "600036 招商银行"] },
-"USDCNH": { key: "USDCNH", yahoo: "CNH=X", name: "离岸人民币 USDCNH", market: "外汇实时", impactSector: "北向资金与核心资产", impactStocks: ["600519 贵州茅台", "601318 中国平安"] }
+"KS11": { key: "KOSPI", yahoo: "%5EKS11", name: "韩国 KOSPI", market: "亚太盘前(08:00开盘)", impactSector: "半导体/存储/AI算力" },
+"SKHYNIX": { key: "SKHYNIX", yahoo: "000660.KS", name: "SK海力士(HBM龙头)", market: "韩国芯片风向标", impactSector: "DDR5/HBM存储芯片链" },
+"SAMSUNG": { key: "SAMSUNG", yahoo: "005930.KS", name: "三星电子(参考)", market: "韩国芯片风向标", impactSector: "存储与晶圆代工链" },
+"N225": { key: "N225", yahoo: "%5EN225", name: "日经225", market: "亚太盘前(08:00开盘)", impactSector: "亚太风险偏好/出口制造" },
+"SOX": { key: "SOX", yahoo: "%5ESOX", name: "费城半导体 SOX", market: "隔夜美股", impactSector: "A股半导体全链条" },
+"NDX": { key: "NDX", yahoo: "%5ENDX", name: "纳斯达克100", market: "隔夜美股", impactSector: "AI科技/成长股情绪" },
+"VIX": { key: "VIX", yahoo: "%5EVIX", name: "Cboe VIX 恐慌指数", market: "隔夜波动率", impactSector: "全球权益风险偏好" },
+"CN00Y": { key: "A50", yahoo: "FXI", name: "中国大盘ETF/A50风向", market: "海外中国资产", impactSector: "A股大盘权重开盘风向" },
+"USDCNH": { key: "USDCNH", yahoo: "CNH=X", name: "离岸人民币 USDCNH", market: "外汇实时", impactSector: "北向资金与核心资产" }
 };
 const yahooHeaders = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" };
 const fromYahoo = async (k) => {
@@ -606,7 +633,7 @@ const yr = await fetchWithTimeout(`https://query1.finance.yahoo.com/v8/finance/c
 if (!yr.ok) return null;
 const snap = yahooDailySnapshot(await yr.json());
 if (!snap) return null;
-return Object.assign({ key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks }, snap);
+return Object.assign({ key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector }, snap);
 } catch (_e) {
 return null;
 }
@@ -621,11 +648,11 @@ const j = await r.json();
 const diff = (j && j.data && Array.isArray(j.data.diff)) ? j.data.diff : [];
 if (!diff.length) throw new Error("em_empty");
 const items = diff.map((row) => {
-const meta = keyMap[row.f12] || { key: row.f12, name: row.f14, market: "全球市场", impactSector: "跨市场情绪", impactStocks: [] };
+const meta = keyMap[row.f12] || { key: row.f12, name: row.f14, market: "全球市场", impactSector: "跨市场情绪" };
 const price = typeof row.f2 === "number" ? row.f2 : null;
 const chgPct = typeof row.f3 === "number" ? row.f3 : null;
 const asOf = typeof row.f124 === "number" && row.f124 > 1e9 ? new Date(row.f124 * 1000).toISOString() : null;
-return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, chgBasis: chgPct === null ? null : "prev_daily_close", asOf };
+return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, chgBasis: chgPct === null ? null : "prev_daily_close", asOf };
 });
 // 东财这份列表里没有韩国个股：SK 海力士、三星另从 Yahoo 补，补不到就缺着
 const extra = (await Promise.all(["SKHYNIX", "SAMSUNG"].map(fromYahoo))).filter(Boolean);
@@ -942,7 +969,9 @@ return rec;
 }
 async function eodCollectSymbols(kv) {
 const set = new Set(EOD_CORE);
-for (const acct of Object.keys(LEDGER_LABELS)) {
+const reg = await eodReadJson(kv, REGISTRY_KEY, null);
+const accounts = reg && Array.isArray(reg.users) ? reg.users.map((u) => u.key) : LEGACY_ACCOUNTS;
+for (const acct of accounts) {
 const rec = await eodReadJson(kv, "acct:" + acct, null) || defaultPortfolioPayload(acct);
 const codes = [].concat((rec.holdings || []).map((h) => h && h.code), rec.stars || []);
 codes.forEach((c) => {
@@ -987,10 +1016,14 @@ const meta = { asOf, cron: cron || "manual", total: all.length, attempted: batch
 await kv.put("eod:meta", JSON.stringify(meta));
 return Object.assign({ ok: true }, meta);
 }
-async function handleEod(url, env) {
+async function handleEod(request, url, env) {
 const kv = eodKv(env);
 if (url.pathname === "/api/eod/status") {
-const meta = kv ? await eodReadJson(kv, "eod:meta", null) : null;
+let meta = kv ? await eodReadJson(kv, "eod:meta", null) : null;
+if (meta && Array.isArray(meta.failed) && vaultLockOn(env) && !pinGiven(request, env)) {
+meta = Object.assign({}, meta, { failedCount: meta.failed.length });
+delete meta.failed;
+} else if (meta && Array.isArray(meta.failed)) meta = Object.assign({ failedCount: meta.failed.length }, meta);
 return jsonResponse({ ok: true, kvBound: Boolean(kv), meta, crons: EOD_CRONS });
 }
 const inst = eodResolve(url.searchParams.get("code") || "");
@@ -1120,6 +1153,213 @@ if (last && Array.isArray(last.items) && last.items.length) {
 return jsonResponse(Object.assign({}, last, { stale: true, tried, note: "实时上游均不可用，回放上一次真实取到的快照（时间见 asOf）" }), 200, { "Cache-Control": "public, max-age=10" });
 }
 return jsonResponse({ ok: false, kind: kindParam, items: [], tried, error: "upstream_unavailable" }, 502);
+}
+// ---- /api/market-pulse：当日涨停池 / 炸板池、上一交易日名单 + 批量行情、两融 ----
+// 只给原始行，带来源和时间；溢价率、闷杀率、温度都在前端内核算。取不到的字段给 null，不补数。
+const PULSE_UT = "7eea3edcaed734bea9cbfc24409ed989";
+const PULSE_WALK_BACK = 10;
+function bjParts(ms) {
+const d = new Date(ms + 8 * 3600 * 1000);
+return { date: d.toISOString().slice(0, 10), dow: d.getUTCDay(), minutes: d.getUTCHours() * 60 + d.getUTCMinutes() };
+}
+function prevWeekday(dateStr) {
+let t = Date.parse(dateStr + "T00:00:00Z") - 86400000;
+for (;;) {
+const dow = new Date(t).getUTCDay();
+if (dow !== 0 && dow !== 6) return new Date(t).toISOString().slice(0, 10);
+t -= 86400000;
+}
+}
+function poolHms(v) {
+const num = Number(v);
+if (!Number.isFinite(num) || num <= 0) return null;
+const s = String(Math.round(num)).padStart(6, "0");
+return /^\d{6}$/.test(s) ? s.slice(0, 2) + ":" + s.slice(2, 4) + ":" + s.slice(4, 6) : null;
+}
+async function emLimitPool(kind, dateStr) {
+const u = "https://push2ex.eastmoney.com/getTopic" + kind + "Pool?ut=" + PULSE_UT + "&dpt=wz.ztzt&Pageindex=0&Pagesize=200&sort=fbt:asc&date=" + dateStr.replace(/-/g, "");
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, Referer: "https://quote.eastmoney.com/ztb/detail", Accept: "application/json,text/plain,*/*" } }, 6000);
+if (!r.ok) throw new Error("http_" + r.status);
+const j = await r.json();
+const pool = j && j.data && Array.isArray(j.data.pool) ? j.data.pool : null;
+if (!pool) return null;
+return pool.filter((x) => x && x.c && x.n).map((x) => ({
+code: String(x.c), name: String(x.n),
+pct: numOrNull(x.zdp) === null ? null : Math.round(x.zdp * 100) / 100,
+price: numOrNull(x.p) === null ? null : x.p / 1000,
+firstSealTime: poolHms(x.fbt), lastSealTime: poolHms(x.lbt),
+breakCount: numOrNull(x.zbc), streak: numOrNull(x.lbc),
+industry: x.hybk ? String(x.hybk) : null, sealAmount: numOrNull(x.fund)
+}));
+}
+function boardBand(code, name) {
+const six = String(code || "").replace(/\D/g, "").slice(-6);
+if (/^(688|689|300|301|302)/.test(six)) return 0.2;
+if (/^(8|4|92)/.test(six)) return 0.3;
+if (/ST/i.test(String(name || ""))) return 0.05;
+return 0.1;
+}
+async function sinaLimitScan() {
+const zt = [];
+const zb = [];
+let truncated = false;
+for (let page = 1; page <= 2; page++) {
+const u = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?page=" + page + "&num=80&sort=changepercent&asc=0&node=hs_a";
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, Referer: "https://vip.stock.finance.sina.com.cn/mkt/" } }, 6000);
+if (!r.ok) throw new Error("sina_http_" + r.status);
+const text = (await r.text()).trim();
+let rows;
+try {
+rows = JSON.parse(text);
+} catch (_e) {
+rows = JSON.parse(text.replace(/([{,])\s*([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":'));
+}
+if (!Array.isArray(rows)) throw new Error("sina_bad_payload");
+if (!rows.length) break;
+let lastAtLimit = false;
+for (const x of rows) {
+const code = String((x && x.code) || "");
+const prev = sinaNum(x && x.settlement);
+const px = sinaNum(x && x.trade);
+const high = sinaNum(x && x.high);
+if (!/^\d{6}$/.test(code) || prev === null || px === null || prev <= 0 || px <= 0) continue;
+const limitPx = Math.round(prev * (1 + boardBand(code, x.name)) * 100) / 100;
+const row = { code, name: String(x.name || code), pct: sinaNum(x.changepercent) === null ? null : Math.round(sinaNum(x.changepercent) * 100) / 100, price: px, firstSealTime: null, lastSealTime: null, breakCount: null, streak: null, industry: null, sealAmount: null };
+lastAtLimit = px >= limitPx - 1e-9;
+if (lastAtLimit) zt.push(row);
+else if (high !== null && high >= limitPx - 1e-9) zb.push(row);
+}
+if (page === 2 && lastAtLimit) truncated = true;
+if (rows.length < 80) break;
+}
+return { zt, zb, truncated };
+}
+async function tencentCohortQuotes(codes) {
+const syms = Array.from(new Set(codes.map((c) => toMarketCode(c)).filter(Boolean)));
+const out = {};
+for (let i = 0; i < syms.length; i += 80) {
+const r = await fetchWithTimeout("https://qt.gtimg.cn/q=" + syms.slice(i, i + 80).join(","), { headers: { "User-Agent": BOARD_UA, Referer: "https://gu.qq.com/" } }, 6000);
+if (!r.ok) throw new Error("tencent_http_" + r.status);
+const text = new TextDecoder("gbk").decode(await r.arrayBuffer());
+const re = /v_([a-z]{2})(\d{6})="([^"]*)";/g;
+let m;
+while ((m = re.exec(text)) !== null) {
+const f = m[3].split("~");
+const price = Number(f[3]);
+const prev = Number(f[4]);
+const pct = Number(f[32]);
+if (!Number.isFinite(prev) || prev <= 0 || !Number.isFinite(pct) || !/^\d{14}$/.test(f[30] || "")) continue;
+out[m[2]] = { price: Number.isFinite(price) && price > 0 ? price : null, prevClose: prev, pct, time: f[30] };
+}
+}
+return out;
+}
+async function marginBalance() {
+const u = "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_RZRQ_LSHJ&columns=ALL&source=WEB&sortColumns=DIM_DATE&sortTypes=-1&pageNumber=1&pageSize=2";
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, Referer: "https://data.eastmoney.com/rzrq/total.html" } }, 6000);
+if (!r.ok) throw new Error("http_" + r.status);
+const j = await r.json();
+const rows = j && j.result && Array.isArray(j.result.data) ? j.result.data : [];
+const read = (x) => {
+const date = x && typeof x.DIM_DATE === "string" ? x.DIM_DATE.slice(0, 10) : "";
+const bal = numOrNull(x && x.RZRQYE);
+return isIsoDate(date) && bal !== null && bal >= 3e11 && bal <= 1e13 ? { date, bal } : null;
+};
+const a = read(rows[0]);
+if (!a) return null;
+const b = read(rows[1]);
+return { date: a.date, balanceYi: Math.round(a.bal / 1e7) / 10, chgYi: b ? Math.round((a.bal - b.bal) / 1e7) / 10 : null, source: "东方财富数据中心 · 交易所两融余额" };
+}
+function pulseSectors(zt, zb) {
+const by = new Map();
+const slot = (name) => by.get(name) || (by.set(name, { name, ztCount: 0, zbCount: 0, members: [] }), by.get(name));
+zt.forEach((x) => { if (x.industry) { const s = slot(x.industry); s.ztCount += 1; s.members.push(x); } });
+zb.forEach((x) => { if (x.industry && by.has(x.industry)) by.get(x.industry).zbCount += 1; });
+return Array.from(by.values())
+.sort((a, b) => b.ztCount - a.ztCount || (a.name < b.name ? -1 : 1))
+.map((s) => ({
+name: s.name, ztCount: s.ztCount, zbCount: s.zbCount,
+leaders: s.members.slice().sort((a, b) => (b.streak || 0) - (a.streak || 0) || String(a.firstSealTime || "99") .localeCompare(String(b.firstSealTime || "99"))).slice(0, 3).map((x) => ({ code: x.code, name: x.name, streak: x.streak, firstSealTime: x.firstSealTime }))
+}));
+}
+async function handleMarketPulse(env) {
+const now = Date.now();
+const bj = bjParts(now);
+const kv = eodKv(env);
+const tried = [];
+const weekend = bj.dow === 0 || bj.dow === 6;
+let emUp = true;
+let session = null;
+let sessionNote = "";
+if (weekend) sessionNote = "周末休市，没有当日涨停池。";
+else {
+try {
+const [zt, zb] = await Promise.all([emLimitPool("ZT", bj.date), emLimitPool("ZB", bj.date)]);
+const empty = !zt || !zt.length;
+session = { date: bj.date, source: "eastmoney_zt_pool", degraded: false, note: "", empty, zt: zt || [], zb: zb || [], ztCount: empty ? null : zt.length, zbCount: empty ? null : (zb || []).length };
+if (empty) sessionNote = "今天的涨停池还没有数据（未开盘、刚开盘或休市）。";
+} catch (e) {
+emUp = false;
+tried.push("eastmoney pool " + String(e && e.message ? e.message : e));
+try {
+const s = await sinaLimitScan();
+session = { date: bj.date, source: "sina_hs_a", degraded: true, note: "东财涨停池不可用，改用新浪涨幅榜按各板涨跌幅限制推算；没有连板数、行业和封单金额。" + (s.truncated ? "涨停家数超过榜单长度，实际更多。" : ""), empty: false, truncated: s.truncated, zt: s.zt, zb: s.zb, ztCount: s.zt.length, zbCount: s.zb.length };
+} catch (e2) {
+tried.push("sina hs_a " + String(e2 && e2.message ? e2.message : e2));
+sessionNote = "东财涨停池和新浪涨幅榜都取不到。";
+}
+}
+}
+let prev = null;
+let prevNote = "";
+let d = prevWeekday(bj.date);
+for (let i = 0; i < PULSE_WALK_BACK && !prev; i++, d = prevWeekday(d)) {
+if (emUp) {
+try {
+const zt = await emLimitPool("ZT", d);
+if (zt && zt.length) {
+const zb = (await emLimitPool("ZB", d)) || [];
+prev = { date: d, source: "eastmoney_zt_pool", zt: zt.map((x) => ({ code: x.code, name: x.name })), zb: zb.map((x) => ({ code: x.code, name: x.name })) };
+}
+continue;
+} catch (e) {
+emUp = false;
+tried.push("eastmoney pool " + d + " " + String(e && e.message ? e.message : e));
+}
+}
+const saved = kv ? await eodReadJson(kv, "pulse:cohort:" + d, null) : null;
+if (saved && saved.date === d && Array.isArray(saved.zt) && saved.zt.length) prev = { date: d, source: "kv_cohort", zt: saved.zt, zb: Array.isArray(saved.zb) ? saved.zb : [] };
+}
+if (!prev) prevNote = "上一交易日的涨停 / 炸板名单没有取到" + (emUp ? "。" : "：东财不可用，本站也没有存过。");
+else {
+prev.quotes = {};
+prev.quoteSource = "tencent_l1";
+prev.quoteNote = "";
+try {
+prev.quotes = await tencentCohortQuotes(prev.zt.slice(0, 120).concat(prev.zb.slice(0, 60)).map((x) => x.code));
+} catch (e) {
+tried.push("tencent quotes " + String(e && e.message ? e.message : e));
+prev.quoteNote = "腾讯批量行情没有取到，名单在，今天的涨跌未核验。";
+}
+}
+let margin = null;
+try {
+margin = await marginBalance();
+} catch (e) {
+tried.push("margin " + String(e && e.message ? e.message : e));
+}
+if (kv && session && !session.degraded && !session.empty && bj.minutes >= 15 * 60 + 5) {
+const key = "pulse:cohort:" + session.date;
+try {
+if (!(await kv.get(key))) await kv.put(key, JSON.stringify({ date: session.date, zt: session.zt.map((x) => ({ code: x.code, name: x.name })), zb: session.zb.map((x) => ({ code: x.code, name: x.name })) }));
+} catch (_e) {}
+}
+const failed = !session && !prev && !weekend;
+return jsonResponse(
+{ ok: !failed, version: VERSION, asOf: new Date(now).toISOString(), today: bj.date, session, sessionNote, prev, prevNote, sectors: session && !session.degraded ? pulseSectors(session.zt, session.zb) : [], margin, tried, ...(failed ? { error: "upstream_unavailable" } : {}) },
+failed ? 502 : 200,
+{ "Cache-Control": failed ? "no-store" : "public, max-age=15" }
+);
 }
 // 拥挤度原料：板块成交额 / 两市成交额（上证 + 深成）的逐日比例。分位在前端算，接口只给真实序列。
 async function emDailyAmounts(secid, lmt) {
@@ -1387,11 +1627,12 @@ version: VERSION,
 refreshDefaultMs: 1000,
 defaultPollMs: 1000,
 kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
-writeLock: writeLockOn(env),
+writeLock: vaultLockOn(env),
+vaultLock: vaultLockOn(env),
 assetsBound: Boolean(env && env.ASSETS),
 symbolResolver: GuanChaoSymbols.VERSION,
 podSchema: POD_SWING + "|" + POD_VALUE,
-endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/catalyst", "/api/deals", "/api/flashes"],
+endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/users", "/api/market-pulse", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/catalyst", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
 }
@@ -1400,10 +1641,12 @@ if (path === "/api/search") return handleSearchProxy(url);
 if (path === "/api/portfolio") return handlePortfolioApi(request, url, env);
 if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);
-if (path === "/api/eod" || path === "/api/eod/status") return handleEod(url, env);
+if (path === "/api/users") return handleUsersApi(request, env);
+if (path === "/api/eod" || path === "/api/eod/status") return handleEod(request, url, env);
 if (path === "/api/boards/crowding") return handleBoardCrowding(url);
 if (path === "/api/catalyst") return handleCatalyst(request, url);
 if (path === "/api/boards") return handleBoards(url, env);
+if (path === "/api/market-pulse") return handleMarketPulse(env);
 if (path === "/api/deals") return handleDeals(url);
 if (path === "/api/flashes") return handleFlashes();
 if (path === "/elder" || path === "/elder/") {

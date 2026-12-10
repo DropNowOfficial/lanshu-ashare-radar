@@ -6,7 +6,7 @@
  *   1. 产物只有一个 .html，除腾讯财经 qt.gtimg.cn 外不碰任何主机（妈妈和外婆在国内，海外域名可能打不开）。
  *   2. 没取到行情时只显示 "--"，连不上时明说连不上，绝不把旧数字或编出来的数字当成实时价。
  *   3. 页面里的行情解析、交易所前缀、防雷芯片都来自主站引擎，这里逐项对拍，防止两边漂移。
- *   4. 两笔真实持仓（金螳螂 2,000 股 @ 4.48、许继电气 300 股 @ 26.29）的盈亏算术一分钱都不能错。
+ *   4. 两笔演示持仓（股数与成本是演示假设）的盈亏算术一分钱都不能错。
  *
  * 页面脚本在 vm 沙箱里配一个极小的假 document/window 跑；有 Playwright 时再用真浏览器截图验收。
  * 用法：node tests/unit_elder_standalone.js
@@ -242,7 +242,24 @@ async function run() {
   ok(Array.isArray(mod.OUTPUT_NAMES) && mod.OUTPUT_NAMES[0] === CN_NAME && mod.OUTPUT_NAMES[1] === ASCII_NAME, "exports the two output file names");
 
   const version = fs.readFileSync(path.join(ROOT, "VERSION"), "utf8").trim();
-  const built = mod.buildElderStandalone({ buildTime: PINNED });
+  // 出厂默认不带任何人的持仓：不传 --portfolio 就做出一张“还没登记股票”的空页，而不是内置某个人的仓位
+  const emptyBuilt = mod.buildElderStandalone({ buildTime: PINNED });
+  eq(emptyBuilt.meta.snapshot.holdings.length, 0, "default build embeds no holding");
+  ok(/<p class="note" id="gc-empty">这份文件里还没有登记股票。请让家人用最新的持仓重新制作一份发给您。<\/p>/.test(emptyBuilt.html), "default build tells the elder plainly that no stock is registered yet");
+  ok(!/id="h0-name"/.test(emptyBuilt.html) && !/class="code">\d{6}</.test(emptyBuilt.html), "default build renders no holding card and no stock code");
+  ok(/id="gc-idx-px"[^>]*>--</.test(emptyBuilt.html), "default build still shows the index strip");
+  let emptyPortfolioRefused = false;
+  try {
+    mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [{ code: "600900", name: "长江电力", shares: 0, cost: 27.5 }] } });
+  } catch (e) {
+    emptyPortfolioRefused = /no holding with shares > 0/.test(String(e && e.message));
+  }
+  ok(emptyPortfolioRefused, "an explicit portfolio with nothing held is still refused: a family copy must show something");
+
+  // 下面全套用演示持仓（股数与成本是演示假设；行情与提醒价来自仓库内置日线）
+  const DEMO_PORTFOLIO = { holdings: [{ code: "002081", name: "金螳螂", shares: 3000, cost: 4.58 }, { code: "000400", name: "许继电气", shares: 600, cost: 26.41 }] };
+  const B = (o) => mod.buildElderStandalone(Object.assign({ portfolio: DEMO_PORTFOLIO }, o));
+  const built = mod.buildElderStandalone({ buildTime: PINNED, portfolio: DEMO_PORTFOLIO });
   const html = built.html;
   const meta = built.meta;
   ok(typeof html === "string" && html.length > 5000, "buildElderStandalone returns {html}");
@@ -307,21 +324,22 @@ async function run() {
   // 3. 默认家庭持仓快照：与账本默认持仓逐项一致
   // =========================================================================
   const ledger = require(path.join(ROOT, "assets", "ashare_ledger.js"));
-  const defaults = ledger.createDefaultHoldings();
+  const defaults = DEMO_PORTFOLIO.holdings;
+  eq(ledger.createDefaultHoldings().length, 0, "the shipped ledger default is empty");
   const snap = meta.snapshot;
-  eq(snap.holdings.length, defaults.length, "snapshot embeds every default holding");
+  eq(snap.holdings.length, defaults.length, "snapshot embeds every holding it was given");
   defaults.forEach((d, i) => {
     eq(snap.holdings[i].code, d.code, `holding ${i} code`);
     eq(snap.holdings[i].name, d.name, `holding ${i} name`);
     eq(snap.holdings[i].shares, d.shares, `holding ${i} shares`);
     eq(snap.holdings[i].cost, d.cost, `holding ${i} cost`);
   });
-  eq(JSON.stringify(snap.holdings.map((h) => [h.code, h.name, h.shares, h.cost, h.sym])), JSON.stringify([["002081", "金螳螂", 2000, 4.48, "sz002081"], ["000400", "许继电气", 300, 26.29, "sz000400"]]), "the two real positions are embedded exactly");
+  eq(JSON.stringify(snap.holdings.map((h) => [h.code, h.name, h.shares, h.cost, h.sym])), JSON.stringify([["002081", "金螳螂", 3000, 4.58, "sz002081"], ["000400", "许继电气", 600, 26.41, "sz000400"]]), "the two demo holdings with exchange-prefixed symbols");
   eq(snap.idx.sym, "sh000001", "the index is hard-wired to sh000001");
   ok(/<h3[^>]*id="h0-name"[^>]*>金螳螂 <span class="code">002081<\/span><\/h3>/.test(html), "金螳螂 card heading is server-rendered");
   ok(/<h3[^>]*id="h1-name"[^>]*>许继电气 <span class="code">000400<\/span><\/h3>/.test(html), "许继电气 card heading is server-rendered");
-  ok(/id="h0-shares">2,000 股</.test(html) && /id="h0-cost">4\.48 元</.test(html), "金螳螂 shares and cost are readable even before scripts run");
-  ok(/id="h1-shares">300 股</.test(html) && /id="h1-cost">26\.29 元</.test(html), "许继电气 shares and cost are readable even before scripts run");
+  ok(/id="h0-shares">3,000 股</.test(html) && /id="h0-cost">4\.58 元</.test(html), "金螳螂 shares and cost are readable even before scripts run");
+  ok(/id="h1-shares">600 股</.test(html) && /id="h1-cost">26\.41 元</.test(html), "许继电气 shares and cost are readable even before scripts run");
   ok(/id="h0-px"[^>]*>--</.test(html) && /id="h1-px"[^>]*>--</.test(html) && /id="gc-idx-px"[^>]*>--</.test(html), "prices are '--' in the static markup: no baked-in quote can pose as live");
   ok(!/4\.42|26\.25|3635\.07|3,635\.07/.test(html), "the last close from the static bars is not embedded as a price");
 
@@ -330,12 +348,12 @@ async function run() {
   engineCtx.globalThis = engineCtx.window;
   engineCtx.window.document = engineCtx.document;
   vm.createContext(engineCtx);
-  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/regime_advisor.js", "assets/swing_quant_engine.js", "assets/decision_kernel.js", "assets/guanchao_boards_risk.js"].forEach((rel) => {
+  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/symbol_resolver.js", "assets/feed_engine.js", "assets/swing_quant_engine.js", "assets/decision_kernel.js"].forEach((rel) => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), engineCtx);
   });
   const SQ = engineCtx.window.SwingQuantEngine;
   const ds = engineCtx.window.RAW_DATASET;
-  const RA = engineCtx.window.LanShuRegimeAdvisor;
+  const RA = { STOCK_ADVISORY: (engineCtx.window.LanShuFeed || {}).GUIDANCE_LEDGER };
   snap.holdings.forEach((h, i) => {
     const bars = ds.stock_bars[h.code];
     const plan = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === h.code), bars, { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost }, RA.STOCK_ADVISORY[h.code], { mode: "SWING" });
@@ -349,19 +367,19 @@ async function run() {
     ok(/^\d{4}-\d{2}-\d{2}$/.test(h.plan.asOf), `${h.code} as-of date is an ISO date`);
     ok(html.indexOf('id="h' + i + '-stale"') > 0, `${h.code} has a slot to say the reminder went stale`);
   });
-  eq(snap.holdings[0].plan.stop, 4.17, "金螳螂 stop follows the swing cadence: 7% below the 4.48 cost");
-  eq(snap.holdings[1].plan.stop, 24.45, "许继电气 stop follows the swing cadence: 7% below the 26.29 cost");
-  eq(snap.holdings[0].chips.length + snap.holdings[1].chips.length, 0, "neither real position carries a regulatory chip");
-  ok(!/<li class="chip /.test(html), "default build renders no risk chip");
+  eq(snap.holdings[0].plan.stop, 4.26, "demo A stop follows the swing cadence: 7% below the 4.58 cost");
+  eq(snap.holdings[1].plan.stop, 24.56, "demo B stop follows the swing cadence: 7% below the 26.41 cost");
+  eq(snap.holdings[0].chips.length + snap.holdings[1].chips.length, 0, "neither demo position carries a regulatory chip");
+  ok(!/<li class="chip /.test(html), "the demo build renders no risk chip");
 
   // =========================================================================
   // 4. 可复现构建
   // =========================================================================
-  const again = mod.buildElderStandalone({ buildTime: PINNED });
+  const again = B({ buildTime: PINNED });
   eq(again.html, html, "same inputs + pinned build time → byte-identical html");
-  const asDate = mod.buildElderStandalone({ buildTime: new Date(PINNED) });
+  const asDate = B({ buildTime: new Date(PINNED) });
   eq(asDate.html, html, "buildTime accepts a Date as well as an ISO string");
-  const later = mod.buildElderStandalone({ buildTime: "2027-01-02T03:04:05Z" });
+  const later = B({ buildTime: "2027-01-02T03:04:05Z" });
   const linesA = html.split("\n");
   const linesB = later.html.split("\n");
   eq(linesA.length, linesB.length, "a different build time does not change the line count");
@@ -370,7 +388,7 @@ async function run() {
   ok(/id="gc-build-time"/.test(linesA[diff[0]]) && /BUILD-TIME/.test(linesA[diff[0] - 1]), "…and it is the clearly marked build-time line");
   ok(/datetime="2027-01-02T03:04:05Z">2027-01-02 11:04</.test(linesB[diff[0]]), "build time is rendered in Beijing time (UTC+8)");
   eq(later.meta.snapshot.id, meta.snapshot.id, "snapshot id depends on holdings only, not on build time");
-  throws(() => mod.buildElderStandalone({ buildTime: "not a date" }), /build time/i, "an unparseable build time is rejected");
+  throws(() => B({ buildTime: "not a date" }), /build time/i, "an unparseable build time is rejected");
 
   // =========================================================================
   // 5. CLI：两个文件名、字节一致、打印路径/大小/SHA-256
@@ -378,7 +396,13 @@ async function run() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gc-elder-"));
   try {
     const out1 = path.join(tmp, "a");
-    const r1 = spawnSync(process.execPath, [SCRIPT, "--out", out1, "--build-time", PINNED], { encoding: "utf8" });
+    const demoFile = path.join(tmp, "demo_portfolio.json");
+    fs.writeFileSync(demoFile, JSON.stringify(DEMO_PORTFOLIO));
+    const out0 = path.join(tmp, "empty");
+    const r0 = spawnSync(process.execPath, [SCRIPT, "--out", out0, "--build-time", PINNED], { encoding: "utf8" });
+    eq(r0.status, 0, "CLI without --portfolio exits 0: " + r0.stderr);
+    eq(fs.readFileSync(path.join(out0, CN_NAME), "utf8"), emptyBuilt.html, "CLI without --portfolio writes the empty-state page");
+    const r1 = spawnSync(process.execPath, [SCRIPT, "--portfolio", demoFile, "--out", out1, "--build-time", PINNED], { encoding: "utf8" });
     eq(r1.status, 0, "CLI exits 0: " + r1.stderr);
     const cnPath = path.join(out1, CN_NAME);
     const asciiPath = path.join(out1, ASCII_NAME);
@@ -395,7 +419,7 @@ async function run() {
 
     const out2 = path.join(tmp, "b");
     const env2 = Object.assign({}, process.env, { SOURCE_DATE_EPOCH: String(Date.parse(PINNED) / 1000) });
-    const r2 = spawnSync(process.execPath, [SCRIPT, "--out", out2], { encoding: "utf8", env: env2 });
+    const r2 = spawnSync(process.execPath, [SCRIPT, "--portfolio", demoFile, "--out", out2], { encoding: "utf8", env: env2 });
     eq(r2.status, 0, "CLI honours SOURCE_DATE_EPOCH: " + r2.stderr);
     ok(fs.readFileSync(path.join(out2, ASCII_NAME)).equals(cnBuf), "SOURCE_DATE_EPOCH pins the build exactly like --build-time");
 
@@ -442,6 +466,7 @@ async function run() {
   const distTime = (distBuf.toString("utf8").match(/<time id="gc-build-time" datetime="([^"]+)">/) || [])[1];
   ok(Boolean(distTime), "dist/ output carries its build time");
   const rebuilt = mod.buildElderStandalone({ buildTime: distTime });
+  eq(rebuilt.meta.snapshot.holdings.length, 0, "the committed dist/ copy is the empty default build: nobody's positions ship in the repository");
   ok(Buffer.from(rebuilt.html, "utf8").equals(distBuf), "dist/ is stale relative to scripts/, assets/, data/ or VERSION — run: node scripts/build_elder_standalone.js");
 
   // =========================================================================
@@ -467,7 +492,7 @@ async function run() {
 
   // 交易所前缀：沪市主板 / 科创板 / ETF / B 股、深市、创业板、北交所 92x 与 8x/4x、与指数同号的平安银行
   const prefixCases = [["600519", "sh600519"], ["688008", "sh688008"], ["510300", "sh510300"], ["900901", "sh900901"], ["000001", "sz000001"], ["002081", "sz002081"], ["300750", "sz300750"], ["159915", "sz159915"], ["920593", "bj920593"], ["830799", "bj830799"], ["430047", "bj430047"]];
-  const prefixBuild = mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: prefixCases.map((c, i) => ({ code: c[0], name: "测试" + i, shares: 100, cost: 10 })) } });
+  const prefixBuild = B({ buildTime: PINNED, portfolio: { holdings: prefixCases.map((c, i) => ({ code: c[0], name: "测试" + i, shares: 100, cost: 10 })) } });
   const resolver = require(path.join(ROOT, "assets", "symbol_resolver.js"));
   prefixCases.forEach((c, i) => {
     eq(prefixBuild.meta.snapshot.holdings[i].sym, c[1], `Tencent symbol of ${c[0]}`);
@@ -479,7 +504,7 @@ async function run() {
   ok(/^https:\/\/qt\.gtimg\.cn\/q=sh600519,sh688008,sh510300,sh900901,sz000001,sz002081,sz300750,sz159915,bj920593,bj830799,bj430047,sh000001\?_=\d+$/.test(prefixUrl), "request lists every holding with an explicit prefix and the index last: " + prefixUrl);
   ok(!/[=,]\d{6}(?!\d)/.test(prefixUrl), "no bare 6-digit code is ever sent");
   // 旧北交所代码按主站登记表改写为 920 新码
-  const legacy = mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [{ code: "873593", name: "鼎智科技", shares: 100, cost: 15 }] } });
+  const legacy = B({ buildTime: PINNED, portfolio: { holdings: [{ code: "873593", name: "鼎智科技", shares: 100, cost: 15 }] } });
   eq(legacy.meta.snapshot.holdings[0].code, "920593", "legacy BSE code 873593 is redirected to 920593 like the main app does");
   eq(legacy.meta.snapshot.holdings[0].sym, "bj920593", "…and quoted on bj");
 
@@ -508,7 +533,7 @@ async function run() {
     eq(h.chips[0].plain, reg.elderPlain, `${code} chip text is the ledger's elder wording`);
     ok(risky.html.indexOf(reg.regBadge.replace(/&/g, "&amp;")) > 0, `${code} chip is rendered in its card`);
   });
-  const auditOf = (code) => SQ.computeStockRiskAudit(ds.watchlist.find((w) => w.code === code), ds.stock_bars[code] || [], RA.STOCK_ADVISORY[code]).checks.find((c) => /监管/.test(c.dim));
+  const auditOf = (code) => engineCtx.window.GuanChaoKernel.riskFor(ds.watchlist.find((w) => w.code === code), RA.STOCK_ADVISORY[code] || null).checks.find((c) => /监管/.test(c.dim));
   ["688121", "603366"].forEach((code) => {
     const chk = auditOf(code);
     const h = rh.find((x) => x.code === code);
@@ -533,15 +558,15 @@ async function run() {
   ok(risky.html.slice(cardStart, cardEnd).indexOf('class="plan"') === -1, "…no '告诉家里人' price is invented for it");
 
   // 输入校验
-  throws(() => mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [] } }), /holding/i, "an empty portfolio is rejected");
-  throws(() => mod.buildElderStandalone({ buildTime: PINNED, portfolio: { nope: 1 } }), /holdings/i, "a portfolio without holdings[] is rejected");
-  throws(() => mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [{ code: "abc", name: "x", shares: 1, cost: 1 }] } }), /code/i, "a holding without a 6-digit code is rejected");
-  throws(() => mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [{ code: "600519", name: "a", shares: 100, cost: 1 }, { code: "600519", name: "b", shares: 100, cost: 1 }] } }), /duplicate/i, "duplicate codes are rejected");
-  throws(() => mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [{ code: "399001", name: "深证成指", shares: 100, cost: 1 }] } }), /index|stock/i, "an index cannot be embedded as a holding");
-  throws(() => mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [{ code: "600519", name: "a", shares: 100, cost: 123456 }] } }), /cost/i, "an absurd cost is rejected");
-  const zeroDropped = mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [{ code: "600519", name: "贵州茅台", shares: 0, cost: 1500 }, { code: "601088", name: "中国神华", shares: 100, cost: 40 }] } });
+  throws(() => B({ buildTime: PINNED, portfolio: { holdings: [] } }), /holding/i, "an empty portfolio is rejected");
+  throws(() => B({ buildTime: PINNED, portfolio: { nope: 1 } }), /holdings/i, "a portfolio without holdings[] is rejected");
+  throws(() => B({ buildTime: PINNED, portfolio: { holdings: [{ code: "abc", name: "x", shares: 1, cost: 1 }] } }), /code/i, "a holding without a 6-digit code is rejected");
+  throws(() => B({ buildTime: PINNED, portfolio: { holdings: [{ code: "600519", name: "a", shares: 100, cost: 1 }, { code: "600519", name: "b", shares: 100, cost: 1 }] } }), /duplicate/i, "duplicate codes are rejected");
+  throws(() => B({ buildTime: PINNED, portfolio: { holdings: [{ code: "399001", name: "深证成指", shares: 100, cost: 1 }] } }), /index|stock/i, "an index cannot be embedded as a holding");
+  throws(() => B({ buildTime: PINNED, portfolio: { holdings: [{ code: "600519", name: "a", shares: 100, cost: 123456 }] } }), /cost/i, "an absurd cost is rejected");
+  const zeroDropped = B({ buildTime: PINNED, portfolio: { holdings: [{ code: "600519", name: "贵州茅台", shares: 0, cost: 1500 }, { code: "601088", name: "中国神华", shares: 100, cost: 40 }] } });
   eq(zeroDropped.meta.snapshot.holdings.map((h) => h.code).join(","), "601088", "a sold-out (0 share) record is not shown as a holding");
-  const bareArray = mod.buildElderStandalone({ buildTime: PINNED, portfolio: [{ code: "601088", name: "中国神华", totalShares: 100, cost: 40 }] });
+  const bareArray = B({ buildTime: PINNED, portfolio: [{ code: "601088", name: "中国神华", totalShares: 100, cost: 40 }] });
   eq(bareArray.meta.snapshot.holdings[0].shares, 100, "a bare holdings array and totalShares are accepted");
 
   // =========================================================================
@@ -562,7 +587,7 @@ async function run() {
   eq(env.text("h0-pnl"), "--", "no P&L before the first quote");
   eq(env.text("gc-idx-px"), "--", "no index level before the first quote");
   eq(env.text("gc-status"), "正在取行情，请稍等…", "status says it is loading");
-  eq(env.text("h0-shares"), "2,000 股", "shares shown from the snapshot");
+  eq(env.text("h0-shares"), "3,000 股", "shares shown from the snapshot");
 
   env.deliver({ sz002081: LINE_JTL, sz000400: LINE_XJ, sh000001: LINE_SSE });
   ok(s1.parentNode === null, "script tag is removed after load");
@@ -574,18 +599,18 @@ async function run() {
   ok(/\bdown\b/.test(env.el("h0-px").className) && /\bdown\b/.test(env.el("h0-chg").className), "a fall is green (A-share convention)");
   eq(env.text("h0-time"), "行情时间 15:00:03", "金螳螂 card carries the quote's own timestamp");
   eq(env.text("h0-hl"), "最高 4.63 元，最低 4.36 元", "金螳螂 high / low");
-  eq(env.text("h0-shares"), "2,000 股", "金螳螂 shares");
-  eq(env.text("h0-cost"), "4.48 元", "金螳螂 cost");
-  eq(env.text("h0-mv"), "8,840.00 元", "金螳螂 market value = 2,000 × 4.42");
-  eq(env.text("h0-pnl"), "亏 120.00 元（-1.34%）", "金螳螂 P&L = 2,000 × (4.42 − 4.48) exactly");
+  eq(env.text("h0-shares"), "3,000 股", "金螳螂 shares");
+  eq(env.text("h0-cost"), "4.58 元", "金螳螂 cost");
+  eq(env.text("h0-mv"), "13,260.00 元", "金螳螂 market value = 3,000 × 4.42");
+  eq(env.text("h0-pnl"), "亏 480.00 元（-3.49%）", "金螳螂 P&L = 3,000 × (4.42 − 4.58) exactly");
   ok(/\bdown\b/.test(env.el("h0-pnl").className), "a loss is green");
-  eq(env.text("h0-say"), "今天跌得比较多，没有到需要处理的价格。", "金螳螂 plain-language status (4.42 is above the 4.17 stop)");
+  eq(env.text("h0-say"), "今天跌得比较多，没有到需要处理的价格。", "金螳螂 plain-language status (4.42 is above the 4.26 stop)");
 
   eq(env.text("h1-px"), "26.25", "许继电气 price");
   eq(env.text("h1-chg"), "今天涨 0.08 元（+0.31%）", "许继电气 change in 元 and %");
   ok(/\bup\b/.test(env.el("h1-px").className) && /\bup\b/.test(env.el("h1-chg").className), "a rise is red (A-share convention)");
-  eq(env.text("h1-mv"), "7,875.00 元", "许继电气 market value = 300 × 26.25");
-  eq(env.text("h1-pnl"), "亏 12.00 元（-0.15%）", "许继电气 P&L = 300 × (26.25 − 26.29) exactly");
+  eq(env.text("h1-mv"), "15,750.00 元", "许继电气 market value = 600 × 26.25");
+  eq(env.text("h1-pnl"), "亏 96.00 元（-0.61%）", "许继电气 P&L = 600 × (26.25 − 26.41) exactly");
   eq(env.text("h1-say"), "今天小涨，没有到需要处理的价格。", "许继电气 plain-language status");
 
   eq(env.text("gc-idx-px"), "3,635.07", "上证指数 level");
@@ -608,7 +633,7 @@ async function run() {
   eq(env.text("gc-status"), "行情暂时连不上，显示的是上次的数字（15:00:03）", "failure after success says the numbers are the last ones");
   ok(/\bwarn\b/.test(env.el("gc-status").className), "failure status is amber");
   eq(env.text("h0-px"), "4.42", "last real price stays on screen");
-  eq(env.text("h0-pnl"), "亏 120.00 元（-1.34%）", "last real P&L stays on screen");
+  eq(env.text("h0-pnl"), "亏 480.00 元（-3.49%）", "last real P&L stays on screen");
   ok(env.lastScript().parentNode === null, "failed script tag is removed");
   eq(env.timersOf(5000).length, 1, "polling continues after a failure");
   // 恢复
@@ -617,7 +642,7 @@ async function run() {
   eq(env.text("h0-px"), "4.45", "recovers with the new price");
   eq(env.text("gc-status"), "行情时间 15:00:12 · 腾讯财经", "status goes back to live with the newest quote time");
   ok(!/\bwarn\b/.test(env.el("gc-status").className), "amber is cleared on recovery");
-  eq(env.text("h0-pnl"), "亏 60.00 元（-0.67%）", "P&L follows the new price: 2,000 × (4.45 − 4.48)");
+  eq(env.text("h0-pnl"), "亏 390.00 元（-2.84%）", "P&L follows the new price: 3,000 × (4.45 − 4.58)");
   // 旧时间戳的报文不能把新数字冲掉
   env.runTimer(env.timersOf(5000)[0]);
   env.deliver({ sz002081: LINE_JTL, sz000400: LINE_XJ, sh000001: LINE_SSE });
@@ -642,7 +667,7 @@ async function run() {
   eq(envFail.text("h0-time"), "行情时间 --", "no quote time is invented");
   eq(envFail.text("h0-say"), "还没有取到行情。", "card says there is no quote yet");
   ok(envFail.el("gc-help").hidden === false, "troubleshooting hint appears when nothing ever loaded");
-  eq(envFail.text("h0-shares"), "2,000 股", "holdings stay readable offline");
+  eq(envFail.text("h0-shares"), "3,000 股", "holdings stay readable offline");
   eq(envFail.timersOf(5000).length, 1, "keeps retrying");
   // 超时路径
   const envTimeout = makeEnv(html, { now: T_EVENING });
@@ -760,7 +785,7 @@ async function run() {
   });
 
   // 科创板真实格式报文走完整页面：09:25 集合竞价结果
-  const star = mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [{ code: "688008", name: "澜起科技", shares: 200, cost: 139.5 }, { code: "000001", name: "平安银行", shares: 1000, cost: 11.2 }] } });
+  const star = B({ buildTime: PINNED, portfolio: { holdings: [{ code: "688008", name: "澜起科技", shares: 200, cost: 139.5 }, { code: "000001", name: "平安银行", shares: 1000, cost: 11.2 }] } });
   const envStar = makeEnv(star.html, { now: Date.UTC(2026, 11, 9, 1, 25, 10) });
   eq(envStar.lastScript().src.split("?")[0], "https://qt.gtimg.cn/q=sh688008,sz000001,sh000001", "688 → sh, held 000001 → sz, index → sh000001");
   envStar.deliver({ sh688008: REAL_SAMPLE, sz000001: LINE_PINGAN.replace("20261209150003", "20261209092503"), sh000001: LINE_SSE.replace("20261209150003", "20261209092503") });
@@ -781,16 +806,16 @@ async function run() {
   eq(envPre.text("h1-chg"), "今天还没有成交", "pre-open: no change is claimed");
   ok(!/\b(up|down)\b/.test(envPre.el("h1-pxlbl").className) && !/\b(up|down)\b/.test(envPre.el("h1-px").className), "pre-open: no red/green");
   ok(envPre.el("h1-hl").hidden === true, "pre-open: no high/low");
-  eq(envPre.text("h1-pnl"), "亏 36.00 元（-0.46%）", "pre-open: P&L is on the previous close, 300 × (26.17 − 26.29)");
+  eq(envPre.text("h1-pnl"), "亏 144.00 元（-0.91%）", "pre-open: P&L is on the previous close, 600 × (26.17 − 26.41)");
   eq(envPre.text("h0-pxlbl"), "现在价格", "a normal quote keeps the normal label");
   eq(envPre.text("h0-chg"), "上个交易日跌 0.21 元（-4.54%）", "yesterday's quote next to a pre-open one is not called today");
 
   // 触发提醒价
   const envStop = makeEnv(html, { now: T_CLOSE });
-  envStop.deliver({ sz002081: LINE_JTL.replace("~4.42~", "~4.15~"), sz000400: LINE_XJ.replace("~26.25~", "~29.20~"), sh000001: LINE_SSE });
-  eq(envStop.text("h0-say"), "今天跌停了，已经跌到 4.17 元以下了，请告诉家里人。", "price under the stop level asks to tell the family");
+  envStop.deliver({ sz002081: LINE_JTL.replace("~4.42~", "~4.15~"), sz000400: LINE_XJ.replace("~26.25~", "~29.30~"), sh000001: LINE_SSE });
+  eq(envStop.text("h0-say"), "今天跌停了，已经跌到 4.26 元以下了，请告诉家里人。", "price under the stop level asks to tell the family");
   ok(/\bdanger\b/.test(envStop.el("h0-say").className), "…with the danger tone");
-  eq(envStop.text("h1-say"), "今天涨停了，已经涨到 29.11 元以上了，可以告诉家里人。", "price over the upper level says so");
+  eq(envStop.text("h1-say"), "今天涨停了，已经涨到 29.23 元以上了，可以告诉家里人。", "price over the upper level says so");
   ok(/\bwarn\b/.test(envStop.el("h1-say").className), "…with the amber tone");
   ok(envStop.el("h0-stale").hidden === true, "fresh reminder: no staleness note");
   // 跌停 / 涨停
@@ -826,9 +851,9 @@ async function run() {
     if (r.mvCents !== Number(BigInt(priceCents) * BigInt(shares))) throw new Error(`market value mismatch for ${shares} × ${priceCents / 100}`);
   }
   passed++;
-  eq(api.calcPnl(2000, 4.48, 4.42).cents, -12000, "calcPnl: 金螳螂 −120.00 元");
-  eq(api.calcPnl(300, 26.29, 26.25).cents, -1200, "calcPnl: 许继电气 −12.00 元");
-  eq(api.calcPnl(300, 26.29, 26.25).mvCents, 787500, "calcPnl: 许继电气 market value 7,875.00 元");
+  eq(api.calcPnl(3000, 4.58, 4.42).cents, -48000, "calcPnl: 金螳螂 −480.00 元");
+  eq(api.calcPnl(600, 26.41, 26.25).cents, -9600, "calcPnl: 许继电气 −96.00 元");
+  eq(api.calcPnl(600, 26.41, 26.25).mvCents, 1575000, "calcPnl: 许继电气 market value 15,750.00 元");
   eq(api.calcPnl(100, 0.1 + 0.2, 0.3).cents, 0, "calcPnl is immune to 0.1 + 0.2 float noise");
   eq(api.calcPnl(100, 0, 5).pct, null, "calcPnl: unknown cost gives no percentage");
 
@@ -843,13 +868,13 @@ async function run() {
   ok(envEdit.el("h0-form").hidden === true, "edit form starts closed");
   envEdit.el("h0-edit").fire("click");
   ok(envEdit.el("h0-form").hidden === false, "「改股数和成本」 opens the form");
-  eq(envEdit.el("h0-in-shares").value, "2000", "form is prefilled with current shares");
-  eq(envEdit.el("h0-in-cost").value, "4.48", "form is prefilled with current cost");
+  eq(envEdit.el("h0-in-shares").value, "3000", "form is prefilled with current shares");
+  eq(envEdit.el("h0-in-cost").value, "4.58", "form is prefilled with current cost");
   envEdit.el("h0-minus").fire("click");
-  eq(envEdit.el("h0-in-shares").value, "1900", "big minus button takes 100 shares off");
+  eq(envEdit.el("h0-in-shares").value, "2900", "big minus button takes 100 shares off");
   envEdit.el("h0-plus").fire("click");
   envEdit.el("h0-plus").fire("click");
-  eq(envEdit.el("h0-in-shares").value, "2100", "big plus button adds 100 shares");
+  eq(envEdit.el("h0-in-shares").value, "3100", "big plus button adds 100 shares");
   envEdit.el("h0-in-shares").value = "abc";
   const evBad = envEdit.el("h0-form").fire("submit");
   ok(evBad.defaultPrevented === true, "form submit never navigates");
@@ -871,13 +896,13 @@ async function run() {
   eq(envEdit.text("h0-cost"), "4.50 元", "card shows the edited cost");
   eq(envEdit.text("h0-pnl"), "亏 120.00 元（-1.78%）", "P&L is recomputed: 1,500 × (4.42 − 4.50)");
   eq(envEdit.text("h0-mv"), "6,630.00 元", "market value is recomputed");
-  ok(envEdit.el("h0-edited").hidden === false && /2,000 股/.test(envEdit.text("h0-edited")) && /4\.48/.test(envEdit.text("h0-edited")), "card says it was edited and what the family's numbers were");
+  ok(envEdit.el("h0-edited").hidden === false && /3,000 股/.test(envEdit.text("h0-edited")) && /4\.58/.test(envEdit.text("h0-edited")), "card says it was edited and what the family's numbers were");
   ok(Object.prototype.hasOwnProperty.call(store, KEY), "edit is persisted under the versioned key " + KEY);
   const saved = JSON.parse(store[KEY]);
   eq(saved.v, 1, "stored payload carries the schema version");
   eq(saved.id, snap.id, "stored payload is tied to the embedded snapshot");
   eq(JSON.stringify(saved.edits), JSON.stringify({ "002081": { shares: 1500, cost: 4.5 } }), "stored payload holds only the edit");
-  eq(envEdit.text("h1-shares"), "300 股", "other holdings are untouched");
+  eq(envEdit.text("h1-shares"), "600 股", "other holdings are untouched");
   // 重新打开页面：改动还在
   const envReopen = makeEnv(html, { now: T_CLOSE, storageData: store });
   eq(envReopen.text("h0-shares"), "1,500 股", "edit survives a reload");
@@ -888,15 +913,15 @@ async function run() {
   envReopen.el("h1-in-shares").value = "900";
   envReopen.el("h1-cancel").fire("click");
   ok(envReopen.el("h1-form").hidden === true, "「不改了」 closes the form");
-  eq(envReopen.text("h1-shares"), "300 股", "…without changing anything");
+  eq(envReopen.text("h1-shares"), "600 股", "…without changing anything");
   // 恢复出厂持仓：两次点击确认
   envReopen.el("gc-reset").fire("click");
   eq(envReopen.text("h0-shares"), "1,500 股", "first tap on 恢复出厂持仓 only asks for confirmation");
   ok(envReopen.text("gc-reset").indexOf("再点一次") >= 0, "button asks to tap again");
   envReopen.el("gc-reset").fire("click");
-  eq(envReopen.text("h0-shares"), "2,000 股", "second tap restores the embedded shares");
-  eq(envReopen.text("h0-cost"), "4.48 元", "…and cost");
-  eq(envReopen.text("h0-pnl"), "亏 120.00 元（-1.34%）", "…and P&L");
+  eq(envReopen.text("h0-shares"), "3,000 股", "second tap restores the embedded shares");
+  eq(envReopen.text("h0-cost"), "4.58 元", "…and cost");
+  eq(envReopen.text("h0-pnl"), "亏 480.00 元（-3.49%）", "…and P&L");
   ok(envReopen.el("h0-edited").hidden === true, "edited note disappears");
   ok(!Object.prototype.hasOwnProperty.call(store, KEY), "stored edits are removed");
   eq(envReopen.text("gc-reset"), "恢复出厂持仓", "button label returns");
@@ -908,8 +933,8 @@ async function run() {
   eq(envReopen.text("gc-reset"), "恢复出厂持仓", "an unconfirmed restore quietly cancels");
   // 把数字改回原样 = 没有改动
   envReopen.el("h0-edit").fire("click");
-  envReopen.el("h0-in-shares").value = "2000";
-  envReopen.el("h0-in-cost").value = "4.48";
+  envReopen.el("h0-in-shares").value = "3000";
+  envReopen.el("h0-in-cost").value = "4.58";
   envReopen.el("h0-form").fire("submit");
   ok(!Object.prototype.hasOwnProperty.call(store, KEY) && envReopen.el("h0-edited").hidden === true, "saving the family's own numbers stores no edit");
   // 卖光：0 股
@@ -920,7 +945,7 @@ async function run() {
   eq(envReopen.text("h1-pnl"), "--", "no P&L on an empty position");
   eq(envReopen.text("h1-px"), "26.25", "price is still shown");
   // 家里人发来新文件（快照变了）：以新文件为准，旧改动作废
-  const newer = mod.buildElderStandalone({ buildTime: PINNED, portfolio: { holdings: [{ code: "002081", name: "金螳螂", shares: 1300, cost: 4.48 }, { code: "000400", name: "许继电气", shares: 300, cost: 26.29 }] } });
+  const newer = B({ buildTime: PINNED, portfolio: { holdings: [{ code: "002081", name: "金螳螂", shares: 1300, cost: 4.58 }, { code: "000400", name: "许继电气", shares: 600, cost: 26.41 }] } });
   ok(newer.meta.snapshot.id !== snap.id, "a changed snapshot has a different id");
   const staleStore = {};
   staleStore[KEY] = JSON.stringify({ v: 1, id: snap.id, edits: { "002081": { shares: 1500, cost: 4.5 } } });
@@ -935,7 +960,7 @@ async function run() {
     const bad = {};
     bad[KEY] = raw;
     const e = makeEnv(html, { now: T_CLOSE, storageData: bad });
-    eq(e.text("h0-shares"), "2,000 股", `corrupt stored payload #${i} falls back to the embedded snapshot`);
+    eq(e.text("h0-shares"), "3,000 股", `corrupt stored payload #${i} falls back to the embedded snapshot`);
   });
   // localStorage 不可用（file:// WebView、无痕模式）：退化为仅本次有效
   ["throws", "absent", "quota"].forEach((mode) => {
@@ -946,11 +971,11 @@ async function run() {
     e.el("h0-in-shares").value = "1000";
     e.el("h0-form").fire("submit");
     eq(e.text("h0-shares"), "1,000 股", `edit applies in memory when localStorage is ${mode}`);
-    eq(e.text("h0-pnl"), "亏 60.00 元（-1.34%）", `P&L follows the in-memory edit when localStorage is ${mode}`);
+    eq(e.text("h0-pnl"), "亏 160.00 元（-3.49%）", `P&L follows the in-memory edit when localStorage is ${mode}`);
     ok(/记不住/.test(e.text("h0-edited")), `card warns that this browser will not remember the edit (${mode})`);
     e.el("gc-reset").fire("click");
     e.el("gc-reset").fire("click");
-    eq(e.text("h0-shares"), "2,000 股", `restore works when localStorage is ${mode}`);
+    eq(e.text("h0-shares"), "3,000 股", `restore works when localStorage is ${mode}`);
   });
 
   // =========================================================================
@@ -975,9 +1000,9 @@ async function run() {
   ok(/上证指数，3635\.07 点，今天跌了 4\.37 点，跌幅百分之 0\.12。/.test(all), "index is read naturally: " + said[0].text);
   const jtl = said.filter((u) => u.text.indexOf("金螳螂") === 0)[0];
   ok(Boolean(jtl), "one utterance starts with 金螳螂");
-  eq(jtl.text, "金螳螂，现在 4.42 元，今天跌了 0.21 元，跌幅百分之 4.54。您有 2000 股，成本 4.48 元，现在亏 120 元。没有到需要处理的价格。", "金螳螂 is read with name, price, today's change and P&L");
+  eq(jtl.text, "金螳螂，现在 4.42 元，今天跌了 0.21 元，跌幅百分之 4.54。您有 3000 股，成本 4.58 元，现在亏 480 元。没有到需要处理的价格。", "金螳螂 is read with name, price, today's change and P&L");
   const xj = said.filter((u) => u.text.indexOf("许继电气") === 0)[0];
-  eq(xj.text, "许继电气，现在 26.25 元，今天涨了 0.08 元，涨幅百分之 0.31。您有 300 股，成本 26.29 元，现在亏 12 元。没有到需要处理的价格。", "许继电气 is read with name, price, today's change and P&L");
+  eq(xj.text, "许继电气，现在 26.25 元，今天涨了 0.08 元，涨幅百分之 0.31。您有 600 股，成本 26.41 元，现在亏 96 元。没有到需要处理的价格。", "许继电气 is read with name, price, today's change and P&L");
   ok(envVoice.el("gc-speak").hidden === true && envVoice.el("gc-stop").hidden === false, "while speaking the button turns into stop");
   const cancelsBefore = envVoice.speech.cancelled;
   envVoice.el("gc-stop").fire("click");
@@ -1138,7 +1163,7 @@ async function playwrightSmoke(tmp, mod, files) {
       ok(amber !== "rgba(0, 0, 0, 0)|rgb(28, 25, 21)", `${tag} offline: amber styling is applied (${amber})`);
       eq(await off.page.textContent("#h0-px"), "--", `${tag} offline: price is --`);
       eq(await off.page.textContent("#h1-pnl"), "--", `${tag} offline: P&L is --`);
-      eq(await off.page.textContent("#h0-shares"), "2,000 股", `${tag} offline: holdings still readable`);
+      eq(await off.page.textContent("#h0-shares"), "3,000 股", `${tag} offline: holdings still readable`);
       ok(await off.page.isVisible("#gc-help"), `${tag} offline: troubleshooting hint is visible`);
       ok(off.requested.length >= 1 && off.requested.every((u) => /^https:\/\/qt\.gtimg\.cn\/q=sz002081,sz000400,sh000001\?_=\d+$/.test(u)), `${tag} offline: the only network request is the Tencent quote URL (${off.requested.join(", ")})`);
       await layoutChecks(off.page, tag + " offline");
@@ -1154,7 +1179,7 @@ async function playwrightSmoke(tmp, mod, files) {
       const on = await open(vp, files.defaultHtmlPath, "live", live);
       await on.page.waitForFunction(() => document.getElementById("h0-px").textContent !== "--", null, { timeout: 15000 });
       eq(await on.page.textContent("#h0-px"), "4.42", `${tag} live: price rendered in a real browser`);
-      eq(await on.page.textContent("#h0-pnl"), "亏 120.00 元（-1.34%）", `${tag} live: P&L rendered in a real browser`);
+      eq(await on.page.textContent("#h0-pnl"), "亏 480.00 元（-3.49%）", `${tag} live: P&L rendered in a real browser`);
       eq(await on.page.textContent("#gc-idx-px"), "3,635.07", `${tag} live: index rendered`);
       ok(/^行情时间 .*15:00:03 · 腾讯财经/.test(await on.page.textContent("#gc-status")), `${tag} live: status line`);
       const colors = await on.page.evaluate(() => [getComputedStyle(document.getElementById("h0-px")).color, getComputedStyle(document.getElementById("h1-px")).color]);
@@ -1203,7 +1228,7 @@ async function playwrightSmoke(tmp, mod, files) {
       ok(sawStorage, `${tag} live: the stored edit became visible to a reloaded page within 6 reloads`);
       await on.page.click("#gc-reset");
       await on.page.click("#gc-reset");
-      eq(await on.page.textContent("#h0-shares"), "2,000 股", `${tag} live: restore works in a real browser`);
+      eq(await on.page.textContent("#h0-shares"), "3,000 股", `${tag} live: restore works in a real browser`);
       await on.page.waitForFunction(() => document.getElementById("h0-px").textContent !== "--", null, { timeout: 15000 });
       eq(on.problems.join(" | "), "", `${tag} live: no page errors`);
       if (vp.w === 390 || vp.w === 1440) {
@@ -1270,7 +1295,7 @@ async function playwrightSmoke(tmp, mod, files) {
     const nojsPage = await nojs.newPage();
     await nojsPage.goto(pathToFileURL(files.defaultHtmlPath).href);
     ok(/浏览器/.test((await nojsPage.locator("noscript").allTextContents()).join(" ")), "no-JS: the page says to open it in a browser");
-    eq(await nojsPage.textContent("#h0-shares"), "2,000 股", "no-JS: holdings are still readable");
+    eq(await nojsPage.textContent("#h0-shares"), "3,000 股", "no-JS: holdings are still readable");
     ok(!(await nojsPage.isVisible("#gc-refresh")) && !(await nojsPage.isVisible("#h0-edit")), "no-JS: dead buttons are hidden");
     const pNo = path.join(shotDir, "elder-390x844-nojs.png");
     await nojsPage.screenshot({ path: pNo, fullPage: true });

@@ -69,10 +69,10 @@ const GRANDMA = { code: "688203", name: "海正生材", shares: 3000, availableS
 {
   const flat = core.lifecycle(null);
   ok(flat.state === "FLAT" && flat.shares === 0 && Object.isFrozen(flat), "no holding → FLAT");
-  const jtl = core.lifecycle({ code: "002081", shares: 2000, availableShares: 2000, lockedBuyShares: 0, cost: 4.48, lots: [{ ts: "2026-12-05 14:50", type: "ANCHOR", shares: 2000, priceCents: 448 }] });
-  ok(jtl.state === "HOLD" && jtl.verified === true && jtl.peakShares === 2000 && jtl.soldFractionPct === 0, "002081 (one anchor lot of 2,000) → HOLD");
-  const xj = { code: "000400", shares: 300, availableShares: 300, lockedBuyShares: 0, cost: 26.29, lots: [100, 100, 100].map((s, i) => ({ ts: "2026-12-08 0" + (9 + i) + ":40", type: "BUY", shares: s, priceCents: i ? 2615 : 2642 })) };
-  ok(core.lifecycle(xj).state === "HOLD" && core.lifecycle(xj).path.join(">") === "FLAT>ENTRY>HOLD", "000400 (three settled buys) → HOLD via ENTRY");
+  const jtl = core.lifecycle({ code: "000002", shares: 2000, availableShares: 2000, lockedBuyShares: 0, cost: 4.48, lots: [{ ts: "2026-12-05 14:50", type: "ANCHOR", shares: 2000, priceCents: 448 }] });
+  ok(jtl.state === "HOLD" && jtl.verified === true && jtl.peakShares === 2000 && jtl.soldFractionPct === 0, "000002 (one anchor lot of 2,000) → HOLD");
+  const xj = { code: "000333", shares: 300, availableShares: 300, lockedBuyShares: 0, cost: 31.55, lots: [100, 100, 100].map((s, i) => ({ ts: "2026-12-08 0" + (9 + i) + ":40", type: "BUY", shares: s, priceCents: 3120 + 30 * i })) };
+  ok(core.lifecycle(xj).state === "HOLD" && core.lifecycle(xj).path.join(">") === "FLAT>ENTRY>HOLD", "000333 (three settled buys) → HOLD via ENTRY");
   ok(core.lifecycle(Object.assign({}, xj, { availableShares: 0, lockedBuyShares: 300 })).state === "ENTRY", "everything bought today, nothing sellable yet → ENTRY");
   const part = core.lifecycle(Object.assign({}, xj, { availableShares: 200, lockedBuyShares: 100 }));
   ok(part.state === "HOLD" && part.lockedShares === 100 && /100 股今天买入/.test(part.detail), "an add-on with older sellable shares stays HOLD and reports the locked part");
@@ -168,14 +168,14 @@ const DAY_203 = { d: "2026-12-10", o: 17.2, h: 20.74, l: 17.2, c: 20.74, v: 2212
   ok(p3bar.tag === "BROKEN" && p3bar.anchor.source === "bar" && /26\.27/.test(allText(p3bar)) && p3bar.basis.some((x) => /振幅中点/.test(x)), "bar-only broken board: reclaim line is the range midpoint (27.54+25.00)/2 = 26.27, labelled as such");
   // 4f. 普通持有
   const jtlBars = synthBars("2026-12-09", 80, 4.42, 11, { vol: 0.025, drift: 0.005 });
-  const dj = core.decide({ code: "002081", name: "金螳螂", bars: jtlBars, nowMs: T_NEXT_AUCTION, quote: { px: 4.42, pct: -0.4 }, holding: { code: "002081", shares: 2000, availableShares: 2000, lockedBuyShares: 0, cost: 4.48, lots: [{ ts: "2026-12-05 14:50", type: "ANCHOR", shares: 2000, priceCents: 448 }] } });
+  const dj = core.decide({ code: "000002", name: "万科A", bars: jtlBars, nowMs: T_NEXT_AUCTION, quote: { px: 4.42, pct: -0.4 }, holding: { code: "000002", shares: 2000, availableShares: 2000, lockedBuyShares: 0, cost: 4.48, lots: [{ ts: "2026-12-05 14:50", type: "ANCHOR", shares: 2000, priceCents: 448 }] } });
   const pj = core.playbook(dj);
   const tj = allText(pj);
   ok(pj.status === "OK" && pj.tag === "HOLD" && tj.indexOf(dj.levels.stop.toFixed(2)) >= 0 && tj.indexOf(dj.levels.trim1Low.toFixed(2)) >= 0 && /2,?000 股/.test(tj) && /1,?000 股/.test(tj), "plain holder: stop (sell all 2,000) and first trim (sell 1,000) with exact prices");
   ok(pj.lines.every((l) => /\d+\.\d\d/.test(l.when)) && !BANNED.test(tj), "every condition carries a price; no clichés");
   // 4f2. 止损已经被收盘确认跌破、当下又不在盘中：剧本说下一交易日开盘怎么做，不能再写“今天收盘”
-  const deep = { code: "002081", shares: 2000, availableShares: 2000, lockedBuyShares: 0, cost: 5.2, lots: [{ ts: "2026-12-01 14:50", type: "ANCHOR", shares: 2000, priceCents: 520 }] };
-  const dB = core.decide({ code: "002081", name: "金螳螂", bars: jtlBars, nowMs: T_NEXT_AUCTION, quote: { px: 4.42, pct: -0.4 }, holding: deep });
+  const deep = { code: "000002", shares: 2000, availableShares: 2000, lockedBuyShares: 0, cost: 5.2, lots: [{ ts: "2026-12-01 14:50", type: "ANCHOR", shares: 2000, priceCents: 520 }] };
+  const dB = core.decide({ code: "000002", name: "万科A", bars: jtlBars, nowMs: T_NEXT_AUCTION, quote: { px: 4.42, pct: -0.4 }, holding: deep });
   const pB = core.playbook(dB);
   const lastC = jtlBars[jtlBars.length - 1].c;
   ok(dB.plan.state === "STOP_BREACH" && lastC < dB.levels.stop && !dB.live, "precondition: the last closed bar (" + lastC.toFixed(2) + ") is under the stop (" + dB.levels.stop.toFixed(2) + ") and no session is running");

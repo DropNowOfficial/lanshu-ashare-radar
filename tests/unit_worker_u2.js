@@ -113,7 +113,7 @@ const sinaBody = () => JSON.stringify(DAYS.map((d, i) => ({ day: d, open: String
     const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
     for (let i = 0; i < 200; i++) {
       tencent = modes[Math.floor(rnd() * modes.length)];
-      const r = await get("code=sz000034&count=60");
+      const r = await get("code=sz000651&count=60");
       if (r.status !== 200 || !r.j || !r.j.ok || r.j.bars.length !== 60) bad++;
       if (r.j && r.j.degraded) degraded++;
     }

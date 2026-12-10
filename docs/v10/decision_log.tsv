@@ -93,3 +93,41 @@ ts	unit	decision	why	evidence	result
 2026-12-10T09:38:31Z	U8	Final: fixed 隔夜传导标题的颜色和旁边的涨跌色反着来	偏强 +2.8% 用的是「安全绿」，而同一栏每条腿的 +3.3% 是涨红；A 股读者会把绿读成跌（零冲突信号）。标题改为跟行情色走：偏强用涨色，偏弱用跌色，没有方向用灰	assets/brief_view.js leadCls ; assets/brief.css:14-15 ; tests/unit_tonight_brief.js 第 8d 节 ; tests/e2e/brief_flow.js 比对实际算出的颜色	先红后绿，brief_flow 51
 2026-12-10T09:38:31Z	U8	Ruling：收盘后不自动重取日线；页面开着跨过收盘时，价位沿用上一根已收盘日线，重新打开页面才更新	主理人的用法是美东晚上（A 股开盘前）打开，这时取到的全是已收盘日线；盘中自动重取会让价位在一天里变一次，和「价位只在收盘后变」的契约相抵。代价若错：收盘后一直不刷新的页面，买入区和减仓位是前一天的（止损同理）	assets/terminal_ui.js T() 每只票每次会话取一次 ; U1 同名裁决	维持，写入最终报告
 2026-12-10T09:41:34Z	U8	门禁（上线后三处修补之后，在最终代码上再跑一遍）	第二次推 main 之前，每一道门禁重新实测	tests/run_all.js ; tests/e2e/{brief_flow,tutorial_targets,elder_honesty,stop_replay --polls 200,style_audit --all --gate}.js ; scripts/sync_worker.js --check ; scratchpad/prod/{replay_ledger.mjs,live_ledger_page.js}	ALL 33 SUITES PASSED；brief_flow 51、tutorial_targets 112、elder_honesty 26、STOP REPLAY PASSED、style_audit 66 个状态 <12px 全为 0、sync_worker 通过、长辈单文件 936、账本回放与真实账本页面检查通过
+2026-12-10T13:10:13Z	U9	出厂默认持仓清空（worker/ledger/terminal_ui/account_risk_os/elder 单文件）	公开仓库不能带任何人的仓位；默认值就是数据泄漏	unit_no_personal_data 168 断言；严格模式（读私有账本）只剩 U10/U11 待删的两个旧文件	保留
+2026-12-10T13:10:13Z	U9	GET 缺失账本不再写 KV，默认 rev=0	读操作不该有副作用；否则打错账号也会在目录里长出一个用户	unit_worker_v10 / unit_worker_u0 / unit_worker_vault / stress_v320 相应断言	保留；代价：若有旧前端依赖首读播种则首存才落库
+2026-12-10T13:10:13Z	U9	删除 swing_quant_engine 里“≥1000 股至少减 600 股”的硬下限	这是按某一笔 2000 股仓位调出来的补丁：1000 股会被建议减 60%	stress_test_v340：1000 股 → 300~400 股（先红后绿）	保留
+2026-12-10T13:10:13Z	U9	守卫按形状判定 + 环境变量严格模式，不在仓库里列真实代码	把真实代码写进守卫本身就是再泄漏一次	GUANCHAO_PRIVATE_LEDGER 严格扫描抓到 terminal_ui 里一段带真实分笔价的提示并已删除	保留
+2026-12-10T13:10:13Z	U9	旧测试改用合成账本夹具（tests/fixtures/demo_ledger.js），“默认=某人仓位”的断言换成“默认为空/已有记录原样返回”	不变量②；断言只增不减	run_all 36 套全绿；account_risk_os 2830、order_planner 1225、elder_standalone 945	保留
+2026-12-10T13:10:13Z	U9	长辈单文件默认产物改为“还没登记股票”空页；--portfolio 才嵌入持仓	dist/ 入库，不能带仓位	unit_elder_standalone：空页断言先红后绿；显式空持仓仍拒绝	保留
+2026-12-10T13:21:51Z	U9	启动恢复块里金库句柄先声明后使用；启动 catch 改为异步重抛	空 catch 吞掉了 TDZ 报错：本机缓存持仓、费率、#/elder 全部静默失效，只有 E2E 才看得出来	tests/e2e/elder_honesty.js RED→GREEN 26；unit_static_guards 548	已修；加静态守卫
+2026-12-10T13:21:51Z	U9	用户目录里的长辈大字开关：切换用户时双向生效，启动载入目录时只开不关	显式打开 #/elder 的人不该被目录里的默认值踢回专业版	tests/e2e/elder_honesty.js 26	采纳
+2026-12-10T13:31:45Z	U9	长辈叮嘱四行由内核 elderNote 生成：价位只取剧本/跟踪线，缩写走翻译表，带英文缩写的快讯标题不贴	零英文缩写与零伪造同时成立：不改写别人的标题，只挑能原样贴的那条	tests/unit_elder_note.js 25；tests/e2e/vault_flow.js A5（剪贴板=预览=4 行）	采纳
+2026-12-10T13:31:45Z	U9	切换器移到顶栏本体并在长辈大字页头加第三个挂载点	简洁模式下 .top-controls 折叠在菜单里，切换要两次点击；切到开了大字的用户后顶栏消失，回不来	vault_flow: 顶栏按钮可见、大字页切换器可见并可切回	采纳
+2026-12-10T13:31:45Z	U9	口令服务器首屏不弹窗：横幅 + 输入口令按钮	calm：陌生访客看到的是说明而不是被拦住的输入框；主人一次点击即可	vault_flow B：LOCKED、无 #gcPinInput、点击后出现	采纳
+2026-12-10T13:31:45Z	U9	锁定这台设备同时清掉最近浏览、上次查看、自选、冲突草稿、双舱状态	E2E 抓到锁定后 guanchao_recent_v1 里还留着持仓代码	unit_vault_client 40（RED→GREEN）；vault_flow B 本机存储无口令无持仓代码	已修
+2026-12-10T13:31:45Z	U9	演示账本成本按分比较	客户端保存时成本取到分；两份线上账本私下核过：成本超过两位小数的持仓 0 只，所以对真实数据无损	node 一行脚本只输出计数；vault_flow 分笔逐字段相等	采纳；U14 再做整本回放
+2026-12-10T14:05:04Z	U10	Delete v330_controller.js outright; desk is a new module that only renders Kernel outputs	The old controller mixed a hardcoded ticker bar, an archived macro baseline and chart bindings; patching it would keep three sources of truth	tests/e2e/auction_desk.js 43 assertions; unit_static_guards 556	kept
+2026-12-10T14:05:04Z	U10	Auction trail is recorded by the Kernel on every quote batch, not by the view	Cancel-trap needs pre-09:20 samples even if the desk was not open at 09:18; closing deviation needs pre-14:57 samples	unit_market_page.js: trap detected from recorded trail, not claimed without samples, yesterday's samples dropped	kept
+2026-12-10T14:05:04Z	U10	Search-add is optimistic and rolls back when the quote cannot be attached	A ghost row with no quote is worse than no row; KV stars must not keep a symbol the page cannot price	auction_desk.js: add 688008 → PUT stars contains it; add 603288 (no kline) → rolled back	kept
+2026-12-10T14:05:04Z	U10	Starred symbols outside the bundled pool are hydrated like holdings	Found by the desk E2E: a KV star not in the 57-stock pool never got a quote on a fresh device	auction_desk.js stale-quote row assertion RED→GREEN	kept
+2026-12-10T14:05:04Z	U12	Top-bar badge = Kernel temperature; news-count score relabelled '快讯多空比'	Two numbers both called temperature contradicted each other (51 vs 62 vs news 50)	auction_desk.js: badge text equals card score; no second temperature on page	kept
+2026-12-10T14:05:04Z	U12	Delete computeOfficialCnSentiment / US_FAMOUS_SENTIMENT / v340 S() instead of dating them	They were 2026-12-08/09 archives presented as today; invariant 6 forbids it	stress_test_v340 asserts they are gone; static guard bans date literals in desk + engine	kept
+2026-12-10T14:05:04Z	U12	Elder strip rebuilt from live Kernel outputs; overseas tickers spelled out in Chinese	The strip showed an archived Buffett indicator and retail-heat score; elders read zero English	elder_honesty.js: no 存档, no Latin letters, verified moves shown	kept
+2026-12-10T14:18:53Z	U11	删除 guanchao_boards_risk.js 整个文件（24 板块静态矩阵 + 重复排雷扫描），板块页改画内核 themeBoard	静态成员表不会随资金变化，且它给量化引擎打猴子补丁（VERSION、scanAllStocksRisk）	tests/unit_theme_board.js 32；tests/e2e/themes_live.js 34；stress_test_v400 199	删除 559 行；viewThemes 冷启动 12 个节点，带数据 122 个
+2026-12-10T14:18:53Z	U11	主线 = 主力净流入为正且板块在涨，按净流入排前 5；陷阱 = 炸板率≥40%（炸板≥2）/ 涨≥1% 而净流出 / 60 日拥挤度>90	三条规则都能用上游原始行当场复算，理由带数字	unit_theme_board 规则各一条断言	阈值是经验值，未做历史回测
+2026-12-10T14:18:53Z	U11	拥挤度只给两张榜上的板块和成交额前 4 的板块现算，其余在抽屉里点“算一下”	100 个板块全算要 100 次上游请求，会被限流；没算的写未核验	themes_live：6 次请求，点一下 +1	首屏请求数从 100 降到 6
+2026-12-10T14:18:53Z	U11	涨停名单来自备用源（不带行业）时，板块封板/炸板家数为 null 并写明原因	否则每个板块都会读成“封 0 · 炸 0”，是假数	unit_theme_board §6 RED→GREEN	备用源下不出炸板率陷阱
+2026-12-10T14:18:53Z	U11	也是陷阱的主线板块，结论写出实际命中的规则	截图发现拥挤陷阱被写成“等炸板率降下来”	unit_theme_board RED→GREEN	verdict 带命中规则名与数值
+2026-12-10T14:29:33Z	U13	量化页重做为三步条：① 选战法 ② 看灯 ③ 进图表定止损；删除 v340 实验台渲染（A()/T() 与全部事件分支）	旧页先摆公式和英文代号，用户要先懂因子才能用；现在先给结论，公式收抽屉	tests/unit_quant_lab.js 55；tests/e2e/quant_lab.js 39	v340_controller 1286→965 行；遗留四文件累计删除 59.8%
+2026-12-10T14:29:33Z	U13	灯在内核判：绿 = 三道检验全过且 5 日扣费净胜率≥55%；红 = 任一检验不过、或净胜率<50%、或中位数≤0；无样本 = 未核验灰灯	灯必须同时看过拟合和扣费后是否赚钱；9 次样本 78% 胜率仍是红灯	unit_quant_lab §3 七种情形	55% / 50% 是经验阈值，未做敏感性分析
+2026-12-10T14:29:33Z	U13	引擎预设删掉 name/desc（含写死的“实测5日胜率60%/10日67%”），大白话名称由内核给	写死的胜率是伪造的实时结论；真实数字每次由引擎现算	unit_static_guards U13 段	预设只剩 id + rules
+2026-12-10T14:29:33Z	U13	命中名单写明日线日期，日期不是今天就明说“不是今天的实时盘面”；每只票标“实时价 / 某日收盘价”	旧页写死“今日(12-09)”	quant_lab E2E 第 4 段	数据日期来自数据集与每只票最后一根日线
+2026-12-10T14:29:33Z	U13	统计只在进入页面和用户改条件时重算，不随行情每跳重画	一次扫全池历史样本；每秒重画会卡，也会打断正在填的输入框	quant_lab.js ensure()	行情跳动零重算
+2026-12-10T15:12:37Z	U14	删除 assets/regime_advisor.js（冻结的 12-09 研判板、个股技术点评、写死的优先股票按钮），只留两条有出处有日期的基本面记录并入 feed_engine 的 GUIDANCE_LEDGER	新闻页还显示「2026-12-09 收盘终审」研判板，图表侧栏还显示 12-09 的个股点评和固定价位；4 只股票仅凭冻结的技术点评被永久否决买入	tests/unit_static_guards.js U14 块；stress_test_v400 +6；条件单套件否决数 7→5	−408 行 JS、−39 行 CSS、−2 个 DOM 挂载点；VETO_TRAP 7→5
+2026-12-10T15:21:53Z	U14	150步混沌猴子（3视口×50步，带种子可复现）	手写用例只走我想得到的路；随机序列才会撞出切换/锁定/竞价/抽屉的组合缺陷	tests/e2e/chaos_monkey.js · docs/v10/evidence/chaos_monkey.txt	查出4个真缺陷并已修：长辈版锁定无解锁入口、锁定后图表仍停在持仓、手机长辈版横向溢出、锁定瞬间在途请求把状态翻回已解锁
+2026-12-10T15:21:53Z	U14	所有E2E把 console error 也算页面错误	固定时钟下定时器里抛的异常不会触发 pageerror，原监听是空真	tests/e2e/page_errors.js · 混沌猴子金丝雀	10个E2E共用 watchErrors，金丝雀注入异常可被捕获
+2026-12-10T15:21:53Z	U14	KV 账本回放：Worker 层 + 页面层两级	无损要逐字段证明，不能只比持仓数量	tests/unit_kv_replay.js · tests/e2e/ledger_replay.js · 私有账本经环境变量本地回放	合成与两份线上账本副本均逐字段一致；412/409 行为不变
+2026-12-10T15:21:53Z	U14	快讯存档移出页面代码，离线时显示空+未核验	不变量⑥：旧日期存档不得充当今日盘面	assets/news_engine.js · tests/fixtures/news_flashes_20261208.js · unit_static_guards	13条存档快讯只留作测试夹具；terminal_ui.js 不再含任何日期字面量
+2026-12-10T15:21:53Z	U14	事件日历按 until 自动过期；内置日线标签由数据集日期推导	写死的日期每过一天就多一处谎言	assets/feed_engine.js EVENT_CALENDAR · terminal_ui.js SNAP_LABEL	过期事件自动消失；标签随数据集变
+2026-12-10T18:20:56Z	U14	前后对比截图按「页面账本正好是合成账本」把关	按名字缺席把关会把公开行情榜单也拦下，而遮盖又会让人从位置反推	docs/v10/screens/v10_1（11 张，基线 f23aee7 对当前）	七个页面节点 5764→2144、文字 38681→12432；12-08/12-09 冒充今天的字样清零
+2026-12-10T18:20:56Z	U14	门禁（最终代码重跑）	发布条件：全部为绿才推 main	run_all 45 套 61132 断言 · mutation 33/33 · chaos 150 步 31/31 · style_audit 88 次渲染 · 8 个 E2E · KV 回放两级 · sync_worker --check	全绿

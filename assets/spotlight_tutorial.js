@@ -82,33 +82,33 @@
     },
     // ---- 第二阶（6 步）----
     {
-      id: "s2_box", stage: 2, view: "viewChart", target: "#gcChartActionBanner", stock: "002081", mode: "kline",
+      id: "s2_box", stage: 2, view: "viewChart", target: "#gcChartActionBanner", stock: "@first", mode: "kline",
       title: "20 日箱体 + ATR14 波动带",
       body: "全站只用一套尺子：MA20 是近 20 天的平均成本，ATR14 是这只股票平常一天的波动幅度。买入区在 MA20 一带；止损放在 MA20 下方约 2.2 倍日均波幅，只看收盘价；第一减仓位至少在成本上方 8%。止损和减仓位之间很宽，价格在里面怎么晃都不用操作。这一行横幅就是把结论写成一句话，右侧可在「波段」和「短线」两档之间切换。",
     },
     {
-      id: "s2_rail", stage: 2, view: "viewChart", target: "#chartStage", stock: "002081", mode: "kline",
+      id: "s2_rail", stage: 2, view: "viewChart", target: "#chartStage", stock: "@first", mode: "kline",
       title: "右侧战术标尺：四条线",
       body: "图表右边的窄栏列出四类价位：▲ 买入区（可以分批买的区间）、● 持仓成本、▼ 减仓位（到了先卖一部分）、✕ 止损线（收盘跌破就执行）。主图里只留细虚线，文字全部放在标尺栏，不压 K 线。几条线挤在一起时会收成短标签，鼠标移到标尺栏上展开。",
     },
     {
-      id: "s2_minute", stage: 2, view: "viewChart", target: "#chartModeGroup", stock: "002081", mode: "kline",
+      id: "s2_minute", stage: 2, view: "viewChart", target: "#chartModeGroup", stock: "@first", mode: "kline",
       title: "动手：切到「分时」",
       body: "日 K 看的是这几周的位置，分时看的是今天盘中离各条线还有多远。离得远的线不会硬塞进分时图把走势压扁，而是在图的上下边缘用一个小标签告诉你方向和距离。",
       task: { selector: MINUTE_BTN, hint: "请亲手点击高亮框里的【分时】按钮（专业布局里叫【实时分时】）。" },
     },
     {
-      id: "s2_caseA", stage: 2, view: "viewChart", target: "#rUnifiedSwingPlanBox", stock: "002081", mode: "kline",
-      title: "案例 A · 002081 金螳螂：冲高次日回落，为什么不补",
+      id: "s2_caseA", stage: 2, view: "viewChart", target: "#rUnifiedSwingPlanBox", stock: "@first", mode: "kline",
+      title: "案例 A：冲高次日回落，为什么不补",
       body: "前一天冲高、第二天单边回落，说明上方有人在卖。此时价格在 MA5 下方，补仓等于在下跌途中加码。计划卡写的是：站回 MA5 之前不补；如果反抽到减仓带但成交量跟不上，先减三到四成，把剩下的仓位的止损线守住。",
     },
     {
-      id: "s2_caseB", stage: 2, view: "viewChart", target: "#gcChartActionBanner", stock: "000400", mode: "kline",
-      title: "案例 B · 000400 许继电气：涨到第一压力带怎么卖",
+      id: "s2_caseB", stage: 2, view: "viewChart", target: "#gcChartActionBanner", stock: "@second", mode: "kline",
+      title: "案例 B：涨到第一压力带怎么卖",
       body: "A 股按 100 股一手交易。持有 300 股时，到第一减仓带先卖 100 股，把这部分利润落袋，其余继续持有并把止损上移到成本附近。这样即使随后回落，这笔交易整体也不容易由盈转亏。",
     },
     {
-      id: "s2_chip", stage: 2, view: "viewChart", target: "#togChip", stock: "000400", mode: "kline",
+      id: "s2_chip", stage: 2, view: "viewChart", target: "#togChip", stock: "@second", mode: "kline",
       title: "筹码峰：获利盘与上方套牢盘",
       body: "「筹码峰」开关收在「图表设置」里。打开后，图表右侧会画出各价位的持仓分布估算。现价下方的是获利盘，上方的是套牢盘。上方紧挨着一大堆套牢盘时，反弹到那里容易遇到卖压。这是按成交量推算的估计值，不是交易所的真实持仓数据。",
       task: { selector: "#togChip", hint: "请点击高亮的【筹码峰】开关，观察右侧分布图出现或消失。" },
@@ -141,43 +141,43 @@
     },
     // ---- 第四阶（5 步）----
     {
-      id: "s4_heat", stage: 4, view: "viewThemes", target: "#gcSectorHeatmapBox",
-      title: "24 个细分板块热力墙",
-      body: "按行业、概念、风格三类把市场切成 24 块，颜色表示当天涨跌，数字是资金流向。用它回答一个问题：我手里的股票今天是跟着板块走，还是自己在单独走弱。",
+      id: "s4_heat", stage: 4, view: "viewThemes", target: "#gcThemeMain",
+      title: "资金主线：只排“在涨而且钱在进”的板块",
+      body: "这里不再是写死的板块表。页面实时取全部行业板块，只留下主力净流入为正、板块本身在涨的，按净流入从大到小排前五。每个板块下面列出今天封住涨停的龙头和炸过板的票，点名字就到它的图表。60 日拥挤度没算出来之前写“未核验”。",
     },
     {
-      id: "s4_matrix", stage: 4, view: "viewThemes", target: "#v340ThemeMatrixBox",
-      title: "题材分辨：有订单的和只有名字的",
-      body: "同一个热点里，有的公司确实有相关产品和收入，有的只是名字或公告沾边。表里把两类分开标注。前一类回踩到箱体下沿可以按计划低吸，后一类不参与。",
+      id: "s4_matrix", stage: 4, view: "viewThemes", target: "#gcThemeTraps",
+      title: "陷阱：炸板多、涨而净流出、太拥挤",
+      body: "三条规则命中任意一条就进陷阱榜：炸板两家以上且炸板率过四成；板块涨了一个点以上但主力在净流出；近 60 日成交占比分位超过 90%。每条都把数字写出来。进了陷阱榜的板块，今天不在里面开新仓。想看全部板块，打开最下面可搜索的抽屉。",
     },
     {
-      id: "s4_sent", stage: 4, view: "viewMacroAuction", target: "#v340SentimentSection",
-      title: "情绪温度计：极端值反着看",
-      body: "A 股这边用涨跌家数、涨跌停数、成交额和融资余额合成一个温度；美股那边是 CNN 恐贪指数、AAII 散户调查和期权看跌看涨比。读数极高时多数人已经买完，读数极低时多数人已经卖完。它只在极端位置有参考价值，中间区域不用看。",
+      id: "s4_sent", stage: 4, view: "viewMacroAuction", target: "#gcTempCard",
+      title: "盘面温度：全站只有这一个",
+      body: "温度由两样实时数据算出来：6 个宽基指数现在处在当天振幅的什么位置，以及涨停封住的家数和炸板家数的比例。75 分以上是过热，不开新仓；25 分以下是冰点，不在最低处卖。下面一行的融资融券余额是上一个交易日的数，只带日期给你看，不进分数。任何一项没取到，就写“未核验”。",
     },
     {
-      id: "s4_auction", stage: 4, view: "viewMacroAuction", target: "#v330AuctionBox",
-      title: "盘前：韩国芯片股与集合竞价",
-      body: "北京时间 08:00 韩国开盘，三星和海力士的走势对当天 A 股半导体有参考意义。09:15 到 09:20 的竞价委托可以撤单，这段时间挂出来的高价大单经常在 09:20 前撤走，不能当真；09:20 到 09:25 不能撤，才算数。",
+      id: "s4_auction", stage: 4, view: "viewMacroAuction", target: "#gcAuctionTape",
+      title: "集合竞价：09:20 之前的挂单不算数",
+      body: "这张表跟着你当前的账本走：持仓和自选都在里面，上面的搜索框可以随时加一只。09:15 到 09:20 的委托可以撤单，挂出来的高价大单经常在 09:20 前撤走；09:20 到 09:25 撤不掉，那时的虚拟开盘价才算数。页面会记下 09:20 前后的挂单量，撤单超过一半就用红字写出来。14:57 之后是收盘集合竞价，同样撤不掉。",
     },
     {
-      id: "s4_news", stage: 4, view: "viewNews", target: "#regimeDecisionDeck",
+      id: "s4_news", stage: 4, view: "viewNews", target: "#newsTimelineList",
       title: "快讯要过一道位置过滤",
       body: "同一条利好，股价在箱体下沿时和已经涨了 30% 时，含义完全不同。这里把快讯和个股当前所处的位置放在一起看：位置低、消息实，才值得动手；位置高，消息再好也只考虑卖。",
     },
     // ---- 第五阶（4 步）----
     {
-      id: "s5_knn", stage: 5, view: "viewQuantLab", target: "#v340KnnResultBox",
-      title: "历史相似走势匹配",
-      body: "把当前这段走势和历史上形态相近的片段做比对，看那些片段之后 5 到 10 天怎么走。匹配时最近 11 个交易日的数据被隔离，不参与比对，避免把「已经知道的结果」混进去。样本少的时候结论不可靠，页面会标出样本数。",
+      id: "s5_knn", stage: 5, view: "viewQuantLab", target: "#gcLabSteps",
+      title: "量化因子只走三步",
+      body: "① 选战法：四个战法都用大白话写了它在找什么样的股票，点一个就行。② 看灯：绿灯才按正常仓位用，黄灯只能小仓，红灯不下单。③ 进图表：点今天命中的股票，按图上的底线设好止损再下单。不需要懂任何公式；公式和开源出处收在页面最下面，想核对的人再打开。",
     },
     {
-      id: "s5_factor", stage: 5, view: "viewQuantLab", target: "#v340FactorTableBox",
-      title: "因子组合与三道防过拟合检查",
-      body: "因子是可以算出来的选股条件，比如动量、换手、波动。条件叠得越多，历史回测越好看，但越可能只是凑巧。这里用三项检查给红黄绿灯：样本外是否还有效、换个时间段是否还有效、扣掉交易成本后是否还有效。",
+      id: "s5_factor", stage: 5, view: "viewQuantLab", target: "#gcLabLight",
+      title: "这盏灯在防什么",
+      body: "灯下面那句话是可以被验证的：过去出现多少次，第二天开盘买、拿 5 个交易日、来回扣 0.30% 费用之后，赚钱的占多少。条件叠得越多，历史数字越好看，但越可能只是凑巧，所以还要过三道检验：样本够不够、后四成时间有没有变差、条件是不是堆太多。最近 11 个交易日的信号不进统计，因为它们的结果还没走完。点“反面教材”那个战法，可以看到红灯长什么样。",
     },
     {
-      id: "s5_errors", stage: 5, view: "viewChart", target: "#rFalsePosFlags", stock: "002081", mode: "kline",
+      id: "s5_errors", stage: 5, view: "viewChart", target: "#rFalsePosFlags", stock: "@first", mode: "kline",
       title: "两类错误：假突破与错杀",
       body: "一类错误是信号说买、买完就跌，常见于带长上影的放量突破。二类错误是信号说别碰、结果它是被大盘暴跌拖下来的好公司。前者靠止损控制损失，后者靠下一步讲的另一套规则处理。这一栏列出当前信号被扣分的原因。",
     },
@@ -284,6 +284,13 @@
     const spaceBelow = vp.height - (cut.top + cut.height);
     return { side: "overlay", left: cl(cx), top: spaceBelow >= cut.top ? maxT : EDGE };
   }
+  function demoStock(tag, st) {
+    if (/^\d{6}$/.test(tag)) return tag;
+    const held = ((st && st.holdings) || []).filter((x) => x && Number(x.shares) > 0).map((x) => x.code);
+    const pool = ((st && st.data && st.data.watchlist) || []).map((x) => x.code);
+    const all = held.concat(pool.filter((c) => held.indexOf(c) < 0));
+    return all[tag === "@second" ? 1 : 0] || all[0] || "";
+  }
   function isTypingTarget(el) {
     if (!el) return false;
     const tag = String(el.tagName || "").toUpperCase();
@@ -291,7 +298,7 @@
   }
 
   const api = {
-    VERSION, STORAGE_KEY, MASK_COLOR, STAGES, STEPS,
+    VERSION, STORAGE_KEY, MASK_COLOR, STAGES, STEPS, demoStock,
     stepLabel, stageOf, resetProgress, loadProgress, saveProgress, advance, markTask, canResume,
     computeCutout, placeCard, isTypingTarget, findTarget,
   };
@@ -438,7 +445,8 @@
     try {
       if (app) {
         const st = app.getState ? app.getState() : null;
-        if (step.stock && app.jumpTo && (!st || st.selectedStock !== step.stock)) app.jumpTo(step.stock);
+        const demo = step.stock ? demoStock(step.stock, st) : "";
+        if (demo && app.jumpTo && (!st || st.selectedStock !== demo)) app.jumpTo(demo);
         if (app.switchView && (!st || app.getState().activeView !== step.view)) app.switchView(step.view);
       }
       if (step.mode) {

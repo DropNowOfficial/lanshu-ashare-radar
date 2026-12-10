@@ -1,0 +1,38 @@
+防空真探针（node scripts/mutation_probe.js --report）
+每行：结果 · 负责拦截的套件 · 被改坏的规则
+
+KILLED    unit_auction_desk.js                     09:20 之后不可撤单
+KILLED    unit_auction_desk.js                     撤单陷阱：未匹配买量要掉一半以上
+KILLED    unit_auction_desk.js                     尾盘砸盘 / 抢筹的偏离阈值
+KILLED    unit_auction_desk.js                     昨炸板闷杀率：−5% 以下算闷杀
+KILLED    unit_auction_desk.js                     温度 = 指数 60% + 封板率 40%
+KILLED    unit_expect_snapshot.js                  冲高回落只在 13:00 之后判
+KILLED    unit_auction_desk.js                     指数不足 3 个不出温度
+KILLED    unit_theme_board.js                      炸板率 ≥ 40% 算陷阱
+KILLED    unit_theme_board.js                      拥挤度 > 90 算陷阱
+KILLED    unit_theme_board.js                      备用源不带行业时家数不能读成 0
+KILLED    unit_theme_board.js                      主线只出前 5
+KILLED    unit_kv_replay.js                        baseRev / expectedRev 落后必须 412
+KILLED    unit_kv_replay.js                        空持仓覆盖非空账本必须 409
+KILLED    unit_kv_replay.js                        分笔一条都不能丢
+KILLED    unit_kv_replay.js                        已实现盈亏不能被写回时抹零
+KILLED    unit_kv_replay.js                        价值合约字段不能被写回时清空
+KILLED    unit_kv_replay.js                        金字塔协议字段不能被写回时丢掉
+KILLED    unit_quant_lab.js                        绿灯要求净胜率 ≥ 55%
+KILLED    unit_quant_lab.js                        扣费后亏钱必须红灯
+KILLED    unit_quant_lab.js                        11 日禁运写进说明
+KILLED    unit_quant_lab.js                        0.30% 摩擦写进说明
+KILLED    unit_quant_lab.js                        防过拟合不过必须红灯
+KILLED    unit_expect_snapshot.js                  撤单陷阱的结论文字
+KILLED    unit_vault_client.js                     代次围栏：切换用户后在途请求作废
+KILLED    unit_vault_client.js                     401 必须清本机账本缓存
+KILLED    unit_vault_client.js                     切换用户代次 +1
+KILLED    unit_vault_client.js                     锁定后才回来的旧请求不能把状态改回已解锁
+KILLED    unit_worker_v410.js                      baseRev 落后 → 412
+KILLED    unit_worker_v410.js                      防空覆盖 → 409
+KILLED    unit_worker_vault.js                     口令不对 → 401
+KILLED    unit_worker_v410.js                      expectedRev 兼容别名
+KILLED    run_all.js --only unit_statechart.js     断言数低于登记下限必须失败
+KILLED    unit_no_personal_data.js                 默认账本模板必须是空持仓
+
+33 / 33 个变异被对应套件拦下，0 个漏网

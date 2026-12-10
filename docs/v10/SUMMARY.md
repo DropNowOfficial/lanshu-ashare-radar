@@ -1,5 +1,7 @@
 # 观潮 V10 决策内核 · 交付总览
 
+> 之后的 V10.1（U9–U14）见 [`SUMMARY_V10_1.md`](SUMMARY_V10_1.md) 和 [`feature_map.md`](feature_map.md)。
+
 > 分支 `claude/friendly-lamport-vmpuut`，基线 `main@4d9297b`。逐条决定与证据在 [`decision_log.tsv`](decision_log.tsv)，
 > 状态图在 [`statechart.md`](statechart.md)，界面擂台在 [`arena/README.md`](arena/README.md)。
 > 发布与线上核验结果写在本文第 9 节和决策日志末尾的 U8 行。

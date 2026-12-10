@@ -3,18 +3,6 @@
   var e = t.SwingQuantEngine;
   if (e) {
     var a = {
-        knnCode: "002081",
-        knnMaxDist: 0.85,
-        activePresetId: "box_dip_cmf",
-        customRules: [
-          { factor: "RSV20", op: "<=", val: 0.35 },
-          { factor: "CMF20", op: ">=", val: 0 },
-          { factor: "WVMA20", op: "<=", val: 1.55 },
-        ],
-        sessionTrials: 1,
-        boardCategory: "all",
-        boardSelectedId: "all",
-        boardQuery: "",
         riskFilter: "all",
         riskFocusCode: "",
       },
@@ -22,12 +10,9 @@
         VERSION: "4.1.0",
         state: a,
         buildTacticalLines: g,
-        renderOfficialSentimentPanels: S,
         renderRightRailSwingPlan: L,
         renderPortfolioWorkspaceCards: x,
         renderRiskCenterView: y,
-        renderThemesAndAlertsView: w,
-        renderQuantLabView: A,
         jumpToChartWithMode: F,
         init: E,
       };
@@ -64,7 +49,7 @@
     return (e && e.data) || t.RAW_DATASET || { watchlist: [], stock_bars: {} };
   }
   function c() {
-    return (t.LanShuRegimeAdvisor && t.LanShuRegimeAdvisor.STOCK_ADVISORY) || {};
+    return (t.LanShuFeed && t.LanShuFeed.GUIDANCE_LEDGER) || {};
   }
   function u() {
     var t = s(),
@@ -81,7 +66,8 @@
     var a = s(),
       n = l(),
       o = d(),
-      r = t || (a && (a.activeCode || a.selectedStock)) || "002081";
+      r = t || (a && (a.activeCode || a.selectedStock)) || "";
+    if (!r) return null;
     if ((window.GuanChaoSymbols && window.GuanChaoSymbols.isIndexKey(r)) || "688121" === r) return null;
     var i =
       (n &&
@@ -416,7 +402,7 @@
         g = c(),
         h = p && p.stocks && p.stocks.length ? p.stocks : v.watchlist || [];
       if (h.length) {
-        var m = a.riskFocusCode || (u && u.selectedStock) || "002081",
+        var m = a.riskFocusCode || (u && u.selectedStock) || "",
           f =
             h.find(function (t) {
               return t.code === m;
@@ -495,8 +481,8 @@
             w +
             "</div>";
         }
-        if (n && e.scanAllStocksRisk) {
-          var S = e.scanAllStocksRisk(h, v.stock_bars || {}, g),
+        if (n) {
+          var S = window.GuanChaoKernel.riskScan(h, g),
             k = S.filter(function (t) {
               return "DANGER" === t.level;
             }).length,
@@ -586,298 +572,6 @@
       }
     }
   }
-  function w() {
-    var t = l(),
-      n = d(),
-      s = u(),
-      p = c(),
-      v = t && t.stocks && t.stocks.length ? t.stocks : n.watchlist || [],
-      g = document.getElementById("v340HoldingActionGrid");
-    if (g) {
-      var h = [];
-      (Object.keys(s).forEach(function (t) {
-        h.push(t);
-      }),
-        ["688041", "688111"].forEach(function (t) {
-          -1 === h.indexOf(t) && h.length < 4 && h.push(t);
-        }),
-        (g.innerHTML = h
-          .map(function (t) {
-            var a = v.find(function (e) {
-              return e.code === t;
-            }) || { code: t, name: (s[t] && s[t].name) || t };
-            return b(window.GuanChaoKernel.planFor(a, s[t] || null, p[t] || null), !1);
-          })
-          .join("")));
-    }
-    var m = e.computeThemeRotationMatrix(v, n.stock_bars || {}, s, p),
-      f = m.length,
-      x = m.filter(function (t) {
-        return "industry" === t.category;
-      }).length,
-      y = m.filter(function (t) {
-        return "concept" === t.category;
-      }).length,
-      w = m.filter(function (t) {
-        return "style" === t.category;
-      }).length,
-      S = String(a.boardQuery || "")
-        .trim()
-        .toLowerCase(),
-      k = m.filter(function (t) {
-        return (
-          ("all" === a.boardCategory || t.category === a.boardCategory) &&
-          (!S ||
-            t.name.toLowerCase().indexOf(S) >= 0 ||
-            t.tag.toLowerCase().indexOf(S) >= 0 ||
-            t.members.some(function (t) {
-              return t.code.indexOf(S) >= 0 || t.name.toLowerCase().indexOf(S) >= 0;
-            }))
-        );
-      }),
-      L = document.getElementById("gcSectorHeatmapBox");
-    if (L) {
-      var T = k
-        .slice()
-        .sort(function (t, e) {
-          return e.avgPct - t.avgPct;
-        })
-        .map(function (t) {
-          var e = t.avgPct >= 0.8 ? "hot-up" : t.avgPct > 0 ? "mild-up" : t.avgPct <= -1 ? "hot-down" : "mild-down",
-            n = a.boardSelectedId === t.id ? " selected" : "",
-            s = t.leader ? t.leader.name + " " + r(t.leader.ret1, "%") : "--";
-          return (
-            '<button type="button" class="gc-heat-tile ' +
-            e +
-            n +
-            '" data-board-pick="' +
-            o(t.id) +
-            '"><div class="gc-ht-top"><span class="gc-ht-cat">' +
-            o(t.catLabel) +
-            '</span><strong class="num ' +
-            i(t.avgPct) +
-            '">' +
-            r(t.avgPct, "%") +
-            '</strong></div><div class="gc-ht-name">' +
-            o(t.name.split("（")[0]) +
-            '</div><div class="gc-ht-foot num"><span>' +
-            t.upCnt +
-            "/" +
-            t.totalCnt +
-            "红 · 低吸" +
-            t.buyableCount +
-            "</span><span>" +
-            o(s) +
-            "</span></div></button>"
-          );
-        })
-        .join("");
-      L.innerHTML =
-        '<div class="gc-board-toolbar"><div class="filter-pills"><button type="button" class="f-pill ' +
-        ("all" === a.boardCategory ? "active" : "") +
-        '" data-board-cat="all">全部板块 (' +
-        f +
-        ')</button><button type="button" class="f-pill ' +
-        ("industry" === a.boardCategory ? "active" : "") +
-        '" data-board-cat="industry">申万/东财细分行业 (' +
-        x +
-        ')</button><button type="button" class="f-pill ' +
-        ("concept" === a.boardCategory ? "active" : "") +
-        '" data-board-cat="concept">同花顺热门概念 (' +
-        y +
-        ')</button><button type="button" class="f-pill ' +
-        ("style" === a.boardCategory ? "active" : "") +
-        '" data-board-cat="style">市场风格池 (' +
-        w +
-        ")</button>" +
-        ("all" !== a.boardSelectedId ? '<button type="button" class="f-pill active" data-board-pick="all">✕ 取消单板块锁定</button>' : "") +
-        '</div><input type="text" class="input-box" id="inpBoardSearch" value="' +
-        o(a.boardQuery) +
-        '" placeholder="搜索细分板块 / 概念 / 股票名称..." style="max-width:220px;height:27px;"></div><div class="gc-heatmap-grid">' +
-        T +
-        "</div>";
-    }
-    var A = document.getElementById("v340ThemeMatrixBox");
-    if (A) {
-      var F =
-        "all" !== a.boardSelectedId
-          ? k.filter(function (t) {
-              return t.id === a.boardSelectedId;
-            })
-          : k;
-      (F.length || (F = k),
-        (A.innerHTML = F.map(function (t) {
-          var e = t.members
-              .map(function (t) {
-                var e =
-                  "buy" === t.verdictTier
-                    ? "ok"
-                    : "hold" === t.verdictTier
-                      ? "indigo"
-                      : "trim" === t.verdictTier || "warn" === t.verdictTier
-                        ? "warn"
-                        : "trap" === t.verdictTier
-                          ? "danger"
-                          : "neutral";
-                return (
-                  '<tr><td data-v340-jump="' +
-                  o(t.code) +
-                  '" style="cursor:pointer;"><strong>' +
-                  o(t.name) +
-                  '</strong> <span class="num muted">' +
-                  o(t.code) +
-                  '</span></td><td class="v330-sub-txt">' +
-                  o(t.role) +
-                  '</td><td class="r num">' +
-                  t.px.toFixed(2) +
-                  '</td><td class="r num ' +
-                  i(t.ret1) +
-                  '">' +
-                  r(t.ret1, "%") +
-                  '</td><td class="r num celadon">' +
-                  o(t.buyZone) +
-                  '</td><td class="r num ochre">' +
-                  o(t.trimZone) +
-                  '</td><td class="r num cinnabar">' +
-                  o(t.hardStop) +
-                  '</td><td><span class="v330-badge ' +
-                  e +
-                  '">' +
-                  o(t.verdictTag) +
-                  '</span></td><td class="r"><button type="button" class="tele-mini-btn" data-jump-chart-mode="kline" data-jump-code="' +
-                  o(t.code) +
-                  '">日K</button> <button type="button" class="tele-mini-btn" data-jump-chart-mode="minute" data-jump-code="' +
-                  o(t.code) +
-                  '">分时</button></td></tr>'
-                );
-              })
-              .join(""),
-            a = "buy" === t.stageTone ? "ok" : "hold" === t.stageTone ? "indigo" : "trap" === t.stageTone ? "danger" : "warn";
-          return (
-            '<div class="v330-card"><div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="v330-badge indigo">' +
-            o(t.catLabel) +
-            "</span><strong>" +
-            o(t.name) +
-            '</strong><span class="v330-badge ' +
-            a +
-            '">' +
-            o(t.boardStage) +
-            '</span></div><div class="num" style="font-size:12px;display:flex;gap:10px;align-items:center;"><span>均值 <strong class="' +
-            i(t.avgPct) +
-            '">' +
-            r(t.avgPct, "%") +
-            "</strong></span><span>红盘 <strong>" +
-            t.upCnt +
-            "/" +
-            t.totalCnt +
-            '</strong></span><span class="celadon">低吸机会 <strong>' +
-            t.buyableCount +
-            '</strong></span><a href="' +
-            o(t.sourceUrl) +
-            '" target="_blank" rel="noopener" style="color:var(--indigo);text-decoration:none;font-size:12px;">' +
-            o(t.sourceLabel) +
-            ' ↗</a></div></div><div class="v330-sub-txt" style="margin-bottom:4px;"><strong>驱动逻辑：</strong>' +
-            o(t.catalyst) +
-            '</div><div class="v330-sub-txt" style="margin-bottom:8px;"><strong>波段策略：</strong>' +
-            o(t.swingRule) +
-            '</div><div style="overflow-x:auto;"><table class="v330-table"><thead><tr><th>成分股</th><th>细分定位</th><th class="r">现价</th><th class="r">涨跌幅</th><th class="r">低吸/补仓区</th><th class="r">获利减仓区</th><th class="r">割肉止损</th><th>波段状态</th><th class="r">看图</th></tr></thead><tbody>' +
-            e +
-            "</tbody></table></div></div>"
-          );
-        }).join("")));
-    }
-  }
-  function S() {
-    var t = document.getElementById("v340SentimentSection");
-    if (t) {
-      var a = e.computeOfficialCnSentiment(),
-        n = e.US_FAMOUS_SENTIMENT,
-        r = a.pillars
-          .map(function (t) {
-            var e = t.subScore >= 65 ? "var(--cinnabar)" : t.subScore <= 35 ? "var(--celadon)" : "var(--indigo)";
-            return (
-              '<div class="v340-pillar-row"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;"><strong>' +
-              o(t.name) +
-              ' <span class="muted num">(' +
-              o(t.weight) +
-              '权重)</span></strong><span class="num"><strong>' +
-              o(t.rawText) +
-              "</strong> → 子分 <strong>" +
-              t.subScore +
-              '</strong>/100</span></div><div class="v340-mini-bar"><span style="width:' +
-              t.subScore +
-              "%;background:" +
-              e +
-              ';"></span></div><div class="v330-sub-txt" style="font-size:12px;">口径：' +
-              o(t.normRule) +
-              "（" +
-              o(t.date) +
-              "）</div></div>"
-            );
-          })
-          .join(""),
-        i = a.sources
-          .map(function (t) {
-            return '<a href="' + o(t.url) + '" target="_blank" rel="noopener" class="v340-src-link">' + o(t.label) + " ↗</a>";
-          })
-          .join(" · "),
-        s = n.cnnFearGreed,
-        l = n.aaiiSurvey,
-        d = n.cboePcrAndNaaim;
-      t.innerHTML =
-        '<div class="v340-sent-grid"><div class="v330-card"><div class="v330-card-hd"><span>A股四维交易所官方透明情绪合成指数（公开公式 · 零黑箱）</span><span class="v330-badge indigo num">' +
-        a.score +
-        " / 100 · " +
-        o(a.zone.split("（")[0]) +
-        '</span></div><div class="v330-sub-txt" style="margin-bottom:8px;"><strong>合成公式：</strong><code>' +
-        o(a.formulaText) +
-        '</code></div><div style="display:flex;flex-direction:column;gap:8px;">' +
-        r +
-        '</div><div class="v330-sub-txt" style="margin-top:8px;"><strong>波段含义：</strong>' +
-        o(a.zone) +
-        '</div><div class="v330-sub-txt" style="margin-top:4px;"><strong>官方数据源：</strong>' +
-        i +
-        '</div></div><div class="v330-card"><div class="v330-card-hd"><span>美股三大经典情绪指标（CNN Fear &amp; Greed · AAII · Cboe PCR &amp; NAAIM）</span><span class="v330-badge warn">海外风险偏好风向标</span></div><div class="v340-us-trio"><div class="v340-us-box"><div style="display:flex;justify-content:space-between;align-items:center;"><strong>① CNN 恐惧与贪婪</strong><a href="' +
-        o(s.url) +
-        '" target="_blank" rel="noopener" class="v340-src-link">CNN ↗</a></div><div class="v330-big-num num cinnabar" style="font-size:20px;margin:3px 0;">' +
-        s.score +
-        ' <small style="font-size:12px;">/ 100 (' +
-        o(s.rating) +
-        ')</small></div><div class="v330-sub-txt">' +
-        o(s.aShareImplication) +
-        "（" +
-        o(s.asOf) +
-        '）</div></div><div class="v340-us-box"><div style="display:flex;justify-content:space-between;align-items:center;"><strong>② AAII 散户多空调查</strong><a href="' +
-        o(l.url) +
-        '" target="_blank" rel="noopener" class="v340-src-link">AAII ↗</a></div><div class="num" style="font-size:13px;font-weight:700;margin:4px 0;"><span class="up">看多 ' +
-        l.bullishPct +
-        '%</span> · <span class="muted">中性 ' +
-        l.neutralPct +
-        '%</span> · <span class="down">看空 ' +
-        l.bearishPct +
-        '%</span></div><div class="v330-sub-txt">牛熊差 <strong>+' +
-        l.bullBearSpread +
-        "%</strong>。" +
-        o(l.aShareImplication) +
-        "（" +
-        o(l.asOf) +
-        '）</div></div><div class="v340-us-box"><div style="display:flex;justify-content:space-between;align-items:center;"><strong>③ Cboe 期权 PCR &amp; NAAIM</strong><span><a href="' +
-        o(d.cboeUrl) +
-        '" target="_blank" rel="noopener" class="v340-src-link">Cboe ↗</a> · <a href="' +
-        o(d.naaimUrl) +
-        '" target="_blank" rel="noopener" class="v340-src-link">NAAIM ↗</a></span></div><div class="num" style="font-size:12.5px;font-weight:700;margin:4px 0;">总PCR <strong>' +
-        d.totalPcr.toFixed(2) +
-        "</strong> (个股 " +
-        d.equityPcr.toFixed(2) +
-        " / 指数 " +
-        d.indexPcr.toFixed(2) +
-        ") · NAAIM仓位 <strong>" +
-        d.naaimLatest +
-        '%</strong></div><div class="v330-sub-txt">' +
-        o(d.aShareImplication) +
-        "</div></div></div></div></div>";
-    }
-  }
   function k() {
     var t = s(),
       a = l(),
@@ -885,7 +579,7 @@
     if (t && a) {
       var i = c(),
         p = u(),
-        v = t.selectedStock || "002081",
+        v = t.selectedStock || "",
         g =
           (a.stocks || []).find(function (t) {
             return t.code === v;
@@ -961,240 +655,6 @@
       var e = p();
       if (!e) return ((t.innerHTML = '<div class="muted" style="font-size:12px;">当前为宽基指数或退市对照样本，不适用个股整手波段加减仓计算。</div>'), void m(null));
       ((t.innerHTML = b(e.plan, !0)), m(e));
-    }
-  }
-  function T(t) {
-    var e = String(t.overall || "").toLowerCase(),
-      a = "green" === e ? "ok" : "yellow" === e ? "warn" : "danger",
-      n = (t.gates || [])
-        .map(function (t) {
-          var e = String(t.status || "").toLowerCase();
-          return (
-            '<div class="v340-ov-gate"><div style="display:flex;align-items:center;gap:5px;font-weight:700;font-size:12px;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' +
-            ("green" === e ? "var(--celadon)" : "yellow" === e ? "var(--ochre)" : "var(--cinnabar)") +
-            ';"></span><span>' +
-            o(t.title) +
-            '</span></div><div class="v330-sub-txt" style="font-size:12px;">' +
-            o(t.detail) +
-            "</div></div>"
-          );
-        })
-        .join("");
-    return (
-      '<div class="v340-overfit-box ' +
-      a +
-      '"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><strong>防过拟合三道统计检验（Kish 独立样本 · 60/40 样本内外 · Bailey 降偏夏普率 DSR=' +
-      t.dsrPct +
-      '%）</strong><span class="v330-badge ' +
-      a +
-      '">' +
-      o(t.overallLabel) +
-      '</span></div><div class="v340-ov-grid">' +
-      n +
-      "</div></div>"
-    );
-  }
-  function A() {
-    var t = d(),
-      n = s();
-    (a.knnCode && t.stock_bars && t.stock_bars[a.knnCode]) || (a.knnCode = (n && n.selectedStock) || "002081");
-    var l =
-      (t.watchlist || []).find(function (t) {
-        return t.code === a.knnCode;
-      }) || (t.watchlist || [])[0];
-    if (l) {
-      var c = document.getElementById("v340KnnStockSelect");
-      (c &&
-        c.options.length !== (t.watchlist || []).length - 1 &&
-        (c.innerHTML = (t.watchlist || [])
-          .filter(function (t) {
-            return "688121" !== t.code;
-          })
-          .map(function (t) {
-            return '<option value="' + o(t.code) + '"' + (t.code === a.knnCode ? " selected" : "") + ">" + o(t.code + " " + t.name + " (" + t.sw_industry + ")") + "</option>";
-          })
-          .join("")),
-        c && (c.value = a.knnCode));
-      var u = e.matchHistoricalAnalogs(t, a.knnCode, { topK: 35, maxDist: a.knnMaxDist, sessionTrials: a.sessionTrials }),
-        p = document.getElementById("v340KnnResultBox");
-      if (p && u.ok) {
-        var v = [1, 3, 5, 10]
-            .map(function (t) {
-              var e = u.horizonStats[t] || { n: 0 };
-              return (
-                "<tr><td><strong>未来 " +
-                t +
-                " 个交易日</strong>" +
-                (1 === t ? ' <span class="muted">(T+1首次可卖收盘)</span>' : "") +
-                '</td><td class="r num">' +
-                e.n +
-                '</td><td class="r num"><strong>' +
-                (null !== e.winRate ? e.winRate.toFixed(1) + "%" : "--") +
-                '</strong></td><td class="r num ' +
-                i(e.meanRet) +
-                '">' +
-                r(e.meanRet, "%") +
-                '</td><td class="r num ' +
-                i(e.medianRet) +
-                '">' +
-                r(e.medianRet, "%") +
-                '</td><td class="r num">' +
-                (null !== e.payoff ? e.payoff.toFixed(2) : "--") +
-                '</td><td class="r num">' +
-                (null !== e.maeP50 ? e.maeP50.toFixed(2) + "% / " + e.maeP10.toFixed(2) + "%" : "--") +
-                "</td></tr>"
-              );
-            })
-            .join(""),
-          g = u.topAnalogs
-            .slice(0, 8)
-            .map(function (t) {
-              var e = t.fwd && t.fwd[3] ? 100 * t.fwd[3].ret : null,
-                a = t.fwd && t.fwd[5] ? 100 * t.fwd[5].ret : null,
-                n = t.fwd && t.fwd[10] ? 100 * t.fwd[10].ret : null;
-              return (
-                '<tr data-v340-jump="' +
-                o(t.code) +
-                '" style="cursor:pointer;"><td><strong>' +
-                o(t.name) +
-                '</strong> <span class="num muted">' +
-                o(t.code) +
-                '</span></td><td class="num">' +
-                o(t.date) +
-                " → " +
-                o(t.entryDate) +
-                " @" +
-                t.entryPx.toFixed(2) +
-                '</td><td class="r num">' +
-                t.dist.toFixed(3) +
-                " (" +
-                t.similarityPct.toFixed(0) +
-                '%)</td><td class="r num">' +
-                (100 * t.feat.RSV20).toFixed(0) +
-                '%</td><td class="r num">' +
-                t.feat.RSI14.toFixed(1) +
-                '</td><td class="r num ' +
-                i(e) +
-                '">' +
-                r(e, "%") +
-                '</td><td class="r num ' +
-                i(a) +
-                '">' +
-                r(a, "%") +
-                '</td><td class="r num ' +
-                i(n) +
-                '">' +
-                r(n, "%") +
-                "</td></tr>"
-              );
-            })
-            .join("");
-        p.innerHTML =
-          '<div class="v330-sub-txt" style="margin-bottom:8px;">已检索全池 <strong>' +
-          u.poolTotalSamples +
-          "</strong> 个无未来函数历史样本日（强制扣除最近11个交易日禁运期 + 次日开盘买入 + T+1锁仓 + 双边0.30%税费滑点），筛出特征欧氏距离 ≤" +
-          a.knnMaxDist.toFixed(2) +
-          " 且同股间隔 ≥5日的独立相似样本 <strong>" +
-          u.matchedCount +
-          "</strong> 例：</div>" +
-          T(u.overfit) +
-          '<div style="overflow-x:auto;margin-top:8px;"><table class="v330-table"><thead><tr><th>统计持有窗口（扣0.30%成本）</th><th class="r">样本数</th><th class="r">真实净胜率</th><th class="r">均值净收益</th><th class="r">中位数净收益</th><th class="r">盈亏比</th><th class="r">盘中最大回撤(中位/P10)</th></tr></thead><tbody>' +
-          v +
-          '</tbody></table></div><div class="v330-sub-txt" style="margin:10px 0 4px;font-weight:700;">历史上与当前 ' +
-          o(l.name) +
-          "(" +
-          o(l.code) +
-          ') 形态最接近的 Top 8 历史片段：</div><div style="overflow-x:auto;"><table class="v330-table"><thead><tr><th>历史相似标的</th><th>信号日 → 次日入场价</th><th class="r">距离(相似度)</th><th class="r">箱体分位</th><th class="r">RSI14</th><th class="r">3日净收益</th><th class="r">5日净收益</th><th class="r">10日净收益</th></tr></thead><tbody>' +
-          g +
-          "</tbody></table></div>";
-      }
-      var h = document.getElementById("v340FactorTableBox");
-      if (h && u.ok) {
-        var m = u.targetFeat,
-          f = e.GITHUB_FACTOR_DEFS.map(function (t) {
-            var e = m[t.id];
-            return (
-              "<tr><td><strong>" +
-              o(t.name) +
-              '</strong><div class="v330-sub-txt" style="font-size:12px;"><code>' +
-              o(t.formula) +
-              '</code></div></td><td><a href="' +
-              o(t.repoUrl) +
-              '" target="_blank" rel="noopener" class="v340-src-link">' +
-              o(t.repo) +
-              ' ↗</a></td><td class="r num"><strong>' +
-              (Number.isFinite(e) ? e.toFixed(4) : "--") +
-              '</strong></td><td class="celadon num">' +
-              o(t.buyZoneText) +
-              '</td><td class="ochre num">' +
-              o(t.trimZoneText) +
-              '</td><td class="v330-sub-txt">' +
-              o(t.direction) +
-              "</td></tr>"
-            );
-          }).join("");
-        h.innerHTML =
-          '<div style="overflow-x:auto;"><table class="v330-table"><thead><tr><th>开源因子与精确公式</th><th>GitHub 开源出处</th><th class="r">当前因子值</th><th>波段低吸参考区</th><th>止盈/风险警戒区</th><th>因子方向解释</th></tr></thead><tbody>' +
-          f +
-          "</tbody></table></div>";
-      }
-      var b = document.getElementById("v340ComboResultBox");
-      if (b) {
-        var x = e.scanCustomFactorCombo(t, a.customRules, a.sessionTrials),
-          y = a.customRules
-            .map(function (t, e) {
-              return (
-                '<span class="v340-rule-chip num"><strong>' +
-                o("between" === t.op ? t.factor + " ∈ [" + Number(t.min).toFixed(2) + ", " + Number(t.max).toFixed(2) + "]" : t.factor + " " + t.op + " " + Number(t.val).toFixed(2)) +
-                '</strong><button type="button" data-del-rule="' +
-                e +
-                '" title="移除此条件">✕</button></span>'
-              );
-            })
-            .join(""),
-          w = x.horizonStats[5] || { n: 0, winRate: null, meanRet: null, medianRet: null, payoff: null },
-          S = x.liveHits
-            .map(function (t) {
-              return (
-                '<button type="button" class="v330-qbtn num" data-v340-jump="' +
-                o(t.code) +
-                '">' +
-                o(t.code + " " + t.name) +
-                " (¥" +
-                t.px.toFixed(2) +
-                " · 分位" +
-                Math.round(100 * t.feat.RSV20) +
-                "%)</button>"
-              );
-            })
-            .join(" ");
-        b.innerHTML =
-          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;"><span class="v330-sub-txt"><strong>当前激活条件 (' +
-          a.customRules.length +
-          "项 · 本次会话已尝试 M=" +
-          a.sessionTrials +
-          " 组)：</strong></span>" +
-          (y || '<span class="muted">暂无过滤条件</span>') +
-          "</div>" +
-          T(x.overfit) +
-          '<div class="v340-combo-kpis num" style="margin-top:8px;"><div><span>历史触发总次数</span><strong>' +
-          x.historicalCount +
-          " 次</strong></div><div><span>5日持有净胜率(扣0.30%)</span><strong>" +
-          (null !== w.winRate ? w.winRate.toFixed(1) + "%" : "--") +
-          '</strong></div><div><span>5日均值净收益</span><strong class="' +
-          i(w.meanRet) +
-          '">' +
-          r(w.meanRet, "%") +
-          '</strong></div><div><span>5日中位数净收益</span><strong class="' +
-          i(w.medianRet) +
-          '">' +
-          r(w.medianRet, "%") +
-          '</strong></div><div><span>今日(12-09)全池命中</span><strong class="celadon">' +
-          x.liveHits.length +
-          ' 只</strong></div></div><div style="margin-top:8px;"><div class="v330-sub-txt" style="margin-bottom:5px;"><strong>今日实时满足该因子组合的标的（点击切到 K 线图查看买点与止损线）：</strong></div><div style="display:flex;flex-wrap:wrap;gap:6px;">' +
-          (S || '<span class="muted" style="font-size:12px;">当前严苛条件下今日无标的命中（可适当放宽阈值减少过拟合）。</span>') +
-          "</div></div>";
-      }
     }
   }
   function F(e, a) {
@@ -1437,7 +897,7 @@
       if (
         ((t.LanShuApp.switchView = function (e) {
           (n(e),
-            "viewThemes" === e ? w() : "viewQuantLab" === e ? A() : "viewMacroAuction" === e ? S() : "viewPortfolio" === e ? x() : "viewRisk" === e && y(),
+            "viewPortfolio" === e ? x() : "viewRisk" === e && y(),
             t.GuanChaoCoach && t.GuanChaoCoach.refreshPageContext && t.GuanChaoCoach.refreshPageContext());
         }),
         t.LanShuApp.setElderMode)
@@ -1451,18 +911,12 @@
     }
     // 启动时只画当前打开的分区；其余分区在切过去时由上面的 switchView 画
     var bootView = (s() || {}).activeView;
-    ("viewMacroAuction" === bootView && S(),
-      L(),
+    (L(),
       "viewPortfolio" === bootView && x(),
       "viewRisk" === bootView && y(),
-      "viewThemes" === bootView && w(),
-      "viewQuantLab" === bootView && A(),
       setTimeout(function () {
         t.dispatchEvent(new Event("resize"));
       }, 60),
-      document.addEventListener("input", function (t) {
-        t.target && "inpBoardSearch" === t.target.id && ((a.boardQuery = t.target.value || ""), w());
-      }),
       document.addEventListener("click", function (n) {
         {
           var s = n.target.closest("[data-jump-chart-mode]");
@@ -1477,95 +931,34 @@
             if (u) return ((a.riskFilter = u.getAttribute("data-risk-filter") || "all"), void y());
             var p = n.target.closest("[data-risk-inspect]");
             if (p) return ((a.riskFocusCode = p.getAttribute("data-risk-inspect")), void y());
-            var v = n.target.closest("[data-board-cat]");
-            if (v) return ((a.boardCategory = v.getAttribute("data-board-cat") || "all"), (a.boardSelectedId = "all"), void w());
-            var g = n.target.closest("[data-board-pick]");
-            if (g) {
-              var h = g.getAttribute("data-board-pick") || "all";
-              return ((a.boardSelectedId = a.boardSelectedId === h ? "all" : h), void w());
-            }
-            var m = n.target.closest("[data-open-view]");
-            if (m && t.LanShuApp && t.LanShuApp.switchView) t.LanShuApp.switchView(m.getAttribute("data-open-view"));
-            else {
+            {
               var f = n.target.closest("[data-v340-jump]");
               if (f && t.LanShuApp && t.LanShuApp.jumpTo) {
                 var b = f.getAttribute("data-v340-jump");
                 b && F(b, "kline");
               } else {
-                var k = n.target.closest("[data-knn-quick]");
-                if (k) return ((a.knnCode = k.getAttribute("data-knn-quick")), void A());
-                var L = n.target.closest("[data-knn-dist]");
-                if (L) {
-                  var T = Number(L.getAttribute("data-knn-dist"));
-                  Number.isFinite(T) &&
-                    T > 0 &&
-                    ((a.knnMaxDist = T),
-                    a.sessionTrials++,
-                    document.querySelectorAll("[data-knn-dist]").forEach(function (t) {
-                      t.classList.toggle("active", t === L);
-                    }),
-                    A());
-                } else {
-                  var E = n.target.closest("[data-factor-preset]");
-                  if (E) {
-                    var C = E.getAttribute("data-factor-preset"),
-                      M = e.FACTOR_COMBO_PRESETS.find(function (t) {
-                        return t.id === C;
-                      });
-                    M &&
-                      ((a.activePresetId = C),
-                      (a.customRules = M.rules.map(function (t) {
-                        return Object.assign({}, t);
-                      })),
-                      a.sessionTrials++,
-                      document.querySelectorAll("[data-factor-preset]").forEach(function (t) {
-                        t.classList.toggle("active", t === E);
-                      }),
-                      A());
-                  } else {
-                    var P = n.target.closest("[data-del-rule]");
-                    if (P) {
-                      var R = Number(P.getAttribute("data-del-rule"));
-                      Number.isFinite(R) && R >= 0 && R < a.customRules.length && (a.customRules.splice(R, 1), a.sessionTrials++, A());
-                    } else if ("btnAddCustomFactorRule" !== n.target.id) {
-                      var B = n.target.closest("#centerTabs .c-tab");
-                      if (B) {
-                        var I = B.getAttribute("data-view");
-                        "viewThemes" === I ? w() : "viewQuantLab" === I ? A() : "viewMacroAuction" === I ? S() : "viewPortfolio" === I ? x() : "viewRisk" === I && y();
-                      }
-                    } else {
-                      var _ = document.getElementById("selNewFactorName"),
-                        N = document.getElementById("selNewFactorOp"),
-                        j = document.getElementById("inpNewFactorVal");
-                      if (_ && N && j) {
-                        var H = Number(j.value);
-                        Number.isFinite(H) && (a.customRules.push({ factor: _.value, op: N.value, val: H }), a.sessionTrials++, A());
-                      }
-                    }
-                  }
+                var B = n.target.closest("#centerTabs .c-tab");
+                if (B) {
+                  var I = B.getAttribute("data-view");
+                  "viewPortfolio" === I ? x() : "viewRisk" === I && y();
                 }
               }
             }
           }
         }
       }));
-    var i = document.getElementById("v340KnnStockSelect");
-    (i &&
-      i.addEventListener("change", function () {
-        ((a.knnCode = i.value), A());
-      }),
-      t.LanShuApp &&
+    (t.LanShuApp &&
         t.LanShuApp.onStockSelect &&
         t.LanShuApp.onStockSelect(function (t) {
           var e = "string" == typeof t ? t : t && t.code;
-          (e && "688121" !== e && ((a.knnCode = e), (a.riskFocusCode = e)), L());
+          (e && (a.riskFocusCode = e), L());
           var n = s();
-          (n && "viewThemes" === n.activeView && w(), n && "viewQuantLab" === n.activeView && A(), n && "viewPortfolio" === n.activeView && x(), n && "viewRisk" === n.activeView && y());
+          (n && "viewPortfolio" === n.activeView && x(), n && "viewRisk" === n.activeView && y());
         }),
       setInterval(function () {
         L();
         var t = s();
-        (t && "viewMacroAuction" === t.activeView && S(), t && "viewThemes" === t.activeView && w(), t && "viewPortfolio" === t.activeView && x(), t && "viewRisk" === t.activeView && y());
+        (t && "viewPortfolio" === t.activeView && x(), t && "viewRisk" === t.activeView && y());
       }, 3e3));
   }
 })("undefined" != typeof window ? window : globalThis);

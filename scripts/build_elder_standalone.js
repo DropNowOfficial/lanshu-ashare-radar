@@ -16,7 +16,7 @@
  *   - 页面脚本保持 ES5，照顾老安卓 WebView 与微信内置浏览器。
  *
  * 用法：node scripts/build_elder_standalone.js [--portfolio file.json] [--out dir] [--build-time <iso>]
- *       --portfolio   与 /api/portfolio 同形的 JSON（{holdings:[{code,name,shares,cost,…}]}）；缺省用账本默认持仓
+ *       --portfolio   与 /api/portfolio 同形的 JSON（{holdings:[{code,name,shares,cost,…}]}）；缺省做一张“还没登记股票”的空页
  *       --out         输出目录，缺省 dist/
  *       --build-time  固定制作时间（也可用环境变量 SOURCE_DATE_EPOCH），用于可复现构建 */
 const fs = require("fs");
@@ -45,10 +45,8 @@ const ENGINE_FILES = [
   "assets/symbol_resolver.js",
   "assets/feed_engine.js",
   "assets/ashare_ledger.js",
-  "assets/regime_advisor.js",
   "assets/swing_quant_engine.js",
-  "assets/decision_kernel.js",
-  "assets/guanchao_boards_risk.js"
+  "assets/decision_kernel.js"
 ];
 
 // 排雷引擎的监管维度徽标 → 长辈能看懂的说法。引擎出了这里没有的新徽标时，原样用引擎的文字。
@@ -81,7 +79,6 @@ function loadEngines(root) {
     feed: w.LanShuFeed,
     ledger: w.LanShuLedger,
     symbols: w.GuanChaoSymbols,
-    advisor: w.LanShuRegimeAdvisor,
     swing: w.SwingQuantEngine,
     kernel: w.GuanChaoKernel
   };
@@ -138,13 +135,13 @@ function costText(cost) {
 }
 
 function readHoldingsInput(portfolio, engines) {
-  if (portfolio === undefined || portfolio === null) return engines.ledger.createDefaultHoldings();
+  if (portfolio === undefined || portfolio === null) return [];
   if (Array.isArray(portfolio)) return portfolio;
   if (typeof portfolio === "object" && Array.isArray(portfolio.holdings)) return portfolio.holdings;
   throw new Error("portfolio must look like /api/portfolio: an object with a holdings[] array");
 }
 
-function normalizeHoldings(rawList, engines) {
+function normalizeHoldings(rawList, engines, allowEmpty) {
   const out = [];
   const seen = {};
   rawList.forEach((raw, idx) => {
@@ -175,7 +172,7 @@ function normalizeHoldings(rawList, engines) {
     const name = String(raw.name === undefined || raw.name === null || raw.name === "" ? code : raw.name).replace(/\s+/g, " ").trim() || code;
     out.push({ code: code, name: name, sym: resolved.symbol, shares: shares, cost: cost });
   });
-  if (out.length === 0) throw new Error("no holding with shares > 0 to embed");
+  if (out.length === 0 && !allowEmpty) throw new Error("no holding with shares > 0 to embed");
   if (out.length > MAX_HOLDINGS) throw new Error("too many holdings for the elder page: " + out.length + " (max " + MAX_HOLDINGS + ")");
   return out;
 }
@@ -203,7 +200,7 @@ function planFor(h, engines) {
       nowMs: Date.parse(last.d + "T16:00:00+08:00"),
       quote: { px: refPx, pct: Number(stock.ret1_1207_pct) || 0 },
       holding: { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost },
-      advisory: (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null,
+      advisory: (engines.feed.GUIDANCE_LEDGER && engines.feed.GUIDANCE_LEDGER[h.code]) || null,
       flags: { unlockFreeze: Boolean(stock.unlock_freeze) }
     },
     { engine: engines.swing }
@@ -231,8 +228,8 @@ function chipsFor(h, engines) {
   }
   const ds = engines.dataset;
   const stock = (ds.watchlist || []).find((w) => w.code === h.code);
-  if (stock && typeof engines.swing.computeStockRiskAudit === "function") {
-    const audit = engines.swing.computeStockRiskAudit(stock, (ds.stock_bars && ds.stock_bars[h.code]) || [], (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null);
+  if (stock) {
+    const audit = engines.kernel.riskFor(stock, (engines.feed.GUIDANCE_LEDGER && engines.feed.GUIDANCE_LEDGER[h.code]) || null);
     const check = audit && Array.isArray(audit.checks) ? audit.checks.find((c) => c && /监管/.test(String(c.dim))) : null;
     if (check && (check.status === "danger" || check.status === "warn")) {
       const wording = ELDER_RISK_WORDING[check.badge] || { badge: String(check.badge), plain: String(check.detail) };
@@ -246,7 +243,7 @@ function chipsFor(h, engines) {
 }
 
 function buildSnapshot(opts, engines, version) {
-  const holdings = normalizeHoldings(readHoldingsInput(opts.portfolio, engines), engines);
+  const holdings = normalizeHoldings(readHoldingsInput(opts.portfolio, engines), engines, opts.portfolio === undefined || opts.portfolio === null);
   holdings.forEach((h) => {
     h.plan = planFor(h, engines);
     h.chips = chipsFor(h, engines);
@@ -683,7 +680,7 @@ function elderClient(SNAP) {
     for (var i = 0; i < holdings.length; i++) renderHolding(i, todayKey);
   }
 
-  // ---- 行情：脚本标签直连腾讯财经。回包是一段 v_sz002081="…"; 形式的脚本，加载完读全局变量 ----
+  // ---- 行情：脚本标签直连腾讯财经。回包是一段 v_sz000001="…"; 形式的脚本，加载完读全局变量 ----
   function allSyms() {
     var syms = [];
     for (var i = 0; i < holdings.length; i++) syms.push(holdings[i].sym);
@@ -1052,9 +1049,13 @@ function renderHtml(snap, buildTime) {
   out.push("</section>");
   out.push('<section aria-labelledby="gc-hold-h">');
   out.push('<h2 class="sec" id="gc-hold-h">家里的股票</h2>');
-  out.push('<div class="cards' + (snap.holdings.length === 1 ? " solo" : "") + '">');
-  snap.holdings.forEach((h, i) => out.push(renderCard(h, i)));
-  out.push("</div>");
+  if (snap.holdings.length === 0) {
+    out.push('<p class="note" id="gc-empty">这份文件里还没有登记股票。请让家人用最新的持仓重新制作一份发给您。</p>');
+  } else {
+    out.push('<div class="cards' + (snap.holdings.length === 1 ? " solo" : "") + '">');
+    snap.holdings.forEach((h, i) => out.push(renderCard(h, i)));
+    out.push("</div>");
+  }
   out.push("</section>");
   out.push("</main>");
   out.push('<footer class="foot">');

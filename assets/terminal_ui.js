@@ -1,12 +1,8 @@
 "use strict";
 !(function () {
   const LG = typeof globalThis != "undefined" && globalThis.LanShuLedger ? globalThis.LanShuLedger : null,
-    DEFAULT_HOLDINGS = LG
-      ? LG.createDefaultHoldings()
-      : [
-          { code: "002081", name: "金螳螂", shares: 2e3, cost: 4.48, note: "默认记忆持仓 · 建筑装饰公装龙头" },
-          { code: "000400", name: "许继电气", shares: 300, cost: 26.29, note: "3笔100股碎单含3×¥5底佣垫高+0.05元/股至26.29元" },
-        ];
+    VAULT = "undefined" != typeof window ? window.GuanChaoVault : null,
+    DEFAULT_HOLDINGS = [];
   function calcWilderRsi(e, t) {
     const n = Array.isArray(e) ? e.length : 0,
       s = new Array(n).fill(null);
@@ -50,6 +46,17 @@
   }
   if ("undefined" == typeof window)
     return void ("undefined" != typeof module && module.exports && (module.exports = { calcWilderRsi: calcWilderRsi, buildOrderBookLevels: buildOrderBookLevels, DEFAULT_HOLDINGS: DEFAULT_HOLDINGS }));
+  /* 内置数据自己的日期：离线标签、占位日线都从这里取，页面代码里不写死任何一天 */
+  const SNAP_DAY = (window.RAW_DATASET && window.RAW_DATASET.as_of_date) || "",
+    SEED_DAY = SNAP_DAY,
+    SNAP_LABEL = SNAP_DAY ? "内置日线（截至 " + SNAP_DAY + "）" : "内置日线",
+    NEWS_OFF = "快讯没接上 · 未核验",
+    REG_DAY = (window.LanShuFeed && window.LanShuFeed.LEDGER_DAY) || "",
+    REG_PREV = (window.LanShuFeed && window.LanShuFeed.LEDGER_PREV_DAY) || "";
+  function bjDay() {
+    return new Date(Date.now() + 288e5).toISOString().slice(0, 10);
+  }
+  const OOS_START = String((window.RAW_DATASET && window.RAW_DATASET.backtest_34 && window.RAW_DATASET.backtest_34.window_oos) || "").slice(0, 10);
   const e = window.RAW_DATASET,
     t = window.__RADAR_LIVE_SEED_1208__ || {},
     n = window.__RADAR_INTRADAY_SEED__ || {},
@@ -59,7 +66,7 @@
       minuteCache: {},
       enrichedKlineSet: new Set(),
       feedOnline: !1,
-      feedProvider: "2026-12-08 收盘核验快照",
+      feedProvider: SNAP_LABEL,
       lastSyncStr: "15:00:00",
       pollMs: 1e3,
       lastRttMs: 0,
@@ -72,17 +79,17 @@
       newsTimer: null,
       tickerTimer: null,
       tickerIdx: 0,
-      rawFlashes: window.LanShuNews && window.LanShuNews.SEED_FLASHES ? window.LanShuNews.SEED_FLASHES.slice() : [],
+      rawFlashes: [],
       savedLiveFlashes: null,
       newsOnline: !1,
-      newsProvider: "2026-12-08 离线复盘快讯基线",
+      newsProvider: NEWS_OFF,
       newsFilter: "all",
       newsSearch: "",
       openEvidenceIds: new Set(),
       shockPct: 0,
       activeView: "viewChart",
-      activeCode: "300760",
-      selectedStock: "300760",
+      activeCode: "",
+      selectedStock: "",
       chartMode: "kline",
       kPeriod: "day",
       kAdj: "qfq",
@@ -99,12 +106,13 @@
       scrIndustry: "ALL",
       scrSort: "priority",
       hoverPos: null,
-      stars: new Set(["300760", "600941", "601857", "000333", "688981", "002081", "000400"]),
-      accountKey: "lanshu-master",
-      holdings: JSON.parse(JSON.stringify(DEFAULT_HOLDINGS)),
+      stars: new Set(),
+      accountKey: "",
+      ledgerOwner: "",
+      holdings: [],
       costBasis: "diluted",
       feeConfig: { commRate: 25e-5, waiveMin5: !1 },
-      simDrawer: { open: !1, code: "000400", mode: "BUY" },
+      simDrawer: { open: !1, code: "", mode: "BUY" },
       syncTimer: null,
       elderMode: !1,
       elderFontXxl: !0,
@@ -151,14 +159,16 @@
       (localStorage.setItem("lanshu_pro_stars", JSON.stringify(Array.from(s.stars))),
         localStorage.setItem("lanshu_pro_theme", document.documentElement.getAttribute("data-theme")),
         localStorage.setItem("lanshu_pro_pol", document.documentElement.getAttribute("data-polarity")),
-        localStorage.setItem("lanshu_account_key", s.accountKey),
-        localStorage.setItem("lanshu_memory_holdings_v3", JSON.stringify(s.holdings)),
+        s.ledgerOwner === VAULT.account() &&
+          !s.vaultLocked &&
+          VAULT.writeCache(s.ledgerOwner, { account: s.ledgerOwner, rev: s.cloudRev, holdings: s.holdings, stars: Array.from(s.stars), feeConfig: s.feeConfig, costBasis: s.costBasis }),
         localStorage.setItem("lanshu_fee_cfg_v31", JSON.stringify(s.feeConfig)),
         localStorage.setItem("lanshu_cost_basis_v31", s.costBasis),
         localStorage.setItem("lanshu_poll_v32", String(s.pollMs)),
         localStorage.setItem("lanshu_elder_mode", s.elderMode ? "1" : "0"));
     } catch (e) {}
   }
+  s.activeCode = s.selectedStock = neutralCode();
   !(function () {
     try {
       const e = localStorage.getItem("lanshu_pro_stars");
@@ -167,8 +177,7 @@
       ("ink" !== t && "paper" !== t) || document.documentElement.setAttribute("data-theme", t);
       const n = localStorage.getItem("lanshu_pro_pol");
       ("cn" !== n && "intl" !== n) || document.documentElement.setAttribute("data-polarity", n);
-      const a = localStorage.getItem("lanshu_account_key");
-      a && a.trim() && (s.accountKey = a.trim());
+      ((s.accountKey = VAULT.account()), (s.ledgerOwner = s.accountKey));
       const fc = localStorage.getItem("lanshu_fee_cfg_v31");
       if (fc) {
         const e = JSON.parse(fc);
@@ -181,23 +190,30 @@
         const pv = parseInt(pm, 10);
         [0, 1e3, 3e3, 5e3, 1e4].includes(pv) && (s.pollMs = pv);
       }
-      const o = localStorage.getItem("lanshu_memory_holdings_v3");
-      if (o) {
-        const e = JSON.parse(o);
-        Array.isArray(e) && e.length > 0 && (s.holdings = LG ? e.map(LG.normalizeHoldingRecord).filter(Boolean) : e);
+      const legacy = localStorage.getItem("lanshu_memory_holdings_v3");
+      if (legacy && !VAULT.readCache(s.accountKey)) {
+        const e = JSON.parse(legacy);
+        Array.isArray(e) && e.length > 0 && VAULT.writeCache(s.accountKey, { account: s.accountKey, holdings: e, stars: Array.from(s.stars) });
       }
+      legacy && localStorage.removeItem("lanshu_memory_holdings_v3");
+      const cached = VAULT.readCache(s.accountKey);
+      cached && ((s.holdings = LG ? cached.holdings.map(LG.normalizeHoldingRecord).filter(Boolean) : cached.holdings), Array.isArray(cached.stars) && (s.stars = new Set(cached.stars)));
       const savedActive = (localStorage.getItem("guanchao_last_active_code") || "").trim();
       const firstHold = (s.holdings || []).find((h) => h && Number(h.shares) > 0 && h.code);
       if (savedActive && (isIdxKey(savedActive) || /^\d{6}$/.test(savedActive))) {
         s.activeCode = savedActive;
-        s.selectedStock = isIdxKey(savedActive) ? (firstHold && firstHold.code) || "002081" : savedActive;
+        s.selectedStock = isIdxKey(savedActive) ? (firstHold && firstHold.code) || s.selectedStock : savedActive;
         s.userPickedStock = !0;
       } else if (firstHold) {
         s.activeCode = firstHold.code;
         s.selectedStock = firstHold.code;
       }
       ("1" === localStorage.getItem("lanshu_elder_mode") && (s.elderMode = !0), ("#/elder" === window.location.hash || window.location.search.includes("mode=elder")) && (s.elderMode = !0));
-    } catch (e) {}
+    } catch (e) {
+      setTimeout(() => {
+        throw e;
+      }, 0);
+    }
   })();
   let o = null;
   function i(e) {
@@ -220,19 +236,7 @@
     c = (e, t = 2) => (null == e || Number.isNaN(Number(e)) ? "--" : (Number(e) > 0 ? "+" : "") + Number(e).toFixed(t) + "%"),
     d = (e) => (!Number.isFinite(e) || e <= 0 ? "--" : e >= 1e8 ? (e / 1e8).toFixed(2) + "亿" : e >= 1e4 ? (e / 1e4).toFixed(2) + "万" : Math.round(e).toString()),
     m = (e) => (e > 1e-4 ? "up" : e < -1e-4 ? "down" : "muted");
-  function getPortfolioApiEndpoints(acct) {
-    return LG.portfolioEndpoints("undefined" != typeof window ? window.location : null, acct);
-  }
-  async function fetchPortfolioApi(acct, init) {
-    const eps = getPortfolioApiEndpoints(acct);
-    let pin = "";
-    try {
-      pin = localStorage.getItem(PIN_KEY) || "";
-    } catch (_e) {}
-    return LG.fetchWithFailover(eps, LG.withWritePin(init, pin), (u, i) => fetch(u, i));
-  }
-  const PIN_KEY = "guanchao_admin_pin_v1",
-    CONFLICT_KEY = "guanchao_conflict_backup_v1";
+  const CONFLICT_KEY = "guanchao_conflict_backup_v1";
   function conflictDraft() {
     try {
       return LG.parseConflictBackup(localStorage.getItem(CONFLICT_KEY), s.accountKey);
@@ -276,121 +280,128 @@
     }
     (refreshConflictBtn(), A(), u(!1), i(kept ? "已恢复冲突草稿并开始上传；恢复前的内容已另存，可再点一次换回。" : "已恢复冲突草稿并开始上传。本机存储已满，恢复前的内容没能另存。"));
   }
+  function setSyncText(text, busy) {
+    const t = document.getElementById("cloudSyncStatus");
+    t && ((t.textContent = text), t.classList.toggle("syncing", Boolean(busy)));
+  }
+  function applyLedger(rec) {
+    const hs = Array.isArray(rec && rec.holdings) ? rec.holdings : [];
+    s.holdings = LG ? hs.map(LG.normalizeHoldingRecord).filter(Boolean) : hs.slice();
+    s.stars = new Set(Array.isArray(rec && rec.stars) ? rec.stars : []);
+    rec && rec.feeConfig && "object" == typeof rec.feeConfig && (s.feeConfig = Object.assign({ commRate: 25e-5, waiveMin5: !1 }, rec.feeConfig));
+    s.costBasis = rec && "mwa" === rec.costBasis ? "mwa" : "diluted";
+    s.simDrawer.open = !1;
+    const first = s.holdings.find((h) => h && Number(h.shares) > 0 && h.code);
+    !s.userPickedStock && first && ((s.activeCode = first.code), (s.selectedStock = first.code));
+  }
+  function neutralCode() {
+    return (((s.data && s.data.watchlist) || []).find((w) => w && w.code && "688121" !== w.code) || { code: "" }).code;
+  }
+  function lockLedger() {
+    ((s.vaultLocked = !0), (s.cloudReadyFor = null), applyLedger(null), (s.userPickedStock = !1), (s.activeCode = s.selectedStock = neutralCode()));
+    (setSyncText("● 账本已上锁 · 输入口令后可见", !1), A());
+  }
+  function ledgerBody(acct) {
+    return Object.assign(
+      {
+        schemaVersion: "4.1.0",
+        account: acct,
+        updatedAt: new Date().toISOString(),
+        feeConfig: s.feeConfig,
+        costBasis: s.costBasis,
+        holdings: s.holdings,
+        stars: Array.from(s.stars),
+        elderMode: s.elderMode,
+        baseRev: Number(s.cloudRev) || 0,
+      },
+      window.GuanChaoV10 && window.GuanChaoV10.cloudExtras ? window.GuanChaoV10.cloudExtras() : {},
+    );
+  }
   async function uNow(e) {
-    const t = document.getElementById("cloudSyncStatus"),
-      n = (s.accountKey || "lanshu-master").trim();
+    const tok = VAULT.token(),
+      n = tok.account;
+    if (s.ledgerOwner !== n) return;
     if (s.cloudReadyFor !== n) {
-      t && ((t.textContent = "● 云端未连通 · 仅保存在本机"), t.classList.remove("syncing"));
+      setSyncText(s.vaultLocked ? "● 账本已上锁 · 仅保存在本机" : "● 云端未连通 · 仅保存在本机", !1);
       e || i("云端记录还没读到，这次只保存在本机；连通后再点一次同步。");
       return;
     }
     const emptyOk = 0 === s.holdings.length && !0 === s.confirmEmptyOnce;
     s.confirmEmptyOnce = !1;
-    t && ((t.textContent = "↻ 自动同步中..."), t.classList.add("syncing"));
-    try {
-      const resp = await fetchPortfolioApi(n, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          Object.assign(
-            {
-              schemaVersion: "4.1.0",
-              account: n,
-              updatedAt: new Date().toISOString(),
-              feeConfig: s.feeConfig,
-              costBasis: s.costBasis,
-              holdings: s.holdings,
-              stars: Array.from(s.stars),
-              elderMode: s.elderMode,
-              baseRev: Number(s.cloudRev) || 0,
-            },
-            emptyOk ? { confirmEmpty: !0 } : {},
-            window.GuanChaoV10 && window.GuanChaoV10.cloudExtras ? window.GuanChaoV10.cloudExtras() : {},
-          ),
-        ),
-      });
-      try {
-        const saved = await resp.json();
-        saved && Number.isFinite(saved.rev) && (s.cloudRev = saved.rev);
-      } catch (_e) {}
-      (t && ((t.textContent = "● 云端与本地已自动同步"), t.classList.remove("syncing")), e || i(`记忆持仓已同步至云端（配对码 ${n}）。`));
-    } catch (n) {
-      if ("http_412" === String((n && n.message) || "")) {
-        let drafted = !0;
-        try {
-          localStorage.setItem(CONFLICT_KEY, JSON.stringify(snapshotAsDraft()));
-        } catch (_e) {
-          drafted = !1;
-        }
-        t && ((t.textContent = "● 云端已被其他设备更新 · 已重新载入"), t.classList.remove("syncing"));
-        i(
-          drafted
-            ? "这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突草稿（持仓页可恢复）。"
-            : "这个账本刚在另一台设备上更新过：已载入云端最新版本。本机这次的改动没有上传，而且本机存储已满，草稿也没能存下，需要重新录入。",
-        );
-        return void (await p(!1), refreshConflictBtn());
-      }
-      if ("http_401" === String((n && n.message) || "")) {
-        t && ((t.textContent = "● 云端需要写入口令 · 仅保存在本机"), t.classList.remove("syncing"));
-        if (!e || !s.pinAsked) {
-          s.pinAsked = !0;
-          const pin = window.prompt("这个云端账本开启了写入口令。输入后本机会记住；点取消则这次改动只保存在本机。", "");
-          const np = LG.normalizePin(pin);
-          if (np) {
-            try {
-              localStorage.setItem(PIN_KEY, np);
-            } catch (_e) {}
-            return void (await uNow(e));
-          }
-          if (pin && pin.trim()) {
-            try {
-              localStorage.removeItem(PIN_KEY);
-            } catch (_e) {}
-            return void i("口令只能用英文字母、数字和常见符号（不含空格），刚才输入的没有保存。这次改动只保存在本机，可点「同步」重新输入。");
-          }
-        }
-        return void (e || i("云端需要写入口令，这次改动只保存在本机。"));
-      }
-      const refused = /^http_(409|413)$/.test(String((n && n.message) || ""));
-      (t && ((t.textContent = refused ? "● 云端未接受这次保存 · 仅保存在本机" : "● 本地自动记忆已保存"), t.classList.remove("syncing")),
-        (!e || refused) && i(refused ? "云端没有接受这次保存（为防误清空或内容超限），改动只在本机。" : "已自动保存至本地持久记忆库。"));
+    const body = Object.assign(ledgerBody(n), emptyOk ? { confirmEmpty: !0 } : {});
+    setSyncText("↻ 自动同步中...", !0);
+    const res = await VAULT.saveLedger(tok, body, { interactive: !e });
+    if (res.stale || "stale_epoch" === res.error) return;
+    if (res.ok) {
+      res.record && Number.isFinite(res.record.rev) && (s.cloudRev = res.record.rev);
+      setSyncText("● 云端与本地已自动同步", !1);
+      return void (e || i("持仓已同步到云端。"));
     }
+    if (412 === res.status) {
+      let drafted = !0;
+      try {
+        localStorage.setItem(CONFLICT_KEY, JSON.stringify(snapshotAsDraft()));
+      } catch (_e) {
+        drafted = !1;
+      }
+      setSyncText("● 云端已被其他设备更新 · 已重新载入", !1);
+      i(
+        drafted
+          ? "这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突草稿（持仓页可恢复）。"
+          : "这个账本刚在另一台设备上更新过：已载入云端最新版本。本机这次的改动没有上传，而且本机存储已满，草稿也没能存下，需要重新录入。",
+      );
+      return void (await p(!1), refreshConflictBtn());
+    }
+    if (res.locked) return void (setSyncText("● 账本已上锁 · 仅保存在本机", !1), e || i("账本已上锁，这次改动只保存在本机；解锁后再点一次同步。"));
+    const refused = 409 === res.status || 413 === res.status || 400 === res.status;
+    (setSyncText(refused ? "● 云端未接受这次保存 · 仅保存在本机" : "● 本地自动记忆已保存", !1),
+      (!e || refused) && i(refused ? "云端没有接受这次保存（为防误清空或内容超限），改动只在本机。" : "已自动保存至本地持久记忆库。"));
   }
   function u(e) {
     a();
-    if (!e) return (clearTimeout(s.syncTimer), uNow(!1));
-    const t = document.getElementById("cloudSyncStatus");
-    (t && ((t.textContent = "↻ 待同步..."), t.classList.add("syncing")), clearTimeout(s.syncTimer), (s.syncTimer = setTimeout(() => uNow(!0), 400)));
+    if (!e) return (clearTimeout(s.syncTimer), (s.syncTimer = null), uNow(!1));
+    (setSyncText("↻ 待同步...", !0),
+      clearTimeout(s.syncTimer),
+      (s.syncTimer = setTimeout(() => {
+        ((s.syncTimer = null), uNow(!0));
+      }, 400)));
   }
   async function p(e) {
-    const t = document.getElementById("inpAccountKey");
-    t && t.value.trim() && (s.accountKey = t.value.trim());
-    const n = s.accountKey,
-      o = document.getElementById("cloudSyncStatus");
-    try {
-      const t = await fetchPortfolioApi(n, {
-          method: "GET",
-        }),
-        l = await t.json();
-      l && Array.isArray(l.holdings) && ((s.cloudReadyFor = n), (s.cloudRev = Number(l.rev) || 0));
-      l && Array.isArray(l.holdings) && 0 === l.holdings.length && window.GuanChaoV10 && window.GuanChaoV10.onCloudLoaded && window.GuanChaoV10.onCloudLoaded(l);
-      l && Array.isArray(l.holdings) && l.holdings.length > 0
-        ? ((s.holdings = LG ? l.holdings.map(LG.normalizeHoldingRecord).filter(Boolean) : l.holdings),
-          l.feeConfig && "object" == typeof l.feeConfig && (s.feeConfig = Object.assign(s.feeConfig, l.feeConfig)),
-          ("diluted" === l.costBasis || "mwa" === l.costBasis) && (s.costBasis = l.costBasis),
-          Array.isArray(l.stars) && l.stars.length && (s.stars = new Set(l.stars)),
-          !s.userPickedStock && s.holdings[0] && s.holdings[0].code && ((s.activeCode = s.holdings[0].code), (s.selectedStock = s.holdings[0].code)),
-          window.GuanChaoV10 && window.GuanChaoV10.onCloudLoaded && window.GuanChaoV10.onCloudLoaded(l),
-          a(),
-          A(),
-          ensureHoldingsHydrated(),
-          o && ((o.textContent = "● 云端与本地已自动同步"), o.classList.remove("syncing")),
-          e && i(`已同步恢复 ${s.holdings.length} 只记忆持仓。`))
-        : e && (await uNow(!1));
-    } catch (t) {
-      (o && ((o.textContent = "● 本地自动记忆生效中"), o.classList.remove("syncing")), e && i("当前使用本地持久记忆库（金螳螂 2,000股 + 许继电气 300股3笔明细 已就绪）。"));
+    const tok = VAULT.token(),
+      n = tok.account;
+    const res = await VAULT.loadLedger(tok, { interactive: Boolean(e) });
+    if (res.stale) return;
+    if (res.locked) {
+      ((s.ledgerOwner = n), lockLedger());
+      return void refreshConflictBtn();
     }
+    s.vaultLocked = !1;
+    if (!res.ok) {
+      (setSyncText("● 云端没连上 · 显示本机保存的持仓", !1), e && i("云端没连上，当前显示的是本机保存的持仓。"));
+      return void refreshConflictBtn();
+    }
+    const l = res.record,
+      localOnly = s.ledgerOwner === n && s.holdings.length > 0 && 0 === l.holdings.length && (Number(l.rev) || 0) <= 1;
+    ((s.cloudReadyFor = n), (s.cloudRev = Number(l.rev) || 0), (s.ledgerOwner = n));
+    window.GuanChaoV10 && window.GuanChaoV10.onCloudLoaded && window.GuanChaoV10.onCloudLoaded(l);
+    if (localOnly) return void (e && (await uNow(!1)), refreshConflictBtn());
+    (applyLedger(l), a(), A(), ensureHoldingsHydrated(), setSyncText("● 云端与本地已自动同步", !1), e && i(`已载入 ${s.holdings.length} 只持仓。`));
     refreshConflictBtn();
+  }
+  function applyUserProfile(key, onlyTurnOn) {
+    const u0 = VAULT.userOf(key);
+    if (!u0 || Boolean(u0.elderMode) === Boolean(s.elderMode)) return;
+    if (onlyTurnOn && !u0.elderMode) return;
+    z(Boolean(u0.elderMode));
+  }
+  function switchAccount(key) {
+    const next = window.GuanChaoVaultCore.sanitizeKey(key);
+    if (!next || next === VAULT.account()) return !1;
+    s.syncTimer && (clearTimeout(s.syncTimer), (s.syncTimer = null), uNow(!0));
+    VAULT.switchTo(next);
+    ((s.accountKey = next), (s.ledgerOwner = next), (s.cloudReadyFor = null), (s.cloudRev = 0), (s.vaultLocked = !1), (s.userPickedStock = !1));
+    (applyLedger(VAULT.readCache(next)), applyUserProfile(next), setSyncText("↻ 正在载入这个账本...", !0), A(), p(!1));
+    return !0;
   }
   function g(e, t) {
     for (let n = 0; n < e.length; n++) {
@@ -440,23 +451,7 @@
       { name: "Rule A 样本外 OOS (冻结)", n: "7", wr: "42.86%", worst: "-6.56%", port: "-2.13% (-4.67%)", hi: !0 },
       { name: "上证样本外基准 OOS", n: "基准", wr: "--", worst: "--", port: "-8.44% (-12.04%)", hi: !1 },
     ],
-    v = [
-      { d: "12-01~04", t: "嘉和美康(688246)立案调查(尚非ST) · 天山股份12-04正式戴帽更名ST天山(000877, 10%涨跌停)", tag: "监管排雷" },
-      { d: "12-07", t: "政治局稳市机制 · 社保117号令 · 格尔软件亏损减持风险提示", tag: "制度底/排雷" },
-      { d: "12-08", t: "上证涨1.08%收3,639.59点 · 两市成交1.56万亿 · 许继电气新触发Rule A(6/6)", tag: "收盘核验" },
-      { d: "12-08~09", t: "汇川技术中期分红除权 (10派2.6元) · 美联储议息窗口(外盘隔离不乱推A股银行)", tag: "除权/外盘" },
-      { d: "12-11", t: "沪深300/科创50/中证A500 收盘后 1.72万亿被动调仓生效", tag: "调样兑现" },
-      { d: "12-17", t: "交通银行 131.78亿股 (1,188.69亿) 定增解禁 · 冻结新开仓", tag: "解禁冻结" },
-      { d: "12-28", t: "国际复材 441.6亿解禁及12只超70%比例小盘解禁排雷", tag: "月末流动性" },
-    ],
-    f = [
-      { ok: !0, t: "12-08上证收3,639.59(+1.08%)稳守MA20(3,601.14)，许继电气收盘26.17新触发Rule A(6/6)" },
-      { ok: !0, t: "因果快讯引擎v3.0上线：英伟达+投行快讯与新德里建筑快讯实现0误关联，彻底阻断旧种子翻转" },
-      { ok: !0, t: "法定监管状态三分法核验：ST天山(12-04已ST) vs 嘉和美康/鼎智920593(立案未ST) vs 维康药业(7月已处罚结案)" },
-      { ok: !0, t: "五档与逐笔严守专业留白纪律：无交易所实时L1挂单时一律显示--，零合成假买一卖一" },
-      { ok: !1, t: "牧原股份多头排列但因周期底部 TTM PE<0 被 G2 误拦(第二类错误观察样本)" },
-      { ok: !1, t: "金螳螂12-08大涨+5.23%报4.63元，上方5.0~5.4元前高筹码峰较厚，记忆持仓按结构修复跟踪" },
-    ];
+    v = ((window.LanShuFeed && window.LanShuFeed.EVENT_CALENDAR) || []).filter((e) => e.until >= bjDay());
   function y(e, t, n, s, a, o, i, r, d, m, u, p) {
     const g = window.LanShuFeed && window.LanShuFeed.REGULATORY_LEDGER ? window.LanShuFeed.REGULATORY_LEDGER[e.code] : null,
       h = Boolean(g && ("INVESTIGATING_NON_ST" === g.regStatus || "INVESTIGATING_BSE920" === g.regStatus)),
@@ -718,7 +713,7 @@
         );
       }),
       w = window.LanShuNews
-        ? window.LanShuNews.analyzeFlashes(s.rawFlashes, $, g, { quoteSyncTime: `2026-12-08 ${s.lastSyncStr}`, quoteIsLive: s.feedOnline })
+        ? window.LanShuNews.analyzeFlashes(s.rawFlashes, $, g, { quoteSyncTime: `${bjDay()} ${s.lastSyncStr}`, quoteIsLive: s.feedOnline })
         : { items: [], summary: { bullCount: 0, bearCount: 0, macroCount: 0, isolatedCount: 0, tempScore: 50, topSectors: [], resonanceStocks: [], trapAlertStocks: [] } };
     return {
       simSseClose: o,
@@ -777,18 +772,13 @@
     const t = e.news.items,
       n = document.getElementById("jin10LiveBadge"),
       a = document.getElementById("jin10HeadlineBtn"),
-      o = document.getElementById("jin10TempBadge"),
       i = document.getElementById("newsTabCount");
-    if (!t.length) return ((a.textContent = "当前无匹配快讯样本（中性留白）"), void (o.textContent = "情绪 50° · 中性留白"));
+    window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.badge();
+    if (!t.length) return void (a.textContent = "当前没有匹配的快讯");
     const l = t[s.tickerIdx % t.length];
     ((n.textContent = s.newsOnline ? "金十·实时直连" : "金十·7×24电报"),
       (n.className = "tele-badge num" + (l.important ? " imp" : "")),
-      (a.textContent = `[${l.time}] ${l.content}  — (${l.gateTag})`));
-    const r = e.news.summary.tempScore,
-      c = r >= 62 ? "偏多观察" : r <= 40 ? "谨慎防守" : "中性均衡";
-    ((o.textContent = `情绪 ${r}° · ${c}`),
-      (o.style.background = r >= 62 ? "var(--celadon-bg)" : r <= 40 ? "var(--cinnabar-bg)" : "var(--ochre-bg)"),
-      (o.style.color = r >= 62 ? "var(--celadon)" : r <= 40 ? "var(--cinnabar)" : "var(--ochre)"),
+      (a.textContent = `[${l.time}] ${l.content}  — (${l.gateTag})`),
       i && (i.textContent = String(t.length)));
   }
   function b(e) {
@@ -1008,11 +998,14 @@
                 : '<span class="muted" style="font-size:12px;">宏观/全市场电报（仅参考 G1 大盘门控，不强推个股）</span>';
           return `<article class="news-card ${t}">\n        <div class="news-meta num">\n          <span><strong>${(e.date || "").slice(5)} ${e.time}</strong> · ${e.source} · <strong class="indigo">${e.epistemicBadge}</strong> ${i}</span>\n          <span class="alert-tag ${n}">${e.gateTag}</span>\n        </div>\n        <div class="news-body ${e.important ? "imp-txt" : ""}">${e.content}</div>\n        <div class="news-quant-line"><strong>量化联动研判：</strong>${e.quantNote}</div>\n        <div class="news-stock-chips">\n          ${o || d}\n          <button type="button" class="ev-toggle-btn num" data-ev-toggle="${e.id}" style="margin-left:auto;">🔍 ${r ? "收起证据链" : "匹配证据链"}</button>\n          <a href="${e.url}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:12px;text-decoration:underline;">原文 ↗</a>\n        </div>\n        <div class="ev-drawer ${r ? "open" : ""}" id="ev_${String(e.id).replace(/[^a-zA-Z0-9_-]/g, "_")}">\n          <div><strong>1. 证据分级：</strong>${l.epistemicBadge || "--"}（tier: <code>${l.tier || "--"}</code>）</div>\n          <div><strong>2. 公司直达词元：</strong>${l.directTokens && l.directTokens.length ? l.directTokens.join("、") : "无（未点名具体A股公司，禁止标为个股既定利好）"}</div>\n          <div><strong>3. 行业线索词元：</strong>${l.sectorTokens && l.sectorTokens.length ? l.sectorTokens.join("、") : "无"}</div>\n          <div><strong>4. 负向排斥与外盘拦截：</strong>${l.maskedExclusions && l.maskedExclusions.length ? l.maskedExclusions.join("；") : "无伪子串冲突"} ${l.overseasHits && l.overseasHits.length ? `| 命中海外主体: [${l.overseasHits.join("、")}]` : ""}</div>\n          <div><strong>5. 时间锚点防伪共振：</strong>${l.temporalTag || "--"}</div>\n        </div>\n      </article>`;
         })
-        .join("") || '<div class="muted" style="padding:18px;text-align:center;">无匹配当前筛选条件的快讯电报。</div>';
+        .join("") ||
+        '<div class="muted" style="padding:18px;text-align:center;">' +
+          (s.rawFlashes.length ? "当前筛选条件下没有快讯。" : "快讯没接上（未核验）。这里不放旧存档，点上面的「刷新电报」再试一次。") +
+          "</div>";
     const a = e.news.summary,
       o = a.tempScore >= 62 ? "var(--celadon)" : a.tempScore <= 40 ? "var(--cinnabar)" : "var(--ochre)";
     ((document.getElementById("newsThermoBox").innerHTML =
-      `\n      <div class="sec-title"><span>A股本土快讯情绪温度（零旧样本混入）</span><strong class="num" style="color:${o};">${a.tempScore}° / 100°</strong></div>\n      <div class="qscore-track" style="height:8px;margin-bottom:7px;"><div class="qscore-fill" style="width:${a.tempScore}%;background:${o};"></div></div>\n      <div class="num" style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;flex-wrap:wrap;gap:4px;">\n        <span class="up">本土偏多 ${a.bullCount}</span>\n        <span class="indigo">宏观 ${a.macroCount}</span>\n        <span class="down">风险排雷 ${a.bearCount}</span>\n        <span class="muted">外盘已隔离 ${a.isolatedCount || 0}</span>\n      </div>\n      <div style="font-size:12px;color:var(--ink-2);">\n        <strong>本土申万行业线索热度：</strong>\n        ${a.topSectors.map((e) => `<span class="fp-chip clean" style="margin-right:4px;">${e.name} (${e.score > 0 ? "+" : ""}${e.score})</span>`).join("") || "当前无显著单行业倾斜"}\n      </div>\n    `),
+      `\n      <div class="sec-title"><span>快讯多空比（只数快讯条数，不是盘面温度）</span><strong class="num" style="color:${o};">${a.tempScore} / 100</strong></div>\n      <div class="qscore-track" style="height:8px;margin-bottom:7px;"><div class="qscore-fill" style="width:${a.tempScore}%;background:${o};"></div></div>\n      <div class="num" style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;flex-wrap:wrap;gap:4px;">\n        <span class="up">本土偏多 ${a.bullCount}</span>\n        <span class="indigo">宏观 ${a.macroCount}</span>\n        <span class="down">风险排雷 ${a.bearCount}</span>\n        <span class="muted">外盘已隔离 ${a.isolatedCount || 0}</span>\n      </div>\n      <div style="font-size:12px;color:var(--ink-2);">\n        <strong>本土申万行业线索热度：</strong>\n        ${a.topSectors.map((e) => `<span class="fp-chip clean" style="margin-right:4px;">${e.name} (${e.score > 0 ? "+" : ""}${e.score})</span>`).join("") || "当前无显著单行业倾斜"}\n      </div>\n    `),
       (document.getElementById("newsResonanceBox").innerHTML =
         `\n      <div class="sec-title"><span>多头达标 + 资讯核验池（严分实锤与线索）</span><span class="num celadon">${a.resonanceStocks.length} 只</span></div>\n      <div style="display:flex;flex-direction:column;gap:5px;font-size:12px;">\n        ${a.resonanceStocks.map((e) => `\n          <div class="sn-item" data-jump="${e.stock.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong>[${e.tierBadge}] ${e.stock.name} (${e.stock.code})</strong>\n              <span class="num ${m(e.stock.ret1)}">${l(e.stock.px)} (${c(e.stock.ret1)})</span>\n            </div>\n            <div class="muted" style="font-size:12px;">${e.stock.simLabel} · RSI14 ${l(e.stock.rsi14, 1)} | [${e.flashTime}] ${e.headline}</div>\n          </div>\n        `).join("") || '<div class="muted">当前无满足“公司直达或6/6全绿”的高置信共振标的（普通行业线索不强充共振）。</div>'}\n      </div>\n    `));
     const i = e.stocks.filter((e) => e.simRuleC || e.pe < 0).slice(0, 5);
@@ -1020,6 +1013,33 @@
       `\n      <div class="sec-title"><span>利空排雷与高危诱多拦截（严禁违纪）</span><span class="num cinnabar">风控红线</span></div>\n      <div style="display:flex;flex-direction:column;gap:5px;font-size:12px;">\n        ${a.trapAlertStocks.length ? a.trapAlertStocks.map((e) => `\n          <div class="sn-item" data-jump="${e.stock.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong class="cinnabar">[${e.tierBadge}] ${e.stock.name} (${e.stock.code})</strong>\n              <span class="num ${m(e.stock.ret1)}">${c(e.stock.ret1)} · ${e.stock.simLabel}</span>\n            </div>\n            <div class="muted" style="font-size:12px;">[${e.flashTime}] ${e.headline}</div>\n          </div>\n        `).join("") : i.map((e) => `\n          <div class="sn-item" data-jump="${e.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong class="cinnabar">${e.name} (${e.code})</strong>\n              <span class="num">${e.simLabel}</span>\n            </div>\n            <div class="muted" style="font-size:12px;">Bias20 ${c(e.simBias, 1)} · PE ${e.pe > 0 ? l(e.pe, 1) + "x" : "亏损"} — 严禁借题材违纪追高</div>\n          </div>\n        `).join("")}\n      </div>\n    `;
   }
   const escH = (v) => String(null == v ? "" : v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  /* 一键复制长辈叮嘱：文字由内核给，这里只负责复制并把复制出去的原文摆在按钮下面。 */
+  function copyElderNote(btn) {
+    const code = btn.getAttribute("data-elder-note");
+    const G = window.GuanChaoKernel;
+    const hold = (s.holdings || []).find((h) => h && h.code === code);
+    if (!G || !G.elderNoteFor || !hold) return;
+    const sim = window.LanShuApp && window.LanShuApp.getSim ? window.LanShuApp.getSim() : null;
+    const row = (sim && (sim.stocks || []).find((k) => k.code === code)) || { code: code, name: hold.name };
+    const note = G.elderNoteFor(row, hold);
+    if (!note || !note.text) return;
+    const host = btn.parentNode;
+    let box = host.querySelector(".gc-wx-preview");
+    box || ((box = document.createElement("pre")), (box.className = "gc-wx-preview"), host.appendChild(box));
+    box.textContent = note.text;
+    const done = (okCopy) => {
+      btn.textContent = okCopy ? "已复制，去微信粘贴即可 ✓" : "复制没成功，请长按下面的文字手动复制";
+      setTimeout(() => {
+        btn.textContent = "复制发微信长辈叮嘱";
+      }, 4000);
+    };
+    navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(note.text).then(() => done(!0), () => done(!1)) : done(!1);
+  }
+  "undefined" != typeof document &&
+    document.addEventListener("click", (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest("[data-elder-note]") : null;
+      btn && copyElderNote(btn);
+    });
   /* 适老页持仓卡的“明天怎么做”：和今晚简报同一份内核剧本，一条不改。内核给不出剧本时只说保护价。 */
   function elderScript(stk, hold, stop, breakEven) {
     const G = window.GuanChaoKernel;
@@ -1120,7 +1140,7 @@
       const newsHtml = elderNewsHtml();
       const box = document.getElementById("elderNewsList");
       box.__gcSig !== newsHtml && ((box.innerHTML = newsHtml), (box.__gcSig = newsHtml));
-      window.LanShuV330 && window.LanShuV330.renderElderAntiTrapStrip && window.LanShuV330.renderElderAntiTrapStrip();
+      window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderElder();
     }
     if (!liveTickOnly || !document.getElementById("elderPortfolioCards").children.length)
       (
@@ -1141,7 +1161,7 @@
                   : px < i
                   ? `现价已经低于安心保护价 ${l(i)} 元。按计划只看收盘：收盘仍在这条线下方，就减仓保护本金，不要硬扛。`
                   : elderScript(n || { code: t.code, name: t.name, px: px, ret1: a }, t, i, beShow);
-            return `<div class="elder-card" data-elder-code="${t.code}">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n      </div>`;
+            return `<div class="elder-card" data-elder-code="${t.code}">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n        <div class="gc-wx"><button type="button" class="gc-wx-btn" data-elder-note="${t.code}">复制发微信长辈叮嘱</button></div>\n      </div>`;
           })
           .join("")));
     document.getElementById("elderBluechipGrid").innerHTML = ["600941", "601857", "300760", "000333", "600036", "601668"]
@@ -2246,7 +2266,7 @@
       u = r - 12 - 20,
       p = (e) => 10 + (e / (n.length - 1)) * m,
       g = (e) => 12 + (1 - (e - 0.68) / (1.09 - 0.68)) * u,
-      h = n.findIndex((e) => e >= "2026-09-07");
+      h = OOS_START ? n.findIndex((e) => e >= OOS_START) : -1;
     if (h >= 0) {
       const e = p(h);
       ((c.fillStyle = d.getPropertyValue("--recess").trim()), c.fillRect(e, 12, l - 46 - e, u));
@@ -2304,7 +2324,7 @@
       const mt = LG.computeHoldingMetrics(h, px, s.feeConfig),
         lots = Array.isArray(h.lots) ? h.lots : [];
       lotsWrap.innerHTML =
-        `<div class="sim-preview-box" style="margin-bottom:6px;"><strong>分笔成本与保本精算：</strong>当前共 <strong>${h.shares}</strong> 股（可卖 ${h.availableShares} 股 / T+1锁 ${h.lockedBuyShares} 股），移动加权含费均价 <strong>${null !== mt.mwaCostYuan ? l(mt.mwaCostYuan) : "--"} 元/股</strong>（底层成本池 ¥${LG.centsToYuanStr(mt.mwaCostPoolCents)}），摊薄保本成本 <strong>${mt.isNegativeDiluted ? "已回本(负成本)" : null !== mt.dilutedCostYuan ? l(mt.dilutedCostYuan) + " 元/股" : "--"}</strong>，<strong>一次性整笔卖出保本申报价：${null !== mt.breakEvenYuan ? l(mt.breakEvenYuan) + " 元/股" : "--"}</strong>（已计入0.05%卖出印花税与最低佣金）。${"000400" === h.code ? "<br><span class='ochre'>★ 许继电气 26.29 元成因核验：26.42×100 + 26.15×100 + 26.15×100 裸均价 26.24 元，因 3 笔百股碎单均未满 2 万元免五线，各收 ¥5.00 保底佣金（共 ¥15.00 = +0.05 元/股），精确垫高至 26.29 元；后续加减仓建议合并 ≥300 股并于 14:45 尾盘确认。</span>" : ""}</div>` +
+        `<div class="sim-preview-box" style="margin-bottom:6px;"><strong>分笔成本与保本精算：</strong>当前共 <strong>${h.shares}</strong> 股（可卖 ${h.availableShares} 股 / T+1锁 ${h.lockedBuyShares} 股），移动加权含费均价 <strong>${null !== mt.mwaCostYuan ? l(mt.mwaCostYuan) : "--"} 元/股</strong>（底层成本池 ¥${LG.centsToYuanStr(mt.mwaCostPoolCents)}），摊薄保本成本 <strong>${mt.isNegativeDiluted ? "已回本(负成本)" : null !== mt.dilutedCostYuan ? l(mt.dilutedCostYuan) + " 元/股" : "--"}</strong>，<strong>一次性整笔卖出保本申报价：${null !== mt.breakEvenYuan ? l(mt.breakEvenYuan) + " 元/股" : "--"}</strong>（已计入0.05%卖出印花税与最低佣金）。</div>` +
         (lots.length
           ? lots
               .slice()
@@ -2403,12 +2423,13 @@
       })(e),
       (!liveTickOnly || "viewChart" === s.activeView) && B(e),
       "viewNews" === s.activeView && E(e),
-      "viewMacroAuction" === s.activeView && window.LanShuV330 && window.LanShuV330.renderMacroAuction(!1),
+      "viewMacroAuction" === s.activeView && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.render(),
+      "viewThemes" === s.activeView && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderThemes(),
+      "viewQuantLab" === s.activeView && window.GuanChaoQuantLab && window.GuanChaoQuantLab.ensure(),
       (function (e) {
         const tbody = document.getElementById("portfolioTableBody"),
           simBox = document.getElementById("simTradeDrawer"),
-          t = document.getElementById("inpAccountKey");
-        t && document.activeElement !== t && (t.value = s.accountKey);
+          t = null;
         const selRate = document.getElementById("selCommRate");
         selRate && document.activeElement !== selRate && (selRate.value = String(s.feeConfig.commRate));
         const chkW = document.getElementById("chkWaiveMin5");
@@ -2512,22 +2533,13 @@
           `\n<div class="port-kpi"><span>记忆持仓总市值 (${s.holdings.length}只)</span><strong>¥${r(n, 2)}</strong></div>\n<div class="port-kpi"><span>今日盘面盈亏估算</span><strong class="${m(o)}">${o >= 0 ? "+" : ""}¥${r(o, 2)}</strong></div>\n<div class="port-kpi"><span>持仓浮盈 / 已实现落袋</span><strong class="${m(d)}">${d >= 0 ? "+" : ""}¥${r(d, 2)} (${c(uPct)}) · 落袋¥${r(totRealized, 2)}</strong></div>\n<div class="port-kpi"><span>大盘门控仓位建议</span><strong class="celadon">${e.posCap}（${e.gateOpen ? "右侧绿灯" : "防守断路"}）</strong></div>\n`),
           (!liveTickOnly || !isFocusInside(simBox)) && renderSimDrawer(e));
         const p = (window.LanShuFeed && window.LanShuFeed.REGULATORY_LEDGER) || {},
-          g = (window.LanShuFeed && window.LanShuFeed.CODE_DISAMBIGUATION) || {},
           h = Object.values(p)
             .map(
               (e) =>
-                `\n      <div class="reg-card ${"warn" === e.regLevel ? "warn" : ""}">\n        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">\n          <strong>${e.name} (${e.code}${e.legacyCodes ? " · 旧码" + e.legacyCodes[0] : ""}) · 12-08收 ${l(e.close1208)}(${c(e.pct1208)})</strong>\n          <span class="alert-tag ${"danger" === e.regLevel ? "trap" : "info"}">${e.regBadge}</span>\n        </div>\n        <div style="color:var(--ink-2);margin-bottom:4px;">${e.summary}</div>\n        <div class="cinnabar" style="font-size:12px;font-weight:600;margin-bottom:5px;">防误判红线：${e.pitfall}</div>\n        <div style="display:flex;justify-content:space-between;align-items:center;">\n          <button type="button" class="tele-mini-btn" data-audit-import="${e.code}">接入终端查验盘口 →</button>\n          <a href="${e.sourceUrl}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:12px;text-decoration:underline;">法定公告信源 ↗</a>\n        </div>\n      </div>\n    `,
+                `\n      <div class="reg-card ${"warn" === e.regLevel ? "warn" : ""}">\n        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">\n          <strong>${e.name} (${e.code}${e.legacyCodes ? " · 旧码" + e.legacyCodes[0] : ""}) · ${REG_DAY} 收 ${l(e.close1208)}(${c(e.pct1208)})</strong>\n          <span class="alert-tag ${"danger" === e.regLevel ? "trap" : "info"}">${e.regBadge}</span>\n        </div>\n        <div style="color:var(--ink-2);margin-bottom:4px;">${e.summary}</div>\n        <div class="cinnabar" style="font-size:12px;font-weight:600;margin-bottom:5px;">防误判红线：${e.pitfall}</div>\n        <div style="display:flex;justify-content:space-between;align-items:center;">\n          <button type="button" class="tele-mini-btn" data-audit-import="${e.code}">接入终端查验盘口 →</button>\n          <a href="${e.sourceUrl}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:12px;text-decoration:underline;">法定公告信源 ↗</a>\n        </div>\n      </div>\n    `,
             )
-            .join(""),
-          v =
-            g[603607] && g[603613]
-              ? '\n      <div class="reg-card pair">\n        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">\n          <strong>易混代码核验对 ①：603607 vs 603613</strong>\n          <span class="alert-tag news">导入强校验防错</span>\n        </div>\n        <div>• <strong>603607 = 京华激光</strong>（轻工防伪包装，12-08收盘 <strong>16.07元</strong> +4.76%，PE 28.9x）</div>\n        <div>• <strong>603613 = 国联股份</strong>（产业互联网B2B，12-08收盘 <strong>16.41元</strong> +2.56%，PE 8.9x）</div>\n        <div class="muted" style="font-size:12px;margin-top:4px;">若在导入框输入“603607 国联股份”，系统将直接硬拦截报错，杜绝张冠李戴跟踪错标的。</div>\n      </div>\n    '
-              : "",
-          f =
-            g[600026] && g["000520"]
-              ? '\n      <div class="reg-card pair">\n        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">\n          <strong>易混代码核验对 ②：600026 vs 000520</strong>\n          <span class="alert-tag news">导入强校验防错</span>\n        </div>\n        <div>• <strong>600026 = 中远海能</strong>（沪市油轮LNG航运央企，12-08收盘 <strong>17.30元</strong> +2.13%，PE 10.8x）</div>\n        <div>• <strong>000520 = 凤凰航运</strong>（深市干散货航运，12-08收盘 <strong>2.49元</strong> +4.62%，PE 42.8x）</div>\n        <div class="muted" style="font-size:12px;margin-top:4px;">跨市场航运代码严禁凭印象混敲，系统支持“代码+简称”双向交叉比对。</div>\n      </div>\n    '
-              : "";
-        (!liveTickOnly || !document.getElementById("regLedgerGrid").children.length) && (document.getElementById("regLedgerGrid").innerHTML = h + v + f);
+            .join("");
+        (!liveTickOnly || !document.getElementById("regLedgerGrid").children.length) && (document.getElementById("regLedgerGrid").innerHTML = h);
       })(e),
       "viewScreener" === s.activeView && C(e),
       (!liveTickOnly || "viewBacktest" === s.activeView) &&
@@ -2561,13 +2573,8 @@
               (e) =>
                 `\n      <div style="border-bottom:1px solid var(--rule);padding-bottom:6px;">\n        <span class="num cinnabar" style="font-weight:700;margin-right:6px;">${e.d}</span>\n        <span class="alert-tag info" style="margin-right:6px;">${e.tag}</span>\n        <span>${e.t}</span>\n      </div>\n    `,
             )
-            .join("")),
-          (document.getElementById("truthAuditContainer").innerHTML = f
-            .map(
-              (e) =>
-                `\n      <div style="border-bottom:1px solid var(--rule);padding-bottom:6px;">\n        <strong style="color:${e.ok ? "var(--celadon)" : "var(--cinnabar)"};margin-right:6px;">${e.ok ? "✓ 验证" : "△ 辨析"}</strong>\n        <span>${e.t}</span>\n      </div>\n    `,
-            )
             .join("")));
+
       })(e),
       M(e, Boolean(liveTickOnly)),
       e.stocks.forEach((e) => {
@@ -2648,7 +2655,7 @@
           }
         }
       });
-      ((s.liveQuotes = nextMap), (window.__LANSHU_LIVE_QUOTES__ = nextMap), (s.feedOnline = !0), (s.feedProvider = n.provider), (s.lastRttMs = n.rttMs || (meta && meta.elapsedMs) || 0));
+      ((s.liveQuotes = nextMap), (window.__LANSHU_LIVE_QUOTES__ = nextMap), window.GuanChaoKernel && window.GuanChaoKernel.noteQuotes && window.GuanChaoKernel.noteQuotes(nextMap), (s.feedOnline = !0), (s.feedProvider = n.provider), (s.lastRttMs = n.rttMs || (meta && meta.elapsedMs) || 0));
       const nowD = new Date();
       ((s.lastQuoteAtMs = Date.now()),
         (s.lastSyncStr = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour12: !1, hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(nowD)),
@@ -2666,7 +2673,7 @@
             .catch(() => {}));
       }
       (A(!isManual), isManual && i(`已通过${n.provider}同步 ${Object.keys(n.quotes).length} 只标的（1s单飞引擎 · 延迟 ${s.lastRttMs}ms）。`));
-    } else ((s.feedOnline = !1), w(x()), isManual && i("当前环境隔离外网，展示 2026-12-08 官方收盘核验数据（五档与逐笔按规范留白）。"));
+    } else ((s.feedOnline = !1), w(x()), isManual && i("实时行情没接上，现在显示的是" + SNAP_LABEL + "的数据（五档与逐笔留白）。"));
   }
   /* 今晚简报的收敛雷达和隔夜传导要用这两只行业 ETF 的报价；它们不在股票池里，所以单独带上 */
   function radarEtfCodes() {
@@ -2697,7 +2704,7 @@
           (s.newsOnline = t.live),
           (s.newsProvider = t.provider),
           A(),
-          e && i(t.live ? `已同步 ${t.provider} 共 ${t.items.length} 条电报（零种子混入，外盘噪音已自动隔离）。` : "当前展示 2026-12-08 离线核验快讯基线；公网访问自动直连金十实时电报。"));
+          e && i(t.live ? `已同步 ${t.provider} 共 ${t.items.length} 条电报（零种子混入，外盘噪音已自动隔离）。` : "快讯没接上：不显示旧存档，列表留空并标未核验。"));
       } catch (t) {
         e && i("快讯刷新完成。");
       }
@@ -2773,12 +2780,12 @@
       hasLiveL1: !1,
       ticks: [],
       isSeed: !0,
-      source: "12-08公告核验档案",
+      source: REG_DAY + " 公告核验档案",
     };
     const c = [
         // 占位：只有档案里的两个真实收盘价。成交量和均线没有就是没有（null），真实日线取到后整段替换。
-        { d: "2026-12-07", o: i, h: i, l: i, c: i, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
-        { d: "2026-12-08", o: i, h: Math.max(o, i), l: Math.min(o, i), c: o, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
+        { d: REG_PREV, o: i, h: i, l: i, c: i, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
+        { d: REG_DAY, o: i, h: Math.max(o, i), l: Math.min(o, i), c: o, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
       ],
       d = {
         code: e,
@@ -2827,6 +2834,11 @@
         j(h.code, null, { silent: !0 }).finally(() => hydratingCodes.delete(h.code));
       }
     }
+    Array.from(s.stars || [])
+      .slice(0, 24)
+      .forEach((code) => {
+        /^\d{6}$/.test(String(code)) && !s.data.watchlist.some((w) => w.code === code) && !hydratingCodes.has(code) && (hydratingCodes.add(code), j(code, null, { silent: !0 }).finally(() => hydratingCodes.delete(code)));
+      });
   }
   async function resolveInputWithRemoteFallback(raw) {
     const q = String(raw || "").trim();
@@ -2939,7 +2951,7 @@
     } catch (e) {
       const n = D(o);
       return n
-        ? (t && (t.value = ""), silent ? A() : (H(o), i(`已加载 ${n.name}(${o}) 2026-12-08 公告核验档案！`)), n)
+        ? (t && (t.value = ""), silent ? A() : (H(o), i(`已加载 ${n.name}(${o}) ${REG_DAY} 的公告核验档案（不是实时价）。`)), n)
         : (silent || i(`未能拉取 ${o}（当前环境隔离外网或代码不在离线核验库中）。`), null);
     }
   }
@@ -2991,7 +3003,9 @@
       "viewNews" === e && E(x()),
       "viewScreener" === e && C(x()),
       "viewChart" === e && requestAnimationFrame(() => B(x())),
-      "viewMacroAuction" === e && window.LanShuV330 && window.LanShuV330.renderMacroAuction(!0));
+      "viewMacroAuction" === e && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.render(),
+      "viewThemes" === e && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderThemes(),
+      "viewQuantLab" === e && window.GuanChaoQuantLab && window.GuanChaoQuantLab.render());
   }
   function z(e) {
     (e && resetShock(),
@@ -3028,7 +3042,7 @@
           d.push(`<div><strong>• 公告核心事实：</strong>${n ? i.elderPlain : i.summary}</div>`),
           n || d.push(`<div class="muted"><strong>• 误判防线：</strong>${i.pitfall}</div>`))
         : r
-          ? d.push(`<div><strong>• 代码精确核对通过：</strong><strong>${r.code} = ${r.name}</strong>（12-08收盘 ${l(r.close1208)}元，${r.guardNote}）</div>`)
+          ? d.push(`<div><strong>• 代码精确核对通过：</strong><strong>${r.code} = ${r.name}</strong>（${REG_DAY} 收盘 ${l(r.close1208)}元，${r.guardNote}）</div>`)
           : c
             ? d.push(`<div><strong>• 观察池正常标的：</strong><strong>${c.code} = ${c.name}</strong>（${c.sw_industry}，当前未检索到立案或ST风险警示）。</div>`)
             : d.push(`<div><strong>• 代码格式有效：</strong>${o.code}（不在近期立案/易混黑名单中，请确认证券简称后再交易）。</div>`));
@@ -3063,7 +3077,7 @@
     s.savedLiveFlashes || (s.savedLiveFlashes = s.rawFlashes.slice());
     const n = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour12: !1, hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date()),
       a = "sim_" + Date.now();
-    ((s.rawFlashes = [{ id: a, time: n, date: "2026-12-08", source: "对抗实测注入", important: !0, content: t, url: "https://www.jin10.com/" }]),
+    ((s.rawFlashes = [{ id: a, time: n, date: bjDay(), source: "对抗实测注入", important: !0, content: t, url: "https://www.jin10.com/" }]),
       s.openEvidenceIds.add(a),
       (s.newsProvider = "对抗压力实测模式（单样本零混入）"),
       (s.newsFilter = "all"),
@@ -3101,9 +3115,9 @@
         });
         const e = (e, t, n) => {
           if (!e || !e.length) return;
-          if (t && e[e.length - 1].d < "2026-12-08")
-            e.push({ d: "2026-12-08", o: t.open, h: t.high, l: t.low, c: t.price, v: t.vol > 0 ? t.vol : 0, ma5: null, ma10: null, ma20: null, ma50: null, ma60: null });
-          else if (t && "2026-12-08" === e[e.length - 1].d) {
+          if (t && e[e.length - 1].d < SEED_DAY)
+            e.push({ d: SEED_DAY, o: t.open, h: t.high, l: t.low, c: t.price, v: t.vol > 0 ? t.vol : 0, ma5: null, ma10: null, ma20: null, ma50: null, ma60: null });
+          else if (t && SEED_DAY === e[e.length - 1].d) {
             const n = e[e.length - 1];
             ((n.c = t.price), (n.h = Math.max(n.h, t.high)), (n.l = Math.min(n.l, t.low)));
           }
@@ -3245,7 +3259,16 @@
           }),
           (function () {
             const pr = document.getElementById("elderPresetRow"),
-              sr = document.getElementById("elderSafetyResult");
+              sr = document.getElementById("elderSafetyResult"),
+              reg = (window.LanShuFeed && window.LanShuFeed.REGULATORY_LEDGER) || {};
+            pr &&
+              pr.insertAdjacentHTML(
+                "beforeend",
+                Object.keys(reg)
+                  .slice(0, 4)
+                  .map((k) => `<button type="button" class="elder-preset-chip" data-epreset="${escH(reg[k].code)}">查 ${escH(reg[k].name)}</button>`)
+                  .join(""),
+              );
             (pr &&
               pr.addEventListener("click", (e) => {
                 const b = e.target.closest("[data-epreset]");
@@ -3276,10 +3299,10 @@
             ((document.getElementById("inpSimFlash").value = e), J(e));
           }),
           document.getElementById("btnResetFlashes").addEventListener("click", () => {
-            (s.savedLiveFlashes && s.savedLiveFlashes.length ? (s.rawFlashes = s.savedLiveFlashes.slice()) : window.LanShuNews && (s.rawFlashes = window.LanShuNews.SEED_FLASHES.slice()),
-              (s.newsProvider = s.newsOnline ? "金十数据实时" : "2026-12-08 离线复盘快讯基线"),
+            ((s.rawFlashes = s.savedLiveFlashes && s.savedLiveFlashes.length ? s.savedLiveFlashes.slice() : []),
+              (s.newsProvider = s.newsOnline ? "金十数据实时" : NEWS_OFF),
               A(),
-              i("已还原完整市场电报流。"));
+              i(s.rawFlashes.length ? "已还原完整市场电报流。" : "快讯没接上，列表为空（未核验）。"));
           }),
           document.getElementById("rStockNewsBox").addEventListener("click", (e) => {
             e.target.closest("[data-open-news]") && q("viewNews");
@@ -3323,17 +3346,7 @@
             ((s.holdings = s.holdings.map((h) => LG.settleHoldingT1(h))), u(!0), A(), i("已完成模拟日终清算：所有今日新买 T+1 锁仓股已解冻转为可卖老仓。"));
           }),
           document.getElementById("btnLoadCloudPort").addEventListener("click", () => p(!0)),
-          document.getElementById("btnSaveCloudPort").addEventListener("click", () => {
-            const e = document.getElementById("inpAccountKey").value.trim();
-            (e && (s.accountKey = e), u(!1));
-          }),
-          document.getElementById("btnResetDefaultPort").addEventListener("click", () => {
-            ((s.holdings = LG ? LG.createDefaultHoldings() : JSON.parse(JSON.stringify(DEFAULT_HOLDINGS))),
-              (s.simDrawer.open = !1),
-              u(!0),
-              A(),
-              i("已恢复默认记忆底仓：金螳螂(002081) 2,000股@4.48 + 许继电气(000400) 300股@26.29（含3笔真实碎单明细）。"));
-          }),
+          document.getElementById("btnSaveCloudPort").addEventListener("click", () => u(!1)),
           (function () {
             const bExp = document.getElementById("btnExportPortJson"),
               bTog = document.getElementById("btnToggleImportPort"),
@@ -3786,7 +3799,8 @@
           );
         };
         window.__LANSHU_ON_PERIOD_CHANGE__ = function (period, adj) {
-          const code = s.activeCode || s.selectedStock || "300760";
+          const code = s.activeCode || s.selectedStock;
+          if (!code) return;
           s.kPeriod = period || "day";
           s.kAdj = adj || "qfq";
           s.viewRightOffset = 0;
@@ -3895,6 +3909,36 @@
         ((s.tickerIdx = (s.tickerIdx + 1) % Math.max(1, s.rawFlashes.length)), S(x()));
       }, 5500)));
   }
+  function bindChartControls() {
+    document.addEventListener("click", (ev) => {
+      const jump = ev.target.closest("[data-jump-code]");
+      if (jump && !jump.hasAttribute("data-jump-chart-mode")) return void H(jump.getAttribute("data-jump-code"));
+      const open = ev.target.closest("[data-open-view]");
+      if (open) return void q(open.getAttribute("data-open-view"));
+      const per = ev.target.closest("[data-period]"),
+        adj = ev.target.closest("[data-adj]");
+      if (per || adj) {
+        const hit = per || adj,
+          attr = per ? "data-period" : "data-adj";
+        document.querySelectorAll("[" + attr + "]").forEach((b) => b.classList.toggle("active", b === hit));
+        return void window.__LANSHU_ON_PERIOD_CHANGE__(per ? per.getAttribute(attr) : s.kPeriod, adj ? adj.getAttribute(attr) : s.kAdj);
+      }
+      const zoom = ev.target.closest("[data-zoom]");
+      zoom && window.__LANSHU_ZOOM_CHART__(zoom.getAttribute("data-zoom"));
+    });
+    const canvas = document.getElementById("mainCanvas");
+    canvas &&
+      canvas.addEventListener(
+        "wheel",
+        (ev) => {
+          (ev.preventDefault(), window.__LANSHU_ZOOM_CHART__(ev.deltaY < 0 ? "in" : "out", ev.clientX));
+        },
+        { passive: !1 },
+      );
+  }
+  function bootAll() {
+    (Q(), bindChartControls(), window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderElder());
+  }
   ((window.LanShuApp = {
     calcWilderRsi: calcWilderRsi,
     buildOrderBookLevels: buildOrderBookLevels,
@@ -3903,12 +3947,21 @@
     switchView: q,
     jumpTo: H,
     resolveAndOpen: (qStr) => j(qStr, null, { silent: !1 }),
+    addSilently: (qStr) => j(qStr, null, { silent: !0 }),
     saveAndSync: (e) => u(!1 !== e),
     rerender: () => A(),
     setElderMode: z,
+    switchAccount: switchAccount,
+    reloadLedger: () => p(!1),
+    onVaultLocked: () => {
+      lockLedger();
+    },
+    onUserProfileChanged: () => {
+      (applyUserProfile(VAULT.account(), !0), window.GuanChaoV10 && window.GuanChaoV10.onUserProfile && window.GuanChaoV10.onUserProfile(), A());
+    },
     onStockSelect: (e) => {
       "function" == typeof e && G.push(e);
     },
   }),
-    "loading" === document.readyState ? document.addEventListener("DOMContentLoaded", Q) : Q());
+    "loading" === document.readyState ? document.addEventListener("DOMContentLoaded", bootAll) : bootAll());
 })();

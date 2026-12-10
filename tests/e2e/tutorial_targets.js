@@ -15,7 +15,7 @@ const ok = (c, m) => { if (c) n++; else { fails.push(m); console.error("[FAIL] "
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  require("./page_errors.js").watchErrors(page, errors);
   await installBriefScenario(page, { lead: "demo" });
   await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.LanShuApp && window.GuanChaoTutorial && document.querySelector("#viewBrief .gb-brief"));

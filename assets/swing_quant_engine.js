@@ -102,144 +102,7 @@
     return cnt > 0 ? sum / cnt : (bars[idx].h - bars[idx].l);
   }
 
-  // ==================== 一、中美官方与权威透明情绪引擎 ====================
-  var OFFICIAL_CN_EXCHANGE_INPUTS = {
-    asOfClose: '2026-12-09 15:00 BJT',
-    asOfMargin: '2026-12-08（交易所T+1早间官方披露）',
-    asOfOptionPcr: '2026-12-04（上交所期权每日统计公开表）',
-    totalTurnoverYi: 14218.22,
-    sseTurnoverYi: 6859.17,
-    szseTurnoverYi: 7359.05,
-    totalMarginBalanceYi: 22260.24,   // 沪深京两融总余额
-    shszMarginBalanceYi: 21879.61,    // 沪深两市两融余额
-    marginNetChgYi: 77.80,
-    marginBuyYi: 1563.01,             // 纯融资买入额
-    marginBuyRatioPct: 9.96,          // 融资买入占A股总成交额比(%)
-    marginTradeRatioPct: 10.01,       // 两融总交易额占A股成交比(%)
-    advancingCount: 1024,
-    decliningCount: 4463,
-    limitUpCount: 55,
-    limitDownCount: 12,
-    brokenBoardCount: 24,
-    sealRatePct: 69.62,
-    sse50OptionVolPcrPct: 94.20,
-    csi300OptionVolPcrPct: 84.55,
-    sources: [
-      { label: '证券时报·两融余额与融资买入统计', url: 'https://www.stcn.com/article/detail/4372790.html' },
-      { label: '东方财富·12-09两市成交与涨跌家数', url: 'https://finance.eastmoney.com/a/202612093951090039.html' },
-      { label: '上海证券交易所·期权每日统计', url: 'https://www.sse.com.cn/assortment/options/date/' }
-    ]
-  };
 
-  function computeOfficialCnSentiment(inp) {
-    var m = inp || OFFICIAL_CN_EXCHANGE_INPUTS;
-    // 1. 融资买入占比分 (6.0%=0分冰点, 9.0%=50分中枢, 12.0%=100分过热)，权重 35%
-    var sMargin = Math.round(clip(((m.marginBuyRatioPct - 6.0) / 6.0) * 100, 0, 100));
-    // 2. 涨跌家数广度分 (上涨占比 / 0.85)，权重 25%
-    var breadthRatio = m.advancingCount / Math.max(1, m.advancingCount + m.decliningCount);
-    var sBreadth = Math.round(clip((breadthRatio / 0.85) * 100, 0, 100));
-    // 3. 涨停封板热度分 (0.55 * 涨停家数/110 + 0.45 * 封板率)，权重 20%
-    var sLimit = Math.round(clip(0.55 * (m.limitUpCount / 110) * 100 + 0.45 * m.sealRatePct, 0, 100));
-    // 4. 期权认沽认购比反向风险偏好分 (均值PCR 0.60=100分贪婪, 1.25=0分避险)，权重 20%
-    var avgPcr = 0.5 * (m.sse50OptionVolPcrPct + m.csi300OptionVolPcrPct) / 100;
-    var sOption = Math.round(clip(((1.25 - avgPcr) / 0.65) * 100, 0, 100));
-
-    var composite = Math.round(0.35 * sMargin + 0.25 * sBreadth + 0.20 * sLimit + 0.20 * sOption);
-    var zone = '中性均衡（按箱体下沿低吸纪律执行）';
-    var tone = 'neutral';
-    if (composite >= 75) { zone = '杠杆与接力过热（严防高位追涨与炸板回撤）'; tone = 'hot'; }
-    else if (composite >= 58) { zone = '偏暖活跃（优选低位放量启动，高标分批止盈）'; tone = 'warm'; }
-    else if (composite < 35) { zone = '冰点超跌（恐慌宣泄后留意核心资产下沿企稳）'; tone = 'cool'; }
-    else { zone = '结构分化偏谨慎（杠杆尚温但个股跌多涨少，只低吸不追高）'; tone = 'neutral'; }
-
-    return {
-      score: composite,
-      zone: zone,
-      tone: tone,
-      formulaText: '总分 = 0.35×融资占比分 + 0.25×涨跌广度分 + 0.20×涨停封板分 + 0.20×期权PCR风险偏好分',
-      pillars: [
-        {
-          id: 'margin',
-          name: '融资买入占A股成交比',
-          weight: '35%',
-          rawText: m.marginBuyRatioPct.toFixed(2) + '%（融资买入 ' + m.marginBuyYi.toFixed(0) + '亿 / 两融余额 ' + m.totalMarginBalanceYi.toFixed(0) + '亿）',
-          normRule: 'clip((占比 - 6.0%) / 6.0%, 0, 100) [常态 7.5%~9.5%，>11.5%过热]',
-          subScore: sMargin,
-          date: m.asOfMargin
-        },
-        {
-          id: 'breadth',
-          name: '全市场涨跌家数广度',
-          weight: '25%',
-          rawText: '涨 ' + m.advancingCount + ' / 跌 ' + m.decliningCount + '（上涨占比 ' + (breadthRatio * 100).toFixed(1) + '%）',
-          normRule: 'clip((上涨家数 / 涨跌总家数) / 0.85, 0, 100)',
-          subScore: sBreadth,
-          date: m.asOfClose
-        },
-        {
-          id: 'limit',
-          name: '涨跌停与封板率热度',
-          weight: '20%',
-          rawText: '涨停 ' + m.limitUpCount + ' / 跌停 ' + m.limitDownCount + ' · 封板率 ' + m.sealRatePct.toFixed(1) + '%（炸板' + m.brokenBoardCount + '家）',
-          normRule: '0.55×(涨停数/110) + 0.45×封板率',
-          subScore: sLimit,
-          date: m.asOfClose
-        },
-        {
-          id: 'pcr',
-          name: '上交所50/300ETF期权PCR',
-          weight: '20%',
-          rawText: '50ETF PCR ' + m.sse50OptionVolPcrPct.toFixed(1) + '% · 300ETF PCR ' + m.csi300OptionVolPcrPct.toFixed(1) + '%',
-          normRule: 'clip((1.25 - 均值PCR) / 0.65, 0, 100) [PCR>1.0代表看跌保护浓厚]',
-          subScore: sOption,
-          date: m.asOfOptionPcr
-        }
-      ],
-      sources: m.sources
-    };
-  }
-
-  var US_FAMOUS_SENTIMENT = {
-    cnnFearGreed: {
-      name: 'CNN Fear & Greed Index（恐惧与贪婪指数）',
-      score: 31,
-      rating: 'Fear（恐惧区间）',
-      prevClose: 31,
-      weekAgo: 32,
-      monthAgo: 24,
-      asOf: '2026-12-08 16:09 ET',
-      thresholds: '0-24 极度恐惧 · 25-44 恐惧 · 45-55 中性 · 56-75 贪婪 · 76-100 极度贪婪',
-      components7: '7项官方等权子指标：①标普500与125日均线动量 ②纽交所52周新高新低净差 ③麦克连成交量宽度 ④Cboe 5日认沽认购比 ⑤VIX及50日均线 ⑥股债20日避险收益差 ⑦高收益垃圾债信用利差',
-      aShareImplication: '美股虽处估值高位但情绪回落至31恐惧区，短期外盘并非狂热吹泡顶，重点防范局部科技股回撤对A股高估值硬件的情绪拖累。',
-      url: 'https://www.cnn.com/markets/fear-and-greed'
-    },
-    aaiiSurvey: {
-      name: 'AAII 美国个人投资者散户多空调查',
-      bullishPct: 42.7,
-      neutralPct: 22.6,
-      bearishPct: 34.7,
-      bullBearSpread: 8.1,
-      histAvg: '看多 37.5% / 中性 31.0% / 看空 31.5%',
-      asOf: '截至 2026-12-02 当周（12-03 官方发布）',
-      aShareImplication: '美股散户看多比例(42.7%)高于37.5%历史均值，尚未进入看多>55%的极端拥挤反转红线，亦非底部极度恐慌买点。',
-      url: 'https://www.aaii.com/sentimentsurvey'
-    },
-    cboePcrAndNaaim: {
-      name: 'Cboe 期权认沽/认购比 (PCR) & NAAIM 机构仓位',
-      totalPcr: 0.92,
-      equityPcr: 0.61,
-      indexPcr: 1.11,
-      totalVolumeContracts: '11,994,790 张（认购 623.8万 / 认沽 575.7万）',
-      pcrAsOf: '2026-12-08 美股收盘',
-      naaimLatest: 48.6,
-      naaimPrev: 54.5,
-      naaimAsOf: '截至 2026-12-02 周度（官网自2026-08起免费表延迟3个月展示08-26值102.66）',
-      thresholds: '总PCR >1.0 避险浓厚 / <0.70 投机过热；NAAIM >90 机构满仓拥挤 / <50 机构显著减仓防守',
-      aShareImplication: '美股个股PCR(0.61)平稳但指数PCR高达1.11，叠加NAAIM机构仓位降至48.6防守位，表明海外机构正加挂指数保护伞，A股波段总仓宜控制在≤50%。',
-      cboeUrl: 'https://www.cboe.com/markets/us/options/market-statistics/daily/',
-      naaimUrl: 'https://naaim.org/programs/naaim-exposure-index/'
-    }
-  };
 
   // ==================== 二、GitHub 开源低共线性 8 因子引擎 ====================
   var GITHUB_FACTOR_DEFS = [
@@ -610,7 +473,7 @@
     // 波段档：已经持有的票涨得离 MA20 很远，是「该不该减」的问题，不按「禁入」处理
     if (isSwing && holdShares0 > 0) highBiasTrap = false;
 
-    // 检测“昨日冲高、今日全天单边回落退守区间下沿”（如 002081 金螳螂 12-08 涨5.23%至4.63 -> 12-09 跌-4.54%至4.42）
+    // 检测“昨日冲高、今日全天单边回落退守区间下沿”
     // 波段档不把「昨天冲高、今天回落」这种单日形态当成操作信号：它落在持有等待区里
     var isPostSpikeRollover = !isSwing && !isSt && !isInv && !isFreeze &&
       (prevRet >= 2.8 || prevBar.h >= ma20 * 1.03) &&
@@ -680,7 +543,6 @@
       // 持仓专属整手精算
       if (state === 'ROLLOVER_DEFENSE') {
         trimLots = availShares >= 300 ? roundLot(availShares * 0.35, 100) : availShares;
-        if (availShares >= 1000 && trimLots < 600) trimLots = 600; // 如2000股减3~4成 = 600~800股
         trimRatioPct = totalShares > 0 ? Math.round((trimLots / totalShares) * 100) : 0;
         var halfStopLots = availShares >= 200 ? roundLot(availShares * 0.5, 100) : availShares;
         actionHeadline = '昨日冲高(' + prevBar.h.toFixed(2) + ')后今日单边回落(' + ret1.toFixed(2) + '%)至下沿支撑 ' + px.toFixed(2) + ' 元：当前先稳守观察，切勿盲目摊平补仓！';
@@ -688,7 +550,7 @@
         addRuleText = '企稳回补条件：仅在守住 ' + hardStop.toFixed(2) + ' 元且缩量收阳重新站回 5日线(' + ma5.toFixed(2) + ' 元)后，才可接回波段筹码；未收阳前严禁补仓。';
         stopRuleText = '破位硬止损线：盘中有效跌破今日低点 ' + curBar.l.toFixed(2) + ' 元或收盘破 ' + hardStop.toFixed(2) + ' 元(0.98×MA20)，先砍半仓 ' + halfStopLots + ' 股；跌破 ' + round2(hardStop * 0.982).toFixed(2) + ' 元全清剩余股数。';
       } else {
-        // 标准上升/箱体持仓（如 000400 许继电气 300股@26.29）
+        // 标准上升/箱体持仓
         trimLots = availShares >= 300 ? roundLot(availShares * 0.34, 100) : availShares;
         trimRatioPct = totalShares > 0 ? Math.round((trimLots / totalShares) * 100) : 0;
         addLots = Math.max(minBuyLot, (px * 100 < 5000 ? 300 : minBuyLot)); // 单价较低时提示300股防5元底佣
@@ -859,149 +721,6 @@
     };
   }
 
-  // ==================== 四、A股板块与题材主线 × 波段低吸共振雷达 ====================
-  var THEME_DEFINITIONS = [
-    {
-      id: 'huawei_gpu',
-      name: '华为昇腾 / 国产 GPU 显卡与算力芯片替代',
-      tag: '硬科技国产替代',
-      catalyst: '12月海光新一代高端GPU“深算四号(DCU-4G)”与中科曙光国产GPU超节点预热 + 12-12北京昇腾开源软件大会 + DeepSeek开源昇腾算子 + 澜起Q4互连芯片在手订单25~27.9亿',
-      swingRule: '算力高标日内波动极大：严禁在 Bias20>15% 脉冲日追涨，只做回踩 MA20 箱体下沿且无毛利下调硬伤的容量龙头。',
-      sourceLabel: '科创板日报 / 东方财富核实',
-      sourceUrl: 'https://finance.eastmoney.com/a/202612083949907660.html',
-      members: [
-        { code: '688041', role: '国产x86 CPU + 深算四号GPU双核心' },
-        { code: '688256', role: '思元系列云端AI训推芯片龙头' },
-        { code: '603019', role: '国产全新GPU超节点AI服务器龙头' },
-        { code: '688008', role: 'DDR5/PCIe6互连芯片全球市占第一' },
-        { code: '688981', role: '国产先进/成熟晶圆代工底座(留意Q4毛利指引)' },
-        { code: '002261', role: '华为鲲鹏+昇腾服务器合作商(高位巨震防派发)' }
-      ]
-    },
-    {
-      id: 'harmony_xinchuang',
-      name: '鸿蒙 PC (破百万台) / 国产软件替代 Windows',
-      tag: '信创软件替代',
-      catalyst: '华为鸿蒙电脑累计发货破100万台、商用台式机擎云HM650发布（应用破2.1万款）+ WPS 365政企信创收入增34% + 银河麒麟桌面OS迁移 + 后量子密码迁移标准推进',
-      swingRule: '区分“真政企信创收入龙头（金山办公回踩MA20低乖离）”与“借抗量子概念6天5板、换手35%的高乖离游资票（格尔软件）”。',
-      sourceLabel: '财联社 / 鸿蒙办公产业峰会',
-      sourceUrl: 'https://www.cls.cn/detail/2544347',
-      members: [
-        { code: '688111', role: '原生鸿蒙PC生产力核心 · WPS 365增34%' },
-        { code: '600536', role: '控股麒麟软件 · 银河麒麟替代Windows主力' },
-        { code: '002230', role: '全国产昇腾算力星火大模型 + 信创终端' },
-        { code: '603232', role: '信创PKI密码安全（+55%超高乖离警示）' }
-      ]
-    },
-    {
-      id: 'clan_name_theme',
-      name: '“字辈 / 高辨识度”抱团题材（阳字辈 · 金字辈 · 东方系）',
-      tag: '波段过滤不盲禁',
-      catalyst: 'A股缩量轮动期常炒名字辨识度（如“羊/阳”同音单日占涨停21%、“东方系”连板）；但上交所已对无业绩纯炒名的日出东方、大东方下发监管工作函',
-      swingRule: '不搞一刀切禁买：凡收到监管函、高管减持或亏损破位妖股（日出东方、九阳股份）一律拉黑；但名字带“阳/金”且有真现金流、正好回踩波段支撑位的绩优股（太阳纸业、金螳螂企稳后）完全可按波段条件做！',
-      sourceLabel: '中新经纬·上交所监管工作函复盘',
-      sourceUrl: 'https://wap.eastmoney.com/a/202611123929896074.html',
-      members: [
-        { code: '002078', role: '【阳字辈·绩优】造纸龙头 PE低+有分红，按箱体低吸' },
-        { code: '300274', role: '【阳字辈·光储】逆变器龙头，盯回踩企稳不抄急跌' },
-        { code: '002081', role: '【金字辈·持仓】公装龙头，冲高回落守4.39下沿观察' },
-        { code: '601899', role: '【金字辈·资源】铜金资源龙头，沿通道波段跟踪' },
-        { code: '002242', role: '【阳字辈·破位】放量长阴跌破MA20护城河，回避' },
-        { code: '603366', role: '【东方系·监管函】上交所监管工作函+减持期，严禁接刀' }
-      ]
-    },
-    {
-      id: 'grid_dividend_core',
-      name: '特高压电网 / 传统工业修复 / 央企高股息底盘',
-      tag: '震荡市高胜率主线',
-      catalyst: '12-07政治局稳市定调 + 社保基金权益上限40% + 特高压主干网招标高景气与通用自动化订单回暖（震荡缩量市抗跌压舱石）',
-      swingRule: '最贴合“低买高卖箱体波段”的稳健池：回踩 MA20 大胆低吸，冲高至波段上沿（如许继电气 26.55~26.85）分批减 3 成做差价。',
-      sourceLabel: '澎湃新闻 / 国金12月策略',
-      sourceUrl: 'https://www.thepaper.cn/newsDetail_forward_34660387',
-      members: [
-        { code: '000400', role: '【持仓底仓】特高压核心，26.55~26.85上沿分批减3成' },
-        { code: '300124', role: '工控自动化龙头，订单扎实符合波段低乖离' },
-        { code: '601088', role: '煤炭高股息压舱石，缩量市资金回流首选' },
-        { code: '600031', role: '工程机械出海修复，站稳均线波段向上' },
-        { code: '601857', role: '石油央企高分红领涨风向标' }
-      ]
-    }
-  ];
-
-  function computeThemeRotationMatrix(stocksList, stockBarsMap, holdingsMap, advisoryMap) {
-    var sMap = {};
-    (stocksList || []).forEach(function (s) { sMap[s.code] = s; });
-
-    return THEME_DEFINITIONS.map(function (th) {
-      var sumPct = 0, upCnt = 0, cnt = 0;
-      var buyableCount = 0, trapCount = 0;
-      var enrichedMembers = th.members.map(function (m) {
-        var st = sMap[m.code] || { code: m.code, name: m.code, px: 0, ret1: 0 };
-        var bars = (stockBarsMap && stockBarsMap[m.code]) || [];
-        var hold = holdingsMap ? holdingsMap[m.code] : null;
-        var adv = advisoryMap ? advisoryMap[m.code] : null;
-        var plan = computeUnifiedSwingPlan(st, bars, hold, adv);
-        if (Number.isFinite(plan.ret1)) {
-          sumPct += plan.ret1;
-          if (plan.ret1 > 0) upCnt++;
-          cnt++;
-        }
-        var verdictTier = 'watch';
-        var verdictTag = '通道观察·等低吸';
-        if (plan.state === 'DIP_BUY') {
-          verdictTier = 'buy';
-          verdictTag = '题材×波段低吸可做';
-          buyableCount++;
-        } else if (plan.state === 'CHANNEL_HOLD') {
-          verdictTier = 'hold';
-          verdictTag = '波段持仓·盯上沿减仓';
-        } else if (plan.state === 'UPPER_TRIM') {
-          verdictTier = 'trim';
-          verdictTag = '触及上沿·只减不追';
-        } else if (plan.state === 'ROLLOVER_DEFENSE') {
-          verdictTier = 'warn';
-          verdictTag = '冲高回落·守下沿不补';
-        } else if (plan.state === 'VETO_TRAP' || plan.state === 'STOP_BREACH') {
-          verdictTier = 'trap';
-          verdictTag = '高危/破位·避坑禁买';
-          trapCount++;
-        } else if (plan.state === 'CHANNEL_HOLD_WARN') {
-          verdictTier = 'warn';
-          verdictTag = '基本面背离·降级观察';
-        }
-        return {
-          code: m.code,
-          name: st.name || m.code,
-          role: m.role,
-          px: plan.px,
-          ret1: plan.ret1,
-          buyZone: plan.buyLow.toFixed(2) + '~' + plan.buyHigh.toFixed(2),
-          trimZone: plan.trimLow.toFixed(2) + '~' + plan.trimHigh.toFixed(2),
-          hardStop: plan.hardStop.toFixed(2),
-          verdictTier: verdictTier,
-          verdictTag: verdictTag,
-          plan: plan
-        };
-      });
-
-      var avgPct = cnt > 0 ? round2(sumPct / cnt) : 0;
-      return {
-        id: th.id,
-        name: th.name,
-        tag: th.tag,
-        catalyst: th.catalyst,
-        swingRule: th.swingRule,
-        sourceLabel: th.sourceLabel,
-        sourceUrl: th.sourceUrl,
-        avgPct: avgPct,
-        upCnt: upCnt,
-        totalCnt: cnt,
-        buyableCount: buyableCount,
-        trapCount: trapCount,
-        members: enrichedMembers
-      };
-    });
-  }
 
   // ==================== 五、历史相似 K 线匹配引擎 (Causal Z-Score K-NN) + 三道防过拟合红绿灯 ====================
   function getLimitPct(code, name) {
@@ -1332,8 +1051,6 @@
   var FACTOR_COMBO_PRESETS = [
     {
       id: 'box_dip_cmf',
-      name: '预设①：箱体下沿低吸 + CMF暗盘承接（实测5日胜率60%/10日67%）',
-      desc: 'RSV20 落在箱体中下沿 [0.10, 0.42] + CMF20 >= +0.04（资金净承接）+ BIAS20 >= -0.02（守住护城河不破位）',
       rules: [
         { factor: 'RSV20', op: 'between', min: 0.10, max: 0.42 },
         { factor: 'CMF20', op: '>=', val: 0.04 },
@@ -1342,8 +1059,6 @@
     },
     {
       id: 'alpha54_pinbar',
-      name: '预设②：WorldQuant Alpha#54 探底承接 + Qlib 低波过滤',
-      desc: 'Alpha#54 >= 0.55（下影探底收高且非暴涨追高）+ RSV20 <= 0.45 + WVMA20 <= 1.25（排除游资天量巨震）',
       rules: [
         { factor: 'ALPHA54', op: '>=', val: 0.55 },
         { factor: 'RSV20', op: '<=', val: 0.45 },
@@ -1352,8 +1067,6 @@
     },
     {
       id: 'oversold_er_revert',
-      name: '预设③：极低位超跌均值回归 + 考夫曼非单边崩盘门控',
-      desc: 'Wilder RSI14 <= 36 + RSV20 <= 0.18（箱体极底）+ ER20 <= 0.48（拦截泥沙俱下单边暴跌）',
       rules: [
         { factor: 'RSI14', op: '<=', val: 36 },
         { factor: 'RSV20', op: '<=', val: 0.18 },
@@ -1362,8 +1075,6 @@
     },
     {
       id: 'overfit_demo_warn',
-      name: '预设④：【防过拟合反面教材】堆砌 6 项苛刻条件',
-      desc: '故意同时卡死 6 个窄区间条件，演示样本量骤降与 DSR 多重检验红灯拦截',
       rules: [
         { factor: 'RSV20', op: 'between', min: 0.12, max: 0.22 },
         { factor: 'RESI20', op: 'between', min: -0.035, max: -0.015 },
@@ -1439,19 +1150,14 @@
   }
 
   global.SwingQuantEngine = {
-    VERSION: '3.4.0',
-    OFFICIAL_CN_EXCHANGE_INPUTS: OFFICIAL_CN_EXCHANGE_INPUTS,
-    US_FAMOUS_SENTIMENT: US_FAMOUS_SENTIMENT,
+    VERSION: '4.1.0',
     GITHUB_FACTOR_DEFS: GITHUB_FACTOR_DEFS,
-    THEME_DEFINITIONS: THEME_DEFINITIONS,
     FACTOR_COMBO_PRESETS: FACTOR_COMBO_PRESETS,
-    computeOfficialCnSentiment: computeOfficialCnSentiment,
     computeStockFactors: computeStockFactors,
     computeFactorsAt: computeFactorsAt,
     computeUnifiedSwingPlan: computeUnifiedSwingPlan,
     setPlanProfile: setPlanProfile,
     getPlanProfile: getPlanProfile,
-    computeThemeRotationMatrix: computeThemeRotationMatrix,
     matchHistoricalAnalogs: matchHistoricalAnalogs,
     scanCustomFactorCombo: scanCustomFactorCombo,
     evaluateOverfittingGates: evaluateOverfittingGates

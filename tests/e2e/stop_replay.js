@@ -14,7 +14,7 @@ if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) { console.error(
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [], foreign = [];
-  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  require("./page_errors.js").watchErrors(page, errors);
   page.on("requestfinished", (r) => { if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(r.url()) && !/^(data|blob):/.test(r.url())) foreign.push(r.url()); });
   await page.addInitScript(() => { try { localStorage.setItem("guanchao_ui_mode_v1", "pro"); } catch (e) {} });
   // 页面会一直轮询，不等 networkidle；一切非本机请求直接掐掉（测试绝不出本机）
@@ -23,7 +23,9 @@ if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) { console.error(
   await page.waitForFunction(() => window.LanShuApp && window.LanShuApp.getSim().stocks.length > 0);
   const out = await page.evaluate(async ({ CODE, POLLS }) => {
     const app = window.LanShuApp, st = app.getState();
-    if (app.selectStock) app.selectStock(CODE); else { st.activeCode = CODE; st.selectedStock = CODE; }
+    // 走用户真实的一键路径（搜索/点股票 → 行情图表），不直接改内部状态
+    if (window.__LANSHU_SELECT_STOCK__) window.__LANSHU_SELECT_STOCK__(CODE); else { st.activeCode = CODE; st.selectedStock = CODE; }
+    if (app.switchView && st.activeView !== "viewChart") app.switchView("viewChart");
     app.rerender();
     await new Promise((r) => setTimeout(r, 600));
     const full = st.data.stock_bars[CODE].slice();

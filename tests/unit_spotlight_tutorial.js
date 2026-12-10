@@ -35,11 +35,16 @@ T.STEPS.forEach((s, i) => {
     ok(html.includes('id="' + tid + '"'), "task element present: " + s.id);
     ok(typeof s.task.hint === "string" && s.task.hint.length > 6, "task hint " + s.id);
   }
-  if (s.stock) ok(/^\d{6}$/.test(s.stock), "demo stock is bare six digits " + s.id);
+  if (s.stock) ok(s.stock === "@first" || s.stock === "@second", "demo stock is a placeholder resolved from the user's own ledger " + s.id);
 });
 // 文档点名的示范标的与实操步
-ok(T.STEPS.some((s) => s.stock === "002081"), "case A uses 002081");
-ok(T.STEPS.some((s) => s.stock === "000400"), "case B uses 000400");
+ok(T.STEPS.filter((s) => s.stock).length >= 6, "the chart lessons still open a demo stock");
+const demoState = { holdings: [{ code: "600900", shares: 400 }, { code: "600036", shares: 0 }], data: { watchlist: [{ code: "600036" }, { code: "600900" }, { code: "300750" }] } };
+ok(T.demoStock("@first", demoState) === "600900", "case A opens the first holding that still has shares");
+ok(T.demoStock("@second", demoState) === "600036", "case B opens the next stock, falling back to the pool");
+ok(T.demoStock("@first", { holdings: [], data: { watchlist: [{ code: "300750" }] } }) === "300750", "with an empty ledger the pool's first stock is used");
+ok(T.demoStock("@second", { holdings: [], data: { watchlist: [] } }) === "", "with nothing to show no stock is opened");
+ok(!/\d{6}/.test(JSON.stringify(T.STEPS.map((s) => [s.stock, s.title]))), "no lesson names a specific stock code");
 const taskStep = T.STEPS.find((s) => s.task && s.task.selector.includes('data-cmode="minute"'));
 ok(taskStep && taskStep.stage === 2, "hands-on: click 实时分时 in stage 2");
 ok(T.STEPS.filter((s) => s.task).length >= 3, "at least three hands-on checkpoints");

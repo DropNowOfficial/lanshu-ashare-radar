@@ -24,7 +24,7 @@ async function open(browser, ctxOpts, scenario) {
   const ctx = await browser.newContext(ctxOpts);
   const page = await ctx.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  require("./page_errors.js").watchErrors(page, errors);
   // mock_market 接管所有非本机请求：行情用真实样本回放，其余一律掐掉（stats.foreign 记的就是被掐掉的）
   const stats = await installBriefScenario(page, scenario);
   await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
@@ -57,7 +57,16 @@ const toBrief = async (page) => {
       await page.evaluate((x) => window.LanShuApp.switchView(x), v);
       await page.waitForTimeout(350);
       const warm = await count(v);
-      ok(warm > cold[v] + 100, v + " renders when opened (" + cold[v] + " → " + warm + " nodes)");
+      // 板块题材页现在只画内核给的两张榜：没有板块数据时只有两个标题和一句“未核验”，所以不按节点数判
+      if (v === "viewThemes") ok(cold[v] < 30 && warm > cold[v] && (await page.$$eval("#gcThemeMain .gc-md-hd, #gcThemeTraps .gc-md-hd", (e) => e.length)) === 2, v + " draws its two lists only when opened (" + cold[v] + " → " + warm + " nodes)");
+      else if (v === "viewNews") ok(warm > cold[v] + 20, v + " draws its (now lean) desk only when opened (" + cold[v] + " → " + warm + " nodes)");
+      else ok(warm > cold[v] + 100, v + " renders when opened (" + cold[v] + " → " + warm + " nodes)");
+      if (v === "viewNews") {
+        // 沙箱里快讯上游一条都接不上：列表必须是空的并说明原因，不能拿旧存档顶上
+        const news = await page.evaluate(() => ({ list: document.getElementById("newsTimelineList").innerText, all: document.getElementById("viewNews").innerText }));
+        ok(/没接上/.test(news.list) && /未核验/.test(news.list) && !/无匹配当前筛选条件/.test(news.list), "news with no upstream says it is not connected and unverified: " + news.list.slice(0, 60));
+        ok(!/12-0[89]收盘|离线复盘快讯基线|收盘终审/.test(news.all), "the news view shows no archived flashes and no frozen closing verdict");
+      }
     }
     await toBrief(page);
     // 雷达上的两只 ETF 不在股票池里，也要跟着轮询行情：隔夜传导里的「昨收」用三位小数的真实报价，不用两位的日线

@@ -3,7 +3,7 @@
 /* U0 · 边缘端三件事：
  *   1) /api/catalyst：腾讯个股快讯(type=2) 与正式公告(type=0) 的只读快照；取不到就是 null（未核验），不是空列表。
  *   2) 账本写入的版本号：baseRev 为准，expectedRev 作为兼容别名。
- *   3) family-elder 与 lanshu-master 同一套 KV 口径：缺省才播种，已有记录绝不被种子覆盖。
+ *   3) family-elder 与 lanshu-master 同一套 KV 口径：缺省返回空账本且不写 KV，已有记录原样返回。
  * 上游全部 mock，不联网。真实抓取的标题来自 tests/fixtures/live_20261210.json。 */
 const fs = require("fs");
 const path = require("path");
@@ -91,11 +91,12 @@ const post = (p, body) => req(p, { method: "POST", headers: { "content-type": "a
     r = await handler.fetch(post("/api/portfolio?account=lanshu-master", { holdings: cur.holdings, stars: cur.stars, baseRev: cur.rev + 1, expectedRev: 0 }), env);
     ok(r.status === 200, "when both are sent, baseRev wins");
   }
-  // ---------- 3) family-elder：缺省才播种，已有记录绝不被种子覆盖 ----------
+  // ---------- 3) family-elder：缺省返回空账本且不写 KV，已有记录原样返回 ----------
   {
     const { env, kv } = makeEnv();
     const seed = await J(await handler.fetch(req("/api/portfolio?account=family-elder"), env));
-    ok(seed.account === "family-elder" && seed.elderMode === true && kv.has("acct:family-elder"), "missing record → seeded once into KV under the shared key scheme");
+    ok(seed.account === "family-elder" && seed.rev === 0 && Array.isArray(seed.holdings) && seed.holdings.length === 0, "missing record → an empty ledger at rev 0");
+    ok(!kv.has("acct:family-elder") && kv.size === 0, "reading a missing record writes nothing to KV");
     const mine = Object.assign({}, seed, { rev: 9, updatedAt: "2026-12-10T06:00:00.000Z", holdings: [{ code: "688203", name: "海正生材", pod: "SWING", shares: 3000, totalShares: 3000, availableShares: 3000, lockedBuyShares: 0, cost: 17.1, bareAvgYuan: 17.1, mwaCostPoolCents: 5130000, buyCostPoolCents: 13680000, cycleBuyCostCents: 13680000, cycleSellNetCents: 10300000, cycleDivNetCents: 0, realizedPnlCents: 1750000, lots: [{ id: "a", ts: "2026-12-01 10:00", type: "BUY", shares: 8000, priceCents: 1710, feeCents: 3420, totalCents: 13683420 }, { id: "b", ts: "2026-12-10 10:40", type: "SELL", shares: 5000, priceCents: 2074, feeCents: 7700, totalCents: 10362300 }] }], stars: ["688203"] });
     kv.set("acct:family-elder", JSON.stringify(mine));
     const back = await J(await handler.fetch(req("/api/portfolio?account=family-elder"), env));

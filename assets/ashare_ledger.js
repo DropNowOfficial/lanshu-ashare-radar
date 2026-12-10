@@ -329,56 +329,8 @@
     return p;
   }
 
-  function buildXuJiDefaultHolding() {
-    // User's exact 3 fills: 100 @ 26.42 + 100 @ 26.15 + 100 @ 26.15 -> bare avg 26.24, + 3*5.00 min5 comm = 7,887.00 yuan = 26.29/sh
-    const lots = [
-      { id: "lot-xj-1", ts: "2026-12-08 09:42", type: "BUY", shares: 100, priceCents: 2642, feeCents: 500, totalCents: 264700, note: "提醒位首笔试错买入（触发¥5保底佣金）" },
-      { id: "lot-xj-2", ts: "2026-12-08 10:38", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "回踩 26.15 元第一笔加仓（触发¥5保底佣金）" },
-      { id: "lot-xj-3", ts: "2026-12-08 14:22", type: "BUY", shares: 100, priceCents: 2615, feeCents: 500, totalCents: 262000, note: "回踩 26.15 元第二笔加仓（触发¥5保底佣金）" }
-    ];
-    return {
-      code: "000400",
-      name: "许继电气",
-      shares: 300,
-      availableShares: 300,
-      lockedBuyShares: 0,
-      cost: 26.29,
-      bareAvgYuan: 26.24,
-      mwaCostPoolCents: 788700,
-      cycleBuyCostCents: 788700,
-      cycleSellNetCents: 0,
-      cycleDivNetCents: 0,
-      realizedPnlCents: 0,
-      symbolUpdatedAt: "2026-12-08T17:15:02.701Z",
-      note: "3笔100股碎单含3×¥5底佣垫高+0.05元/股至26.29元（整笔保本26.32元）",
-      lots: lots
-    };
-  }
-
-  function buildJinTangLangDefaultHolding() {
-    return {
-      code: "002081",
-      name: "金螳螂",
-      shares: 2000,
-      availableShares: 2000,
-      lockedBuyShares: 0,
-      cost: 4.48,
-      bareAvgYuan: 4.48,
-      mwaCostPoolCents: 896000,
-      cycleBuyCostCents: 896000,
-      cycleSellNetCents: 0,
-      cycleDivNetCents: 0,
-      realizedPnlCents: 0,
-      symbolUpdatedAt: "2026-12-08T17:15:02.701Z",
-      note: "默认记忆持仓 · 建筑装饰公装龙头（券商成本锚点 4.48 元）",
-      lots: [
-        { id: "lot-jtl-1", ts: "2026-12-05 14:50", type: "ANCHOR", shares: 2000, priceCents: 448, feeCents: 500, totalCents: 896000, note: "初始记忆底仓 2,000 股 @ 4.48 元（含佣金校准锚点）" }
-      ]
-    };
-  }
-
   function createDefaultHoldings() {
-    return [buildJinTangLangDefaultHolding(), buildXuJiDefaultHolding()].map((h) => carryPodFields(h, h));
+    return [];
   }
 
   function syncLegacyFields(h, feeConfig) {
@@ -452,11 +404,7 @@
     const rawCostVal = raw.cost !== undefined ? raw.cost : (Number.isFinite(Number(raw.mwaCostCents)) ? Number(raw.mwaCostCents) / 100 : 0);
     const rawCost = Number.isFinite(Number(rawCostVal)) && Number(rawCostVal) > 0 ? Number(rawCostVal) : 0;
 
-    // 无分笔明细的旧记录不再被内置默认整条替换（红线 1）：成本、已实现盈亏、可用股数、备注一律保留。
-    // 只有股数与成本和券商核对过的分笔完全一致时，才补上那几笔明细。
-    let rawLots = Array.isArray(raw.lots) ? raw.lots : [];
-    if (!rawLots.length && code === "000400" && shares === 300 && Math.abs(rawCost - 26.29) < 0.005) rawLots = buildXuJiDefaultHolding().lots;
-    if (!rawLots.length && code === "002081" && shares === 2000 && Math.abs(rawCost - 4.48) < 0.005) rawLots = buildJinTangLangDefaultHolding().lots || [];
+    const rawLots = Array.isArray(raw.lots) ? raw.lots : [];
 
     const normLots = rawLots.map((item, idx) => normalizeLotItem(item, idx, code)).filter(Boolean).slice(-50);
 
@@ -726,24 +674,20 @@
     }
     throw lastErr || new Error("sync_failed");
   }
-  /* 持仓接口去哪儿读写。本机地址（开发服务器、截图验收、局域网调试）只认同源，
-   * 绝不回落到线上 Worker：否则本机页面上的任何一次保存都会写进真实账本。 */
-  const PROD_PORTFOLIO_API = "https://lanshu-ashare-radar.alainakyol468.workers.dev/api/portfolio";
-  /* 账本接口地址。只有三类公开域名会碰线上 Worker：
-   *   *.github.io（纯静态托管）→ 线上 Worker；*.pages.dev / *.workers.dev → 自己，失败再退线上 Worker。
-   * 其余任何 http(s) 主机（localhost、局域网、容器名、自定义域名……）只访问自己，
-   * 这样本机或内网的调试页面不可能把测试数据写进线上账本。 */
-  function portfolioEndpoints(loc, acct) {
-    const q = "account=" + encodeURIComponent(acct);
-    const fb = PROD_PORTFOLIO_API + "?" + q;
+  const PROD_API_ORIGIN = "https://lanshu-ashare-radar.alainakyol468.workers.dev";
+  function apiEndpoints(loc, pathAndQuery) {
+    const fb = PROD_API_ORIGIN + pathAndQuery;
     if (loc && /^https?:$/.test(String(loc.protocol || ""))) {
       const h = String(loc.hostname || "").toLowerCase();
-      const own = loc.origin + "/api/portfolio?" + q;
+      const own = loc.origin + pathAndQuery;
       if (h.endsWith(".github.io")) return [fb];
       if (h.endsWith(".pages.dev") || h.endsWith(".workers.dev")) return own === fb ? [fb] : [own, fb];
       return [own];
     }
     return [fb];
+  }
+  function portfolioEndpoints(loc, acct) {
+    return apiEndpoints(loc, "/api/portfolio?account=" + encodeURIComponent(acct));
   }
   /* 写入口令要放进请求头，只能是可打印 ASCII。全角字符先折成半角；折完仍有别的字符就算无效（返回空串）。 */
   function normalizePin(pin) {
@@ -752,9 +696,9 @@
     s = s.trim();
     return /^[\x21-\x7E]{1,128}$/.test(s) ? s : "";
   }
-  function withWritePin(init, pin) {
+  function withPin(init, pin) {
     const p = normalizePin(pin);
-    if (!init || !p || !/^(POST|PUT)$/i.test(String(init.method || ""))) return init;
+    if (!init || !p) return init;
     return Object.assign({}, init, { headers: Object.assign({}, init.headers || {}, { "X-GuanChao-Pin": p }) });
   }
   // 草稿只留恢复时真正用到的三样；缓存、表单草稿之类不进草稿，免得把本机存储撑满
@@ -860,7 +804,7 @@
         }
       }
     });
-    if (!out.length) throw new Error("未解析到有效 CSV 持仓行（格式示例：000400,许继电气,300,26.29）");
+    if (!out.length) throw new Error("未解析到有效 CSV 持仓行（每行四列：代码,名称,股数,成本价）");
     return { format: "csv", holdings: out, costBasis: null, feeConfig: null, stars: null };
   }
 
@@ -876,8 +820,6 @@
     calcAshareFeesCents: calcAshareFeesCents,
     validateOrder: validateOrder,
     calcBreakEvenCentsForPool: calcBreakEvenCentsForPool,
-    buildXuJiDefaultHolding: buildXuJiDefaultHolding,
-    buildJinTangLangDefaultHolding: buildJinTangLangDefaultHolding,
     createDefaultHoldings: createDefaultHoldings,
     normalizeHoldingRecord: normalizeHoldingRecord,
     applyTradeToHolding: applyTradeToHolding,
@@ -889,7 +831,8 @@
     portfolioEndpoints: portfolioEndpoints,
     shouldFailover: shouldFailover,
     fetchWithFailover: fetchWithFailover,
-    withWritePin: withWritePin,
+    withPin: withPin,
+    apiEndpoints: apiEndpoints,
     normalizePin: normalizePin,
     buildConflictBackup: buildConflictBackup,
     parseConflictBackup: parseConflictBackup,

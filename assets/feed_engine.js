@@ -11,7 +11,15 @@
     return r.ok && r.kind === "index";
   }
 
-  // Authoritative 2026-12-08 Regulatory Status & Ticker Disambiguation Registry (100% announcement-verified)
+  /* 监管状态与易混代码核验档案。档案里的收盘价字段（close1208 等）是 LEDGER_DAY 那天的收盘，不是实时价。 */
+  const LEDGER_DAY = "2026-12-08";
+  const LEDGER_PREV_DAY = "2026-12-07";
+  /* 已排期的市场事件（调样生效、大额解禁）。页面只显示 until 还没过的，过期的自己消失。 */
+  const EVENT_CALENDAR = [
+    { d: "12-11", until: "2026-12-11", t: "沪深300 / 科创50 / 中证A500 收盘后被动调仓生效（约 1.72 万亿）", tag: "调样兑现" },
+    { d: "12-17", until: "2026-12-17", t: "交通银行 131.78 亿股（约 1,188.69 亿）定增解禁", tag: "解禁" },
+    { d: "12-28", until: "2026-12-28", t: "国际复材约 441.6 亿解禁，另有 12 只解禁比例超 70% 的小盘股", tag: "月末流动性" }
+  ];
   const REGULATORY_LEDGER = {
     "000877": {
       code: "000877",
@@ -828,7 +836,7 @@
           const data = await fetchBatchEastmoney(codes);
           return { ok: true, provider: "东财实时备通道", rttMs: Math.max(1, Date.now() - t0), quotes: data };
         } catch (_e2) {
-          return { ok: false, provider: "2026-12-08 收盘核验快照", rttMs: Math.max(1, Date.now() - t0), quotes: {} };
+          return { ok: false, provider: "实时行情没接上", rttMs: Math.max(1, Date.now() - t0), quotes: {} };
         }
       }
     }
@@ -1199,8 +1207,34 @@
     }
   }
 
+  /* 基本面记录：只收有出处、有日期的事实（监管函、减持期、业绩指引），不收当日技术点评和买卖口令。
+   * 内核把它当作带日期的证据读（排雷的「经营指引」「解禁与减持」两项），实时公告 / 快讯优先于它。 */
+  const GUIDANCE_LEDGER = {
+    "603366": {
+      level: "danger",
+      asOf: "2026-11-12",
+      reason: "上交所已下发《关于有关股价波动事项的监管工作函》，公司同时提示部分董事、高管处于减持计划实施期。",
+      regulatory: { regLevel: "danger", regBadge: "交易所监管函", summary: "上交所 2026-11-12 下发《关于有关股价波动事项的监管工作函》。" },
+      unlock: { level: "danger", badge: "董事高管减持期", summary: "公司提示部分董事、高管处于减持计划实施期。" },
+      sources: [{ label: "中新经纬·上交所监管工作函", url: "https://wap.eastmoney.com/a/202611123929896074.html" }]
+    },
+    "688981": {
+      level: "warn",
+      asOf: "2026-11-14",
+      reason: "公司给出的四季度毛利率指引为 26%~28%，低于三季度的 29.9%；折旧同比增约三成。",
+      sources: [
+        { label: "新浪财经·Q4毛利率指引解读", url: "https://cj.sina.cn/articles/view/9035032523/21a87a7cb07201pmq2" },
+        { label: "中国闪存市场·业绩会纪要", url: "https://www.chinaflashmarket.com/a/184416" }
+      ]
+    }
+  };
+
   const exported = {
+    LEDGER_DAY,
+    LEDGER_PREV_DAY,
+    EVENT_CALENDAR,
     REGULATORY_LEDGER,
+    GUIDANCE_LEDGER,
     CODE_DISAMBIGUATION,
     LEGACY_CODE_REDIRECTS,
     toTxSym,

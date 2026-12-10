@@ -41,7 +41,38 @@ const SCENARIO_LEDGER = {
   stars: ["688203", "000034", "688008"],
   elderMode: false,
 };
-/* opts: { account: "family-elder" | 不传（用 dev server 自带的主理人账本）, lead: "real" | "demo", now: ISO } */
+const SCENARIO_OWNER = {
+  schemaVersion: "4.1.0",
+  account: "lanshu-master",
+  label: "演示主账本",
+  rev: 5,
+  updatedAt: "2026-12-10T03:00:00.000Z",
+  costBasis: "diluted",
+  feeConfig: { commRate: 0.00025, waiveMin5: false },
+  holdings: [holding("000034", "神州数码", 600, 25.2, [lot("2026-12-03 10:15", "ANCHOR", 600, 2520)])],
+  stars: ["000034", "688203"],
+  elderMode: false,
+  accountProfile: {
+    schemaVersion: 1,
+    accountId: "lanshu-master",
+    principalCents: 51000000,
+    floorCents: 50000000,
+    drawdownBudgetCents: 1600000,
+    trialSizeMinCents: 6000000,
+    trialSizeMaxCents: 8000000,
+    permissions: { MAIN: true, GEM: true, STAR: false, BSE: false, HK: false },
+  },
+};
+const SCENARIO_USERS = {
+  ok: true,
+  rev: 1,
+  vaultLock: false,
+  users: [
+    { key: "lanshu-master", label: "演示主账本", capitalYuan: 510000, star688: false, elderMode: false, archived: false },
+    { key: "family-elder", label: "外婆/家人关爱账本", capitalYuan: null, star688: true, elderMode: false, archived: false },
+  ],
+};
+/* opts: { account: "family-elder" | 不传（演示主账本）, lead: "real" | "demo", now: ISO } */
 async function installBriefScenario(page, opts) {
   const o = opts || {};
   const stats = await installMarket(page, o.market);
@@ -57,18 +88,19 @@ async function installBriefScenario(page, opts) {
     return route.continue();
   });
   await page.route(/\/api\/global/, (route) => json(route, o.lead === "demo" ? DEMO_GLOBAL : GLOBAL_REAL));
-  if (o.account) {
-    await page.addInitScript((acct) => {
-      try {
-        localStorage.setItem("lanshu_account_key", acct);
-      } catch (e) {}
-    }, o.account);
-    await page.route(/\/api\/portfolio\?/, (route) => {
-      const req = route.request();
-      if (req.method() !== "GET") return json(route, { ok: true, rev: SCENARIO_LEDGER.rev, account: o.account, scenario: "write swallowed" });
-      return json(route, Object.assign({ ok: true }, SCENARIO_LEDGER, { account: o.account }));
-    });
-  }
+  const acct = o.account || "lanshu-master";
+  const ledger = acct === "family-elder" ? SCENARIO_LEDGER : SCENARIO_OWNER;
+  await page.addInitScript((a) => {
+    try {
+      localStorage.setItem("lanshu_account_key", a);
+    } catch (e) {}
+  }, acct);
+  await page.route(/\/api\/users/, (route) => json(route, SCENARIO_USERS));
+  await page.route(/\/api\/portfolio\?/, (route) => {
+    const req = route.request();
+    if (req.method() !== "GET") return json(route, { ok: true, rev: ledger.rev, account: acct, scenario: "write swallowed" });
+    return json(route, Object.assign({ ok: true }, ledger, { account: acct }));
+  });
   return stats;
 }
-module.exports = { installBriefScenario, SCENARIO_LEDGER, DEMO_GLOBAL, GLOBAL_REAL, NOW_ISO, KL, FIX };
+module.exports = { installBriefScenario, SCENARIO_LEDGER, SCENARIO_OWNER, SCENARIO_USERS, DEMO_GLOBAL, GLOBAL_REAL, NOW_ISO, KL, FIX };
