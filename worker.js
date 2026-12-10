@@ -613,6 +613,61 @@ return jsonResponse(Object.assign({ ok: true }, clean));
 }
 return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
 }
+/* 自建因子：每个用户一份，单独存在 factors:<用户> 这个键里——不进账本记录，账本的任何一个字节都不会因为它改变。
+ * 这里只存不算：公式是一段文本，边缘从不执行它；页面上由白名单解释器（assets/factor_forge.js）解析，也不经过 eval。
+ * 口令锁与账本同一把；baseRev 落后于已存版本一律 412。 */
+const FACTOR_MAX = 24;
+const FACTOR_EXPR_RE = /^[A-Za-z0-9_+\-*/().,<>=! \t]{1,240}$/;
+const FACTOR_NAME_RE = /^[^<>&"'`\\\u0000-\u001f]{1,24}$/;
+function sanitizeFactorList(list) {
+if (!Array.isArray(list) || list.length > FACTOR_MAX) return null;
+const out = [];
+for (const f of list) {
+if (!f || typeof f !== "object") return null;
+const name = typeof f.name === "string" ? f.name.trim() : "";
+const expr = typeof f.expr === "string" ? f.expr.trim() : "";
+const dir = f.dir === -1 ? -1 : f.dir === 1 || f.dir === undefined ? 1 : null;
+if (!FACTOR_NAME_RE.test(name) || !FACTOR_EXPR_RE.test(expr) || dir === null) return null;
+const id = typeof f.id === "string" && /^[A-Za-z0-9_\-]{1,32}$/.test(f.id) ? f.id : "f" + (out.length + 1);
+const note = typeof f.note === "string" ? f.note.replace(/[<>&"'`\\\u0000-\u001f]/g, "").slice(0, 80) : "";
+out.push({ id, name, expr, dir, note });
+}
+return out;
+}
+async function handleFactorsApi(request, url, env) {
+const denied = checkPin(request, env);
+if (denied) return denied;
+const acct = sanitizeAccountKey(url.searchParams.get("account"));
+if (acct === REGISTRY_ACCOUNT) return jsonResponse({ ok: false, error: "reserved_account" }, 400);
+const kv = env && (env.PORTFOLIO_KV || env.LEDGER_KV) ? (env.PORTFOLIO_KV || env.LEDGER_KV) : null;
+const key = "factors:" + acct;
+let stored = null;
+if (kv) {
+const raw = await kv.get(key);
+if (raw) {
+try {
+stored = JSON.parse(raw);
+} catch (_e) {
+return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }, 500);
+}
+}
+}
+const prevRev = stored ? Number(stored.rev) || 0 : 0;
+if (request.method === "GET") return jsonResponse({ ok: true, account: acct, rev: prevRev, updatedAt: (stored && stored.updatedAt) || null, factors: stored && Array.isArray(stored.factors) ? stored.factors : [] });
+if (request.method !== "PUT" && request.method !== "POST") return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
+let body = null;
+try {
+body = await request.json();
+} catch (_e) {}
+if (!body || typeof body !== "object") return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+const factors = sanitizeFactorList(body.factors);
+if (!factors) return jsonResponse({ ok: false, error: "invalid_factors", hint: "最多 24 个；名字 1~24 字、不带尖括号和引号；公式 1~240 字、只含字母数字与 + - * / ( ) , . < > = !" }, 400);
+if (Number.isFinite(body.baseRev) && body.baseRev < prevRev) return jsonResponse({ ok: false, error: "rev_conflict", currentRev: prevRev, baseRev: body.baseRev }, 412);
+if (!kv) return jsonResponse({ ok: false, error: "kv_not_bound" }, 503);
+const next = { v: 1, account: acct, rev: prevRev + 1, updatedAt: new Date(Date.now()).toISOString(), factors };
+await kv.put(key, JSON.stringify(next));
+return jsonResponse({ ok: true, account: acct, rev: next.rev, updatedAt: next.updatedAt, factors });
+}
 async function handleGlobal() {
 const keyMap = {
 "KS11": { key: "KOSPI", yahoo: "%5EKS11", name: "韩国 KOSPI", market: "亚太盘前(08:00开盘)", impactSector: "半导体/存储/AI算力" },
@@ -685,8 +740,8 @@ return jsonResponse({ ok: false, error: String(e2) }, 502);
 }
 }
 /* Yahoo chart（interval=1d&range=5d）→ 最新价、上一交易日收盘、行情时间。
- * 不能用 meta.chartPreviousClose：range=5d 时它是 5 个交易日前的收盘价，拿它算出来的是 5 日涨跌幅。
- * 做法：上一个交易日的那根有效收盘才是昨收；找不到（只有当天这一根）时涨跌幅给 null。 */
+ * 有两根以上日线时不能用 meta.chartPreviousClose：range=5d 时它是 5 个交易日前的收盘价，拿它算出来的是 5 日涨跌幅。
+ * 做法：上一个交易日的那根有效收盘才是昨收；整段只回一根当日线时才采用 chartPreviousClose；两样都没有，涨跌幅给 null。 */
 function yahooDailySnapshot(yj) {
 const res = yj && yj.chart && yj.chart.result && yj.chart.result[0];
 const ym = res && res.meta;
@@ -717,6 +772,10 @@ if (!lastIsCurrent) prev = last.c;
 else if (bars.length >= 2) prev = bars[bars.length - 2].c;
 }
 }
+// 上游整段只回了一根日线，而且它就是当天这根（24 小时外汇 CNH=X 在 5d / 10d / 1mo 下都是这样）：
+// 这时 meta.chartPreviousClose 是「这一根之前的收盘」，也就是昨收，可以用。
+// 多于一个时间戳时它是区间起点之前的收盘（5 日前），照旧不用——所以判的是时间戳个数，不是有效收盘个数。
+if (prev === null && ts.length === 1 && bars.length === 1 && typeof ym.chartPreviousClose === "number" && Number.isFinite(ym.chartPreviousClose) && ym.chartPreviousClose > 0) prev = +ym.chartPreviousClose;
 const chgPct = prev !== null && prev > 0 ? +(((price - prev) / prev) * 100).toFixed(2) : null;
 return { price, chgPct, prevClose: prev, chgBasis: chgPct === null ? null : "prev_daily_close", asOf: rmt !== null ? new Date(rmt * 1000).toISOString() : null };
 }
@@ -1720,7 +1779,7 @@ vaultLock: vaultLockOn(env),
 assetsBound: Boolean(env && env.ASSETS),
 symbolResolver: GuanChaoSymbols.VERSION,
 podSchema: POD_SWING + "|" + POD_VALUE,
-endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/users", "/api/market-pulse", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/catalyst", "/api/deals", "/api/flashes"],
+endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/users", "/api/factors", "/api/market-pulse", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/catalyst", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
 }
@@ -1730,6 +1789,7 @@ if (path === "/api/portfolio") return handlePortfolioApi(request, url, env);
 if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);
 if (path === "/api/users") return handleUsersApi(request, env);
+if (path === "/api/factors") return handleFactorsApi(request, url, env);
 if (path === "/api/eod" || path === "/api/eod/status") return handleEod(request, url, env);
 if (path === "/api/boards/crowding") return handleBoardCrowding(url);
 if (path === "/api/catalyst") return handleCatalyst(request, url);

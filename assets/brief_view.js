@@ -1,5 +1,5 @@
 /* 观潮 · 今晚简报的版式
- * 擂台结果（docs/v10/arena/README.md）：以 A「Ledger」为底——一栏排版、没有卡片边框、先说今晚要做的事；
+ * 擂台结果（docs/v10/arena/ARENA.md）：以 A「Ledger」为底——一栏排版、没有卡片边框、先说今晚要做的事；
  * 嫁接 B「Cockpit」的侧栏（先行信号首屏可见）、保级线进度条、走势小图、涨跌条；
  * 嫁接 C「Tape」的钟点：每条线标上美东几点看，今晚要做的事按钟点排。
  * 这里只把 GuanChaoBrief.build() 给的同一份结论排出来，不取数、不计算。 */
@@ -54,10 +54,13 @@
       if (c.value) body = '<p class="gb-title">价值舱 · 不设价格止损</p><p class="gb-note">' + (c.value.locked ? "卖出只看契约卡上的证伪条件：" + e((c.value.falsifiers || []).join("；")) : "这只票还没有锁定契约卡。先补上契约卡，再谈持有理由。") + ' <button type="button" class="gb-link" data-gb-view="viewV10" data-gb-anchor="v10PodBox">危机定性与契约卡 →</button></p>';
       else if (c.status !== "OK") body = '<p class="gb-title">价位未核验</p><p class="gb-note">' + e(c.reason || "已收盘日线不足，不给价位。") + "</p>";
       else body = '<p class="gb-title">' + e(c.title) + '</p><ol class="gb-ifs">' + c.lines.map(ifRow).join("") + '</ol><p class="gb-inv"><span>认错线</span>' + e(c.invalidation) + "</p>";
+      var sig = c.sig && !c.value
+        ? '<div class="gc-sig" data-sig-structure="' + e(c.sig.structure) + '"><p class="gc-sig-why"><b>为什么是现在</b>' + e(c.sig.whyNow) + "</p>" + (c.sig.invalidationLine ? '<p class="gc-sig-kill"><b>哪个价作废</b>' + e(c.sig.invalidationLine) + "</p>" : "") + (c.sig.headwind ? '<p class="gc-sig-news warn">' + e(c.sig.headwindNote) + "</p>" : "") + "</div>"
+        : "";
       var ev = c.event ? '<p class="gb-ev e-' + e(c.event.tone) + '">' + e(c.event.label) + (c.news && c.news.label ? " · " + e(c.news.label) : "") + "</p>" : "";
       var permit = c.permitNote ? '<p class="gb-note warn">' + e(c.permitNote) + "</p>" : "";
       var det = evidence(c);
-      return '<article class="gb-art t-' + TONE[c.tag] + '" id="gbCard-' + e(c.code) + '">' + head + sub + ev + body + permit + (c.held && !c.value ? '<div class="gc-wx"><button type="button" class="gc-wx-btn" data-elder-note="' + e(c.code) + '">复制发微信长辈叮嘱</button></div>' : "") + (det ? '<details data-gb-key="ev-' + e(c.code) + '"><summary>依据与出处</summary><ul class="gb-evl">' + det + "</ul></details>" : "") + "</article>";
+      return '<article class="gb-art t-' + TONE[c.tag] + '" id="gbCard-' + e(c.code) + '">' + head + sub + sig + ev + body + permit + (c.held && !c.value ? '<div class="gc-wx"><button type="button" class="gc-wx-btn" data-elder-note="' + e(c.code) + '">复制发微信长辈叮嘱</button></div>' : "") + (det ? '<details data-gb-key="ev-' + e(c.code) + '"><summary>依据与出处</summary><ul class="gb-evl">' + det + "</ul></details>" : "") + "</article>";
     };
 
     /* —— 隔夜传导 —— */

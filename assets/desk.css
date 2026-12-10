@@ -206,3 +206,107 @@ body.elder-active .gc-wx-preview{font-size:18px}
 #gcLabFormulaBox code{font-size:12px;color:var(--ink-2);word-break:break-all}
 #gcLabFormulaBox td{text-align:left}
 @media (max-width:820px){.gc-lab-steps button span{display:none}.gc-lab-steps button{min-height:44px;padding:6px 8px}.gc-lab-steps button b{font-size:13.5px}.gc-lab-light{flex-direction:column}.gc-lab-rule button{min-width:40px;min-height:40px}.gc-lab-custom select,.gc-lab-custom input,#gcLabStock{min-height:44px}.gc-lab-custom>summary,.gc-lab-how>summary{min-height:44px;line-height:44px}}
+
+/* ---- V10.2 回测页：口径开关 / 图例 / 读数 / 教学折叠 ---- */
+.bt-mode{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.bt-mode-btn{flex:1 1 240px;min-height:40px;padding:8px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--panel);color:var(--ink-2);font-size:13.5px;line-height:1.4;text-align:left;cursor:pointer}
+.bt-mode-btn.active{border-color:var(--celadon);color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--celadon)}
+.bt-headline{margin:0 0 8px;font-size:14.5px;line-height:1.7;color:var(--ink);overflow-wrap:anywhere}
+.bt-callout{margin:8px 0 0;font-size:13px;line-height:1.65;color:var(--ink-2);overflow-wrap:anywhere}
+.bt-callout:empty{display:none}
+.bt-legend,.bt-readout{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.bt-legend{margin:2px 0 6px}
+.bt-readout{margin-top:6px;min-height:20px}
+.bt-legend span,.bt-readout span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.bt-readout>b{flex:1 1 100%;font-weight:600;color:var(--ink);white-space:normal}
+.bt-legend i,.bt-readout i{display:inline-block;width:16px;height:3px;border-radius:2px;flex:none}
+.bt-legend i.dash{height:0;background:none;border-top:2px dashed var(--ink)}
+.bt-legend i.band{height:11px;background:var(--recess);border:1px solid var(--rule)}
+.bt-legend i.tri{width:0;height:0;background:none;border-left:5px solid transparent;border-right:5px solid transparent;border-radius:0}
+.bt-legend i.tri.up{border-bottom:8px solid var(--up)}
+.bt-legend i.tri.down{border-top:8px solid var(--down)}
+.bt-readout b.up{color:var(--up)}.bt-readout b.down{color:var(--down)}
+#viewBacktest .eq-box{height:250px;touch-action:pan-y}
+.bt-kv td{font-size:13px;line-height:1.6}
+.bt-kv td:first-child{color:var(--ink-2)}
+.bt-kv strong.up,.bt-kv .up strong,.bt-trades strong.up{color:var(--up)}
+.bt-kv strong.down,.bt-kv .down strong,.bt-trades strong.down{color:var(--down)}
+.bt-scroll{overflow-x:auto;max-width:100%}
+.bt-trades td{font-size:13px;line-height:1.55;vertical-align:top}
+.bt-trades td.bt-why{min-width:180px;color:var(--ink-2);white-space:normal}
+.bt-trades td div{white-space:nowrap}
+.gc-teach>summary{font-weight:600;color:var(--celadon)}
+.gc-teach ol,.gc-teach ul{margin:6px 0 2px;padding-left:20px}
+.gc-teach li{margin:4px 0;font-size:13.5px;line-height:1.7;color:var(--ink);overflow-wrap:anywhere}
+.gc-teach p{margin:6px 0;font-size:13.5px;line-height:1.7;color:var(--ink)}
+#btTeach{margin:0 0 10px}
+@media (max-width:820px){.bt-mode-btn{flex:1 1 100%;min-height:44px}.bt-headline{font-size:14px}}
+
+/* ---- V10.2 两行决策签名：为什么是现在 / 哪个价作废 ---- */
+.gc-sig{margin:8px 0 0;padding:8px 10px;border-left:3px solid var(--ink-3);border-radius:0 6px 6px 0;background:var(--panel-alt);min-width:0;max-width:100%}
+.gc-sig p{margin:0;font-size:13px;line-height:1.65;color:var(--ink);overflow-wrap:anywhere;word-break:break-word}
+.gc-sig p+p{margin-top:4px}
+.gc-sig b{display:inline-block;margin-right:6px;padding:0 6px;border-radius:4px;font-size:12px;font-weight:600;line-height:18px;color:var(--panel);background:var(--ink-2);white-space:nowrap}
+.gc-sig .gc-sig-kill b{background:var(--cinnabar)}
+.gc-sig .gc-sig-news{font-size:12.5px;color:var(--ink-2)}
+.gc-sig .gc-sig-news.warn{color:var(--ochre);font-weight:600}
+.gc-sig.sm{flex:1 1 100%;margin-top:4px;padding:6px 8px}
+.gc-sig.sm p{font-size:12.5px;line-height:1.6}
+.gc-sig[data-sig-structure=IN_BUY_ZONE]{border-left-color:var(--celadon)}
+.gc-sig[data-sig-structure=BROKEN],.gc-sig[data-sig-structure=VETO]{border-left-color:var(--cinnabar)}
+.gc-sig[data-sig-structure=BREAKOUT_EXTENDED],.gc-sig[data-sig-structure=ABOVE_ZONE]{border-left-color:var(--ochre)}
+.gc-risk-here{display:block;width:100%;margin-top:8px;min-height:36px;font-size:13px;white-space:normal;text-align:center}
+tr.gc-sig-row td{padding-top:0;border-top:0;white-space:normal}
+tr.gc-sig-row .gc-sig{margin:0 0 6px}
+
+/* ---- V10.2 自建因子工坊 ---- */
+#gcForge h4{margin:14px 0 6px;font-size:13.5px;font-weight:600;color:var(--ink-2)}
+.gc-forge-tpls{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}
+.gc-forge-tpl{display:flex;flex-direction:column;gap:3px;min-height:56px;padding:8px 10px;border:1px solid var(--rule-strong);border-radius:8px;background:var(--panel);color:var(--ink-2);font:inherit;text-align:left;cursor:pointer}
+.gc-forge-tpl b{font-size:14px;color:var(--ink)}
+.gc-forge-tpl span{font-size:12.5px;line-height:1.5;color:var(--ink-3)}
+.gc-forge-tplnote p{margin:8px 0 0;font-size:13.5px;line-height:1.7;color:var(--ink);overflow-wrap:anywhere}
+.gc-forge-edit{display:grid;grid-template-columns:minmax(140px,1fr) minmax(0,2.4fr) minmax(170px,1fr);gap:8px;margin-top:10px}
+.gc-forge-f{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12.5px;color:var(--ink-3)}
+.gc-forge-f input,.gc-forge-f select{width:100%;min-width:0;height:36px;padding:0 8px;border:1px solid var(--rule-strong);border-radius:6px;background:var(--panel);color:var(--ink);font-size:14px}
+#gcForgeExpr{font-family:"JetBrains Mono",Consolas,monospace;font-size:13.5px}
+.gc-forge-pal{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.gc-forge-pal .gc-md-mini{font-family:"JetBrains Mono",Consolas,monospace;font-size:12.5px}
+.gc-forge-pal small{margin-left:4px;font-family:inherit;font-size:12px;color:var(--ink-3)}
+.gc-forge-msg,.gc-forge-note{margin:8px 0 0;font-size:13px;line-height:1.65;color:var(--ink-2);overflow-wrap:anywhere}
+.gc-forge-msg:empty,.gc-forge-note:empty{display:none}
+.gc-forge-msg[data-tone=ok]{color:var(--celadon)}
+.gc-forge-msg[data-tone=bad],.gc-forge-note[data-tone=warn]{color:var(--cinnabar)}
+.gc-forge-note[data-tone=ok]{color:var(--ink)}
+.gc-forge-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.gc-forge-json textarea{width:100%;margin-top:8px;padding:8px;border:1px solid var(--rule-strong);border-radius:6px;background:var(--panel);color:var(--ink);font-family:"JetBrains Mono",Consolas,monospace;font-size:12.5px;line-height:1.5;box-sizing:border-box}
+.gc-forge-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:8px}
+.gc-forge-board>.gc-md-note{grid-column:1/-1;margin:0}
+.gc-forge-row{min-width:0;padding:10px 12px;border:1px solid var(--rule);border-left:3px solid var(--ink-3);border-radius:8px;background:var(--panel)}
+.gc-forge-row[data-light=GREEN]{border-left-color:var(--celadon)}
+.gc-forge-row[data-light=YELLOW]{border-left-color:var(--ochre)}
+.gc-forge-row[data-light=RED]{border-left-color:var(--cinnabar)}
+.gc-forge-row header{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.gc-forge-row header b{font-size:14.5px;color:var(--ink)}
+.gc-forge-row .gc-md-chip{margin-left:0}
+.gc-forge-dir{font-size:12.5px;color:var(--ink-3)}
+.gc-forge-acts{display:inline-flex;gap:4px;margin-left:auto}
+.gc-forge-head{margin:6px 0 4px;font-size:13.5px;font-weight:600;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
+.gc-forge-line{margin:3px 0 0;padding-left:10px;border-left:2px solid var(--rule);font-size:13px;line-height:1.65;color:var(--ink-2);overflow-wrap:anywhere}
+.gc-forge-line[data-tone=up]{border-left-color:var(--celadon)}
+.gc-forge-line[data-tone=warn]{border-left-color:var(--ochre)}
+.gc-forge-line[data-tone=down]{border-left-color:var(--cinnabar)}
+.gc-forge-expr{display:block;margin-top:6px;font-size:12.5px;color:var(--ink-3);word-break:break-all}
+#gcForgeTry .gc-forge-row{margin-top:4px;background:var(--panel-alt)}
+.gc-teach code{font-size:12.5px;word-break:break-all}
+.gc-teach i{font-style:normal;font-weight:600}
+@media (max-width:820px){.gc-forge-edit{grid-template-columns:1fr}.gc-forge-f input,.gc-forge-f select{height:44px}.gc-forge-pal .gc-md-mini,.gc-forge-btns .gc-md-mini,.gc-forge-acts .gc-md-mini{min-height:40px}.gc-forge-tpl{min-height:60px}}
+/* 回测页：曲线独占一行（中栏本来就窄，并排会把图挤成一条） */
+#viewBacktest .split-2{grid-template-columns:minmax(0,1fr)}
+#viewBacktest .eq-box{height:280px}
+.bt-kv td{white-space:normal}
+.bt-kv td:first-child{white-space:nowrap}
+@media (max-width:820px){#viewBacktest .eq-box{height:240px}.bt-kv td:first-child{white-space:normal}}
+#rUnifiedSwingPlanBox>.gc-sig{margin:0 0 6px}
+#rUnifiedSwingPlanBox>.gc-risk-here{margin:0 0 8px}
+@media (max-width:820px){.gc-teach>summary{min-height:44px;line-height:44px}}

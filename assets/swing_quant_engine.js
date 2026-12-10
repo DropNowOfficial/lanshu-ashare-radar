@@ -959,8 +959,24 @@
 
   var _cachedPool = null;
   var _cachedPoolRef = null;
+  var _cachedPoolSig = '';
+  function poolSignature(dataset) {
+    var ds = dataset || {};
+    var wl = ds.watchlist || [];
+    var bm = ds.stock_bars || {};
+    var parts = [];
+    for (var i = 0; i < wl.length; i++) {
+      var b = wl[i] && bm[wl[i].code];
+      var n = Array.isArray(b) ? b.length : 0;
+      parts.push((wl[i] && wl[i].code) + ':' + n + ':' + (n ? b[n - 1].d + '/' + b[n - 1].c : ''));
+    }
+    return parts.join('|');
+  }
   function getOrBuildPool(dataset) {
-    if (_cachedPool && _cachedPoolRef === dataset && _cachedPool.samples.length > 100) return _cachedPool;
+    // 同一个数据集对象里的日线会被页面原地换新（开页后现取的收盘日线、刚搜进来的池外股）：
+    // 所以缓存除了认对象，还认「有哪些票、每只多少根、最后一根是哪天」。
+    var sig = poolSignature(dataset);
+    if (_cachedPool && _cachedPoolRef === dataset && _cachedPoolSig === sig && _cachedPool.samples.length > 100) return _cachedPool;
     var samples = buildHistoricalSamplePool(dataset);
     // 因果稳健中位数与 MAD 统计量
     var meds = new Array(5), sigmas = new Array(5);
@@ -981,6 +997,7 @@
     var datesSorted = Array.from(new Set(samples.map(function (s) { return s.date; }))).sort();
     _cachedPool = { samples: samples, meds: meds, sigmas: sigmas, datesSorted: datesSorted };
     _cachedPoolRef = dataset;
+    _cachedPoolSig = sig;
     return _cachedPool;
   }
 
@@ -1160,6 +1177,9 @@
     getPlanProfile: getPlanProfile,
     matchHistoricalAnalogs: matchHistoricalAnalogs,
     scanCustomFactorCombo: scanCustomFactorCombo,
-    evaluateOverfittingGates: evaluateOverfittingGates
+    evaluateOverfittingGates: evaluateOverfittingGates,
+    cleanTradableBars: cleanTradableBars,
+    samplePool: getOrBuildPool,
+    summarizeMatches: summarizeMatches
   };
 })(typeof window !== 'undefined' ? window : globalThis);

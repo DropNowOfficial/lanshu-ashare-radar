@@ -3,7 +3,7 @@
 > 之后的 V10.1（U9–U14）见 [`SUMMARY_V10_1.md`](SUMMARY_V10_1.md) 和 [`feature_map.md`](feature_map.md)。
 
 > 分支 `claude/friendly-lamport-vmpuut`，基线 `main@4d9297b`。逐条决定与证据在 [`decision_log.tsv`](decision_log.tsv)，
-> 状态图在 [`statechart.md`](statechart.md)，界面擂台在 [`arena/README.md`](arena/README.md)。
+> 状态图在 [`statechart.md`](statechart.md)，界面擂台在 [`arena/ARENA.md`](arena/ARENA.md)。
 > 发布与线上核验结果写在本文第 9 节和决策日志末尾的 U8 行。
 
 ## 1. 一句话
@@ -85,7 +85,7 @@
 
 三个候选（A 账本式、B 驾驶舱、C 时间带）接同一份数据，各拍三张（桌面浅色、桌面深色、手机），按五项硬指标打分：
 A 24 分、B 14 分、C 15 分。以 A 为底，从 B 取了右侧的领先指标栏、保级线和风险预算两根进度条、持仓卡上的迷你走势线，从 C 取了每条剧本旁的美东时间段和按时段排序的「今晚要盯」清单。
-评分表、每项扣分原因和截图见 [`arena/README.md`](arena/README.md)。
+评分表、每项扣分原因和截图见 [`arena/ARENA.md`](arena/ARENA.md)。
 
 ## 7. 改变了具体选择的工程原则
 
@@ -134,9 +134,9 @@ A 24 分、B 14 分、C 15 分。以 A 为底，从 B 取了右侧的领先指�
 | --- | --- |
 | 线上账本 `lanshu-master` | 部署前后逐字节一致（rev 5，3 只持仓 7 笔分笔，佣金模型原样） |
 | 线上账本 `family-elder` | 读取一次：rev 1 的种子记录，没有被改写 |
-| `workers.dev` 与本地 | 7 个文件 SHA-256 一致 |
-| `dropnowofficial.github.io` 与本地 | 6 个文件 SHA-256 一致 |
-| `wavewatch-ashare-radar.pages.dev` | 沙箱连不到；Cloudflare 部署记录显示生产部署成功。没有做字节比对 |
+| 边缘节点 与本地 | 7 个文件 SHA-256 一致 |
+| 静态镜像 与本地 | 6 个文件 SHA-256 一致 |
+| 生产主站 | 沙箱连不到；Cloudflare 部署记录显示生产部署成功。没有做字节比对 |
 | `/api/health` | 接口列表里有 `/api/catalyst` |
 | `/api/catalyst` | 688203、000034 各返回 8 条快讯和 8 条公告，带时间 |
 | `/api/kline` | 个股和 ETF 是腾讯前复权日线；北证 50 走新浪备用（指数不算降级） |
@@ -149,9 +149,9 @@ A 24 分、B 14 分、C 15 分。以 A 为底，从 B 取了右侧的领先指�
 没能核对的：
 - 东方财富的行情时间字段（线上这次走的是 Yahoo 回退，东财在边缘被拒）。
 - K 线降级路径在线上没有被触发过，只有故障注入测试。
-- `wavewatch-ashare-radar.pages.dev` 的文件内容（只确认了部署成功）。
+- 生产主站 的文件内容（只确认了部署成功）。
 
-需要你决定的一件事：`lanshu-ashare-radar.pages.dev` 这个旧镜像不在自动部署里，仍是 v4.0.0，并且绑着同一个 KV。
+需要你决定的一件事：旧静态镜像 这个旧镜像不在自动部署里，仍是 v4.0.0，并且绑着同一个 KV。
 旧前端能读写同一份账本。下线、重新部署还是保留，我没有动。
 
 ## 10. 留档未做
