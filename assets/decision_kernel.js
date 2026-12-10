@@ -811,7 +811,7 @@
     p.badgeTone = under ? "warn" : "ok";
     p.trimLots = 0;
     p.trimRuleText = "减仓：已获利卖出 " + life.soldFractionPct + "%（" + thousands(life.soldProfitShares) + " / " + thousands(life.peakShares) + " 股），剩余 " + thousands(life.shares) + " 股是奔跑仓——不设固定止盈位，收盘跌破 " + fx(trail.line) + " 元（" + trail.basis + "）卖出全部。";
-    p.actionHeadline = "奔跑仓：剩 " + thousands(life.shares) + " 股" + (life.costYuan ? "，成本 " + fx(life.costYuan) + " 元" : "") + "，现价 " + fx(plan.px) + " 元。底线：收盘跌破 " + fx(trail.line) + " 元全部卖出；" + (under ? "现在已经在线下，今天收盘收不回就执行。" : "没破就拿着，不猜顶。");
+    p.actionHeadline = "奔跑仓：剩 " + thousands(life.shares) + " 股" + (life.costYuan ? "，成本 " + fx(life.costYuan) + " 元" : "") + "，现价 " + fx(plan.px) + " 元。底线：收盘跌破 " + fx(trail.line) + " 元全部卖出；" + (under ? "现价已经在线下，收盘收不回就执行。" : "没破就拿着，不猜顶。");
     return p;
   }
   /* ---------------- 次日 If-Then 剧本 ----------------
@@ -913,9 +913,13 @@
     } else if (holder) {
       tag = life.state;
       title = LIFECYCLE.labels[life.state].split(" · ")[0] + " " + sh(life.shares) + (life.costYuan ? " · 成本 " + fx(life.costYuan) : "");
-      if (plan.state === "STOP_BREACH" && d.px !== null && d.px < L.stop) {
+      if (plan.state === "STOP_BREACH" && d.px !== null && d.px < L.stop && live) {
+        /* 盘中：现价在线下，还要等今天的收盘来确认 */
         add("exit", "今天收盘仍在 " + fx(L.stop) + " 下方", sellAllTxt + "，不等反弹。", null);
         add("hold", "今天收盘收回 " + fx(L.stop) + " 上方", "继续持有，止损不变。");
+      } else if (plan.state === "STOP_BREACH" && d.px !== null && d.px < L.stop && A && A.c < L.stop) {
+        /* 不在盘中，而且最近一个收盘已经在线下：跌破已确认，说的是下一次开盘怎么做 */
+        add("exit", "开盘后 30 分钟内（" + day + " 已收在 " + fx(A.c) + "，低于止损线 " + fx(L.stop) + "）", sellAllTxt + "，不等反弹。", true);
       } else {
         add("exit", "收盘跌破 " + fx(L.stop), sellAllTxt + "（只看收盘，盘中刺破不动）。");
         if (half > 0) add("sell", "涨到 " + fx(L.trim1Low) + "~" + fx(L.trim1High), "卖出一半：" + sh(half) + "；剩下的止损抬到成本" + (life.costYuan ? " " + fx(life.costYuan) : "") + "。", live && live.high !== null ? live.high >= L.trim1Low : null);
@@ -1270,7 +1274,9 @@
         ? "计算引擎未加载，买卖点与止损暂不出数。"
         : jumpAt
           ? jumpAt + " 的收盘价相对前一日跳变超过任何涨跌停幅度，疑似未复权或数据有误，买卖点与止损暂不出数。"
-          : "已收盘日线只有 " + tradable.length + " 根，不足 " + MIN_CLOSED_BARS + " 根，买卖点与止损暂不出数。";
+          : input.barsNote
+            ? String(input.barsNote)
+            : "已收盘日线只有 " + tradable.length + " 根，不足 " + MIN_CLOSED_BARS + " 根，买卖点与止损暂不出数。";
       return deepFreeze({ kernel: VERSION, id: id, code: code, name: name, kind: kind, status: "UNVERIFIED", reason: reason, barsVersion: version, px: px, pct: pct, levels: null, event: event, buyLock: lock, lifecycle: life, trail: null, anchor: null, live: null, ma5WithAnchor: null, zone: "UNVERIFIED", zoneLabel: "日线未就绪 · 价位未核验", tone: "muted", plan: unverifiedPlan(input, px, reason) });
     }
     var lastClose = Number(tradable[tradable.length - 1].c);
@@ -1394,6 +1400,7 @@
    * 日线从页面数据里「拉」：每次要决策时把页面当前手里的那份递给仓库，仓库只收更新的。
    * 这样页面上无论有几处在异步改写 stock_bars，都改不到价位。 */
   var pageStore = createStore();
+  var unadjustedOnly = {}; // code → 手里只有未复权的备用日线
   var firstSeen = typeof WeakMap === "function" ? new WeakMap() : null;
   function pageApp() {
     return root.LanShuApp || null;
@@ -1414,6 +1421,12 @@
     var ds = pageDataset();
     var bars = ds && ds.stock_bars && ds.stock_bars[code];
     if (!Array.isArray(bars) || !bars.length) return;
+    /* 备用源的未复权日线不进仓库：除权缺口会把均线和止损整体抬高。已有的复权日线照旧用；一份都没有就是未核验。 */
+    if (bars.degraded === true || (bars.adj === "none" && instrumentKind(code) !== "INDEX")) {
+      unadjustedOnly[code] = !pageStore.has(code);
+      return;
+    }
+    unadjustedOnly[code] = false;
     var now = Date.now();
     var seen = now;
     if (firstSeen) {
@@ -1440,11 +1453,17 @@
     pullBars(code);
     var st = pageState();
     var lq = st && st.liveQuotes && st.liveQuotes[code];
-    var px = num(stock.px);
+    /* 现价只认真实行情。行情列表里的 px 会被压力测试滑杆整体平移（假想价），
+       所以有真实报价就直接用报价；没有报价又开着压力测试时，现价按"没有"处理。 */
+    var live = !!(lq && !lq.isSeed && num(lq.price) !== null && num(lq.price) > 0);
+    var shocked = !!(st && Number(st.shockPct));
+    var px = live ? num(lq.price) : shocked ? null : num(stock.px);
+    var pct = live ? num(lq.pct) : shocked ? null : num(stock.ret1);
     return pageStore.decide({
+      barsNote: unadjustedOnly[code] ? "只取到未复权的备用日线（前复权日线没取到），买卖点与止损暂不出数。" : "",
       code: code,
       name: stock.name || code,
-      quote: { px: px !== null && px > 0 ? px : null, pct: num(stock.ret1), live: !!(lq && !lq.isSeed) },
+      quote: { px: px !== null && px > 0 ? px : null, pct: pct, live: live },
       tape: lq || null,
       catalysts: catCache[code] ? catCache[code].catalysts : null,
       nowMs: Date.now(),
@@ -1568,7 +1587,7 @@
   ];
   var RADAR_SYMS = ["sh588200", "sh512480", "sh000300", "sh000001", "sz399001"];
   var RADAR_TTL = 10 * 60 * 1000;
-  var radar = { at: 0, pending: 0, tried: false, bars: {}, barsAt: {}, global: null };
+  var radar = { at: 0, pending: 0, tried: false, bars: {}, barsAt: {}, unadjusted: {}, global: null };
   function loadRadar() {
     var base = typeof root.fetch === "function" ? apiBase() : null;
     if (!base) return false;
@@ -1591,7 +1610,10 @@
           return r.json();
         })
         .then(function (j) {
-          if (j && j.ok !== false && Array.isArray(j.bars) && j.bars.length) {
+          /* ETF 只拿到未复权的备用日线时不收（指数没有复权一说，照收） */
+          var unadj = j && (j.degraded === true || j.adj === "none") && instrumentKind(sym) !== "INDEX";
+          radar.unadjusted[sym] = !!unadj;
+          if (!unadj && j && j.ok !== false && Array.isArray(j.bars) && j.bars.length) {
             radar.bars[sym] = j.bars;
             radar.barsAt[sym] = Date.now();
           }
@@ -1615,8 +1637,9 @@
     var b = radar.bars[sym];
     return b ? closedBars(b, Date.now(), radar.barsAt[sym]) : null;
   }
-  function radarGapReason() {
+  function radarGapReason(sym) {
     if (!apiBase()) return "这个页面没有本站行情接口（离线文件或静态镜像），日线未取到。";
+    if (sym && radar.unadjusted[sym]) return "只取到未复权的备用日线（前复权日线没取到），不拿它算。";
     if (radar.pending > 0) return "日线正在取，还没有到。";
     return radar.tried ? "日线未取到（本站 /api/kline 没有返回这只 ETF 的数据）。" : "日线未取到（还没有去取）。";
   }
@@ -1629,7 +1652,7 @@
       var bars = radarClosed(e.sym);
       if (!bars || !bars.length) {
         var blank = squeeze({ code: e.code, name: e.name, bars: [] });
-        return { code: e.code, name: e.name, squeeze: deepFreeze(Object.assign({}, blank, { detail: "收敛雷达未核验：" + radarGapReason() })), track: null };
+        return { code: e.code, name: e.name, squeeze: deepFreeze(Object.assign({}, blank, { detail: "收敛雷达未核验：" + radarGapReason(e.sym) })), track: null };
       }
       var input = { code: e.code, name: e.name, bars: bars, benchBars: bench, marketBars: [sh, sz] };
       return { code: e.code, name: e.name, squeeze: squeeze(input), track: squeezeTrack(input) };

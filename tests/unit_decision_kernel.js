@@ -177,6 +177,19 @@ const d0 = core.decide(Object.assign({}, base, { quote: { px: REAL.px, pct: 1.12
     ok(K.decisionFor(stock).levels === K.decisionFor(Object.assign({}, stock, { px: REAL.low })).levels, "every reader gets the same levels object");
     page.data.stock_bars["688008"] = hist.slice(0, 60); // 晚到的旧响应覆盖了页面上的日线
     ok(K.stopFor(Object.assign({}, stock, { px: REAL.high })) === d0.levels.stop, "a late, shorter response overwriting the page's bars does not move the stop");
+    // 备用源的未复权日线（带 degraded 标记）不进仓库：已有的价位不动；只有它时就是未核验
+    const exRights = hist.map((b, k) => (k < hist.length - 8 ? Object.assign({}, b, { o: +(b.o * 1.3).toFixed(2), h: +(b.h * 1.3).toFixed(2), l: +(b.l * 1.3).toFixed(2), c: +(b.c * 1.3).toFixed(2) }) : Object.assign({}, b)));
+    exRights.push(todayBar(REAL.px, REAL.high, REAL.low)); // 比仓库里的新一天：没有标记的话仓库会收下它
+    exRights.degraded = true;
+    exRights.adj = "none";
+    page.data.stock_bars["688008"] = exRights;
+    Date.now = () => T_AFTER; // 收盘后：今天这根已收盘，仓库若收下这份日线，价位会按被放大的历史重算
+    ok(K.stopFor(stock) === d0.levels.stop, "an unadjusted fallback series (10-for-3 style gap inside the window) does not move the stop");
+    Date.now = () => T_MID;
+    page.data.stock_bars["600000"] = Object.assign(hist.map((b) => Object.assign({}, b)), { degraded: true, adj: "none" });
+    const dDeg = K.decisionFor({ code: "600000", name: "浦发银行", px: REAL.px, ret1: 0.1 });
+    ok(dDeg.status === "UNVERIFIED" && dDeg.levels === null && /未复权/.test(dDeg.reason), "with only an unadjusted fallback series there are no levels, and the reason says so: " + dDeg.reason);
+    page.data.stock_bars["688008"] = hist.map((b) => Object.assign({}, b));
     page.data.stock_bars["688008"] = hist.concat([todayBar(REAL.px, REAL.high, REAL.low)]); // 盘中补到今天这根
     ok(K.stopFor(stock) === d0.levels.stop, "today's unfinished bar arriving mid-session does not move the stop");
     // 持仓：不传就按账本里的算；显式传 null 表示按空仓算

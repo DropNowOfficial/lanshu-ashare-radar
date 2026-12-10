@@ -1345,7 +1345,9 @@
         ? n.meta + " · 最新K线未通过身份/合理性校验已拒收，当前为本地快照"
         : s.periodNotice && s.periodNotice.code === n.code && Date.now() - s.periodNotice.at < 15e3
           ? s.periodNotice.text
-          : n.meta));
+          : (s.data.stock_bars[n.code] || {}).degraded
+            ? n.meta + " · 日线为未复权备用源（前复权没取到），买卖点按已核验的日线算"
+            : n.meta));
     const o = t.parentElement.getBoundingClientRect(),
       i = window.devicePixelRatio || 1,
       u = Math.max(310, o.width),
@@ -2584,6 +2586,8 @@
           t = await window.LanShuFeed.fetchDailyKline(e, 120, "day", "qfq", { refClose: q && !q.isSeed && q.price > 0 ? q.price : void 0 });
         if (t && t.length >= 30) {
           (g(t, isIdxKey(e)), isIdxKey(e) ? ((s.data.index_bars[e] = t), e === SSE && (s.data.sse_bars = t)) : (s.data.stock_bars[e] = t), delete s.klineRejected[e], s.activeCode === e && A());
+          /* 拿到的是未复权备用源：图先画，五分钟后再去要前复权的那份 */
+          t.degraded && (s.enrichedKlineSet.delete(e), (s.klineRetryAt[e] = Date.now() + 3e5));
         }
       } catch (t) {
         (s.enrichedKlineSet.delete(e), (s.klineRetryAt[e] = Date.now() + 6e4));
@@ -2959,8 +2963,16 @@
         } catch (e) {}
       }));
   }
+  /* 压力测试的假想价只留在压力测试页里：离开那一页（或打开长辈页）就复原，别的页面只显示真实行情。 */
+  function resetShock() {
+    if (0 === s.shockPct) return !1;
+    s.shockPct = 0;
+    const e = document.getElementById("stressSlider");
+    return (e && (e.value = "0.0"), !0);
+  }
   function q(e) {
-    ((s.activeView = e),
+    ("viewStress" !== e && resetShock() && A(),
+      (s.activeView = e),
       document.querySelectorAll("#centerTabs .c-tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-view") === e)),
       document.querySelectorAll(".view-panel").forEach((t) => t.classList.toggle("active", t.id === e)),
       "viewBacktest" === e && requestAnimationFrame(_),
@@ -2971,7 +2983,8 @@
       "viewMacroAuction" === e && window.LanShuV330 && window.LanShuV330.renderMacroAuction(!0));
   }
   function z(e) {
-    ((s.elderMode = Boolean(e)),
+    (e && resetShock(),
+      (s.elderMode = Boolean(e)),
       document.documentElement.classList.toggle("elder-active", s.elderMode),
       document.body.classList.toggle("elder-active", s.elderMode),
       !s.elderMode && "speechSynthesis" in window && (window.speechSynthesis.cancel(), (s.elderSpeaking = !1)));

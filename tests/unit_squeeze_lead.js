@@ -126,6 +126,7 @@ ok(KL.sh512480.length === 241 && KL.sh512480[240].d === "2026-12-10" && KL.sh000
         const m = url.match(/\/api\/kline\?code=([a-z]{2}\d{6})/);
         if (m) {
           if (opts.missing && opts.missing.includes(m[1])) return { ok: false, status: 502, json: async () => ({ ok: false, bars: [] }) };
+          if (opts.degraded && opts.degraded.includes(m[1])) return { ok: true, status: 200, json: async () => ({ ok: true, bars: KL[m[1]], adj: "none", degraded: true, source: "sina_kline_fallback" }) };
           return { ok: true, status: 200, json: async () => ({ ok: true, bars: KL[m[1]] }) };
         }
         if (/\/api\/global/.test(url)) return { ok: true, status: 200, json: async () => opts.global };
@@ -219,6 +220,13 @@ ok(KL.sh512480.length === 241 && KL.sh512480[240].d === "2026-12-10" && KL.sh000
   await settle();
   const c4 = pg4.G.squeezeBoard()[1].squeeze.checks.find((c) => c.key === "crowd");
   ok(c4 && c4.ok === null, "one market series missing → the crowding check is unverified, never a pass");
+  // e2) ETF 日线只拿到未复权的备用源 → 这只 ETF 未核验（指数没有复权一说，照收）
+  const pg4b = mkPage({ global: fresh, degraded: ["sh588200", "sh000300"] });
+  pg4b.G.loadRadar();
+  await settle();
+  const b4 = pg4b.G.squeezeBoard();
+  ok(b4[0].code === "588200" && b4[0].squeeze.state === "UNVERIFIED" && /未复权/.test(b4[0].squeeze.detail), "an ETF series that is only available unadjusted → that ETF is UNVERIFIED and says why: " + b4[0].squeeze.detail);
+  ok(b4[1].code === "512480" && b4[1].squeeze.state !== "UNVERIFIED", "the other ETF (and the unadjusted-by-nature index series) are unaffected");
   // f) 全挂 / 没有本站接口（file:// 或 github.io）→ 不发请求，全部未核验
   const pg5 = mkPage({ global: fresh, down: true });
   pg5.G.loadRadar();

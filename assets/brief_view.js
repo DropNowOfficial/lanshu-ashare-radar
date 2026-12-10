@@ -42,9 +42,9 @@
     var article = function (c) {
       var head =
         '<header class="gb-ah">' + chip(c.code, c.name) + '<span class="gb-tag t-' + TONE[c.tag] + '">' + e(ui.TAG_TEXT[c.tag] || c.tag) + "</span>" +
-        '<span class="gb-quote">' + ui.sparkSvg(c.spark, 72, 24, ui.sideOf(c.pct)) + '<span class="gb-px num ' + ui.sideOf(c.pct) + '">' + e(c.pxText) + "<i>" + e(ui.pct(c.pct)) + "</i></span></span></header>";
+        '<span class="gb-quote">' + ui.sparkSvg(c.spark, 72, 24, ui.sideOf(c.pct)) + '<span class="gb-px num ' + ui.sideOf(c.pct) + '">' + e(c.pxText) + "<i>" + e(c.pxNote ? "存档价" : ui.pct(c.pct)) + "</i></span></span></header>";
       var sub = c.held
-        ? '<p class="gb-pos num">' + ui.yuan(c.shares) + " 股 · 成本 " + e(c.costText) + (c.pnlPct === null ? "" : ' · 浮动 <b class="' + ui.sideOf(c.pnlPct) + '">' + e(ui.pct(c.pnlPct, 1)) + "</b>") + (c.life && c.life.soldFractionPct > 0 ? " · 这一轮已卖出 " + c.life.soldFractionPct.toFixed(0) + "%" : "") + "</p>"
+        ? '<p class="gb-pos num">' + ui.yuan(c.shares) + " 股 · 成本 " + e(c.costText) + (c.pnlPct === null ? "" : " · " + (c.pxNote ? "按存档价浮动" : "浮动") + ' <b class="' + ui.sideOf(c.pnlPct) + '">' + e(ui.pct(c.pnlPct, 1)) + "</b>") + (c.life && c.life.soldFractionPct > 0 ? " · 这一轮已卖出 " + c.life.soldFractionPct.toFixed(0) + "%" : "") + "</p>"
         : "";
       var body;
       if (c.value) body = '<p class="gb-title">价值舱 · 不设价格止损</p><p class="gb-note">' + (c.value.locked ? "卖出只看契约卡上的证伪条件：" + e((c.value.falsifiers || []).join("；")) : "这只票还没有锁定契约卡。先补上契约卡，再谈持有理由。") + ' <button type="button" class="gb-link" data-gb-view="viewV10" data-gb-anchor="v10PodBox">危机定性与契约卡 →</button></p>';

@@ -193,6 +193,27 @@ const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/g, " ");
   const many = mkPage({ holdings: [], stars: ["688203", "000034", "688008", "600001", "600002", "600003", "600004", "600005"] });
   ok(many.B.build().watch.length === 6 && /今晚没有持仓要盯/.test(many.html()) && /账本里没有持仓/.test(many.html()), "watch list is capped at 6; an empty ledger gets an honest headline");
 
+  // ---- 8b. 压力测试的假想价不进简报；没有实时价时不把存档价当成现价 ----
+  const realPx = Q("sh688203").price;
+  const shockRow = { code: "688203", name: "海正生材", px: +(realPx * 0.94).toFixed(2), ret1: -6.0 };
+  const shk = mkPage({ holdings: [RUNNER], stars: ["688203"], pool: [shockRow] });
+  shk.state.shockPct = -5;
+  const shc = shk.B.build().holdings[0];
+  ok(shc.px === realPx && shc.pxLive === true && Math.abs(shc.pnlPct - ((realPx - 17.28) / 17.28) * 100) < 1e-9, "stress shock active + live quote → the card uses the real quote (" + realPx + "), not the shocked sim price (" + shockRow.px + ")");
+  const shkOff = mkPage({ holdings: [RUNNER], stars: ["688203"], pool: [shockRow], quotes: { "688203": null } });
+  shkOff.state.shockPct = -5;
+  const sho = shkOff.B.build().holdings[0];
+  ok(sho.px === null && sho.pxText === "--" && sho.pxLive === false && sho.pnlPct === null && sho.pnlYuan === null, "stress shock active + no live quote → price and P&L are '--', never the shocked number");
+  ok(sho.stop === shc.stop && sho.stopText === shc.stopText && sho.stop > 0, "the stop does not move either way (levels come from closed bars only)");
+  const arcRow = { code: "688203", name: "海正生材", px: 20.5, ret1: 1.2 };
+  const arc = mkPage({ holdings: [RUNNER], stars: ["688203"], pool: [arcRow], quotes: { "688203": null } });
+  const arcc = arc.B.build().holdings[0];
+  const arcArt = articleOf(arc.html(), "688203");
+  ok(arcc.pxLive === false && arcc.px === 20.5 && arcc.pct === null && /存档价/.test(arcc.pxNote), "feed offline → card says the price is an archive price and drops the day change");
+  ok(/存档价/.test(text(arcArt)) && !/\+1\.20%/.test(arcArt) && /按存档价浮动/.test(text(arcArt)), "the article labels the archive price and the P&L computed from it");
+  const liveArt = articleOf(pg.html(), "688203");
+  ok(run.pxNote === "" && !/存档价/.test(text(liveArt)) && / 浮动 /.test(text(liveArt)), "a live quote carries no archive label");
+
   // ---- 9. 样式表：没有 12px 以下的字 ----
   const css = fs.readFileSync(path.join(ROOT, "assets/brief.css"), "utf8");
   const sizes = Array.from(css.matchAll(/font-size:\s*([\d.]+)px/g)).map((x) => Number(x[1]));

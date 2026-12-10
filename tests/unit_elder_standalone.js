@@ -1188,16 +1188,19 @@ async function playwrightSmoke(tmp, mod, files) {
       await fresh.close();
       // (2) 真实重载：只要存储对新页面可见，里面就必须还是那次修改，页面也必须显示它——
       //     即「读不到存储的那次加载」绝不把默认值写回去覆盖用户的修改。
-      for (let attempt = 0; attempt < 6; attempt++) {
+      let sawStorage = false;
+      for (let attempt = 0; attempt < 6 && !sawStorage; attempt++) {
         await on.page.waitForTimeout(250);
         await on.page.reload();
         const visible = await on.page.evaluate(() => { try { return localStorage.getItem("guanchao_elder_holdings_v1"); } catch (e) { return null; } });
         if (visible !== null) {
+          sawStorage = true;
           ok(JSON.parse(visible).edits["002081"].shares === 1500, `${tag} live: a load that could not see the storage never overwrites the edit`);
           eq(await on.page.textContent("#h0-shares"), "1,500 股", `${tag} live: reloaded page shows the stored edit`);
-          break;
         }
       }
+      // 六次重载都读不到存储，上面两条就一次也没跑：那不算通过。
+      ok(sawStorage, `${tag} live: the stored edit became visible to a reloaded page within 6 reloads`);
       await on.page.click("#gc-reset");
       await on.page.click("#gc-reset");
       eq(await on.page.textContent("#h0-shares"), "2,000 股", `${tag} live: restore works in a real browser`);

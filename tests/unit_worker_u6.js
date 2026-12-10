@@ -92,6 +92,32 @@ const yahoo = (closes, price, opts) => JSON.stringify({ chart: { result: [{ meta
     const { status, j } = await get();
     ok(status === 502 && j.ok === false && typeof j.error === "string", "all sources down → structured 502");
   }
+  // 4) 上游挂起不回（不报错也不断开）→ 每个外盘请求都带超时，接口照样在时限内应答
+  {
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = () => realTimeout(60); // 把超时压到 60ms，测试不用真等 5 秒
+    const base = global.fetch;
+    const hang = (init) => new Promise((_res, rej) => {
+      const sig = init && init.signal;
+      if (!sig) return; // 没带超时信号：永远挂着（修复前的行为）
+      sig.addEventListener("abort", () => { const e = new Error("The operation was aborted due to timeout"); e.name = "TimeoutError"; rej(e); });
+    });
+    const within = (p, ms) => Promise.race([p, new Promise((res) => setTimeout(() => res("HUNG"), ms))]);
+    try {
+      em = "ok";
+      yh = "ok";
+      global.fetch = async (u, init) => (/finance\.yahoo\.com/.test(String(u)) ? hang(init) : base(u, init));
+      const a = await within(get(), 1500);
+      ok(a !== "HUNG", "Yahoo hangs → /api/global still answers (the Korea legs carry a timeout)");
+      ok(a.status === 200 && a.j.ok && a.j.source !== "yahoo_edge_fallback" && !!item(a.j, "SOX") && !item(a.j, "SKHYNIX"), "Yahoo hangs → Eastmoney items are served, the Yahoo-only legs are simply absent");
+      global.fetch = async (u, init) => (/eastmoney\.com/.test(String(u)) ? hang(init) : base(u, init));
+      const b = await within(get(), 1500);
+      ok(b !== "HUNG" && b.status === 200 && b.j.source === "yahoo_edge_fallback", "Eastmoney hangs → falls back to Yahoo instead of hanging");
+    } finally {
+      AbortSignal.timeout = realTimeout;
+      global.fetch = base;
+    }
+  }
   console.log("=== WORKER U6 SUITE PASSED: " + passed + " assertions ===");
 })().catch((e) => {
   console.error(e.message || e);

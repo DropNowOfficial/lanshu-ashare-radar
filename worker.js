@@ -602,7 +602,7 @@ const yahooHeaders = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) 
 const fromYahoo = async (k) => {
 const meta = keyMap[k];
 try {
-const yr = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${meta.yahoo}?interval=1d&range=5d`, { headers: yahooHeaders, cf: { cacheTtl: 15, cacheEverything: false } });
+const yr = await fetchWithTimeout(`https://query1.finance.yahoo.com/v8/finance/chart/${meta.yahoo}?interval=1d&range=5d`, { headers: yahooHeaders, cf: { cacheTtl: 15, cacheEverything: false } }, 5000);
 if (!yr.ok) return null;
 const snap = yahooDailySnapshot(await yr.json());
 if (!snap) return null;
@@ -615,7 +615,7 @@ const secids = "100.KS11,100.N225,100.SOX,100.NDX,100.VIX,104.CN00Y,133.USDCNH";
 // f124 = 该行情的更新时间（秒）。拿不到就是 asOf:null，由前端判为「未核验」，不拿抓取时间冒充行情时间。
 const emUrl = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=${secids}&fields=f2,f3,f4,f12,f14,f18,f124`;
 try {
-const r = await fetch(emUrl, { headers: { "Referer": "https://quote.eastmoney.com/", "User-Agent": "Mozilla/5.0" } });
+const r = await fetchWithTimeout(emUrl, { headers: { "Referer": "https://quote.eastmoney.com/", "User-Agent": "Mozilla/5.0" } }, 5000);
 if (!r.ok) throw new Error("em_http_" + r.status);
 const j = await r.json();
 const diff = (j && j.data && Array.isArray(j.data.diff)) ? j.data.diff : [];

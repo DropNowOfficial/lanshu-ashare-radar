@@ -1140,10 +1140,17 @@
     }
     if (!Array.isArray(j.bars) || !j.bars.length) throw new Error("empty_kline");
     gateKlinePayload(sym, j, { period: per, refClose: opts && opts.refClose, allowJump: opts && opts.allowJump });
+    /* 要的是复权、拿到的却是未复权的备用源：原样标在这份日线上。图可以先画，但算价位的地方不能把它当前复权用。 */
+    const gotAdj = j.adj === "none" || j.adj === "qfq" || j.adj === "hfq" ? j.adj : adjMode;
+    const degraded = ident.kind !== "index" && adjMode !== "none" && (gotAdj === "none" || j.degraded === true);
+    const outBars = withMovingAverages(j.bars, ident.kind === "index");
+    outBars.adj = gotAdj;
+    if (degraded) outBars.degraded = true;
     return {
-      bars: withMovingAverages(j.bars, ident.kind === "index"),
+      bars: outBars,
       period: per,
-      adj: adjMode,
+      adj: gotAdj,
+      degraded: degraded,
       source: j.source || "edge",
       asOf: j.asOf || null,
       symbol: sym,

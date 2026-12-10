@@ -109,6 +109,8 @@ const DAY_203 = { d: "2026-12-10", o: 17.2, h: 20.74, l: 17.2, c: 20.74, v: 2212
   const pbR = core.playbook(d);
   const otherLines = pbR.lines.filter((x) => x.when.indexOf(d.trail.line.toFixed(2)) < 0).length;
   ok(/底线/.test(d.plan.actionHeadline) && d.plan.actionHeadline.indexOf(d.trail.line.toFixed(2)) >= 0 && !/只守一条线/.test(d.plan.actionHeadline), "runner headline names the trailing line as the floor and does not claim it is the only line (the playbook has " + otherLines + " line(s) at other prices)");
+  const dUnder = core.decide({ code: "688203", name: "海正生材", bars: BARS_203.concat([DAY_203]), barsCapturedMs: T_AFTER, nowMs: T_NEXT_AUCTION, quote: { px: d.trail.line - 0.5, pct: -20 }, holding: GRANDMA });
+  ok(/已经在线下/.test(dUnder.plan.actionHeadline) && !/今天/.test(dUnder.plan.actionHeadline), "runner under its line: the headline does not assume a session is still running ('today')");
   const flatD = core.decide({ code: "688203", name: "海正生材", bars: BARS_203.concat([DAY_203]), barsCapturedMs: T_AFTER, nowMs: T_NEXT_AUCTION, quote: { px: 20.74, pct: 20.02 }, holding: null });
   ok(flatD.lifecycle.state === "FLAT" && flatD.trail === null && flatD.plan.state !== "RUNNER_TRAIL", "no holding → no runner overlay");
 }
@@ -171,6 +173,18 @@ const DAY_203 = { d: "2026-12-10", o: 17.2, h: 20.74, l: 17.2, c: 20.74, v: 2212
   const tj = allText(pj);
   ok(pj.status === "OK" && pj.tag === "HOLD" && tj.indexOf(dj.levels.stop.toFixed(2)) >= 0 && tj.indexOf(dj.levels.trim1Low.toFixed(2)) >= 0 && /2,?000 股/.test(tj) && /1,?000 股/.test(tj), "plain holder: stop (sell all 2,000) and first trim (sell 1,000) with exact prices");
   ok(pj.lines.every((l) => /\d+\.\d\d/.test(l.when)) && !BANNED.test(tj), "every condition carries a price; no clichés");
+  // 4f2. 止损已经被收盘确认跌破、当下又不在盘中：剧本说下一交易日开盘怎么做，不能再写“今天收盘”
+  const deep = { code: "002081", shares: 2000, availableShares: 2000, lockedBuyShares: 0, cost: 5.2, lots: [{ ts: "2026-12-01 14:50", type: "ANCHOR", shares: 2000, priceCents: 520 }] };
+  const dB = core.decide({ code: "002081", name: "金螳螂", bars: jtlBars, nowMs: T_NEXT_AUCTION, quote: { px: 4.42, pct: -0.4 }, holding: deep });
+  const pB = core.playbook(dB);
+  const lastC = jtlBars[jtlBars.length - 1].c;
+  ok(dB.plan.state === "STOP_BREACH" && lastC < dB.levels.stop && !dB.live, "precondition: the last closed bar (" + lastC.toFixed(2) + ") is under the stop (" + dB.levels.stop.toFixed(2) + ") and no session is running");
+  ok(!/今天收盘/.test(allText(pB)), "outside a session the script never says 'today's close': " + allText(pB).replace(/\n/g, " / "));
+  ok(pB.lines[0].kind === "exit" && pB.lines[0].hit === true && pB.lines[0].slot === "OPEN30" && pB.lines[0].when.indexOf(lastC.toFixed(2)) >= 0 && pB.lines[0].when.indexOf(dB.levels.stop.toFixed(2)) >= 0 && /2,?000 股/.test(pB.lines[0].then), "close-confirmed breach → first line: sell all 2,000 in the opening 30 minutes, quoting the close and the stop, marked as already triggered");
+  // 4f3. 盘中现价在止损线下方：照旧看今天的收盘
+  const dL = core.decide({ code: "000034", name: "神州数码", bars: bars034, nowMs: T_INTRADAY, quote: { px: 25.59, pct: 2.2, live: true }, holding: { code: "000034", shares: 600, availableShares: 600, lockedBuyShares: 0, cost: 30, lots: [{ ts: "2026-12-03 10:15", type: "ANCHOR", shares: 600, priceCents: 3000 }] }, tape: Q("sz000034"), catalysts: FIX.catalysts.sz000034.type2 });
+  const pL = core.playbook(dL);
+  ok(dL.plan.state === "STOP_BREACH" && !!dL.live && /今天收盘仍在/.test(allText(pL)) && /今天收盘收回/.test(allText(pL)), "during the session the script still hinges on today's close");
   // 4g. 空仓观察 + 在买入区
   const pf = core.playbook(core.decide({ code: "000034", name: "神州数码", bars: bars034, nowMs: T_NEXT_AUCTION, quote: { px: 25.3, pct: 1 }, holding: null }));
   ok(pf.tag === "WATCH" && pf.lines.some((l) => l.kind === "buy" && /25\.08/.test(l.when) && /25\.70/.test(l.when)) && pf.lines.some((l) => /24\.06/.test(l.when + l.then)), "watchlist name: buy zone 25.08–25.70 and the stop that goes with it");

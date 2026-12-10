@@ -93,7 +93,9 @@
       px: px,
       pxText: px === null ? "--" : fx(px),
       pxLive: !!d.pxLive,
-      pct: num(d.pct),
+      /* 没取到实时行情时，行情列表给的是存档价：照实标出来，当日涨跌不显示。 */
+      pxNote: d.pxLive || px === null ? "" : "存档价，实时行情没取到",
+      pct: d.pxLive ? num(d.pct) : null,
       pnlPct: px !== null && cost ? ((px - cost) / cost) * 100 : null,
       pnlYuan: px !== null && cost ? (px - cost) * shares : null,
       status: pb.status,

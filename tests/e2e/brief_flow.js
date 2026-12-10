@@ -186,6 +186,21 @@ const toBrief = async (page) => {
     await page.click('#gbCard-688203 details[data-gb-key="ev-688203"] > summary');
     await page.waitForTimeout(3400); // 等过一次 3 秒定时重画
     ok(await page.evaluate(() => document.querySelector('#gbCard-688203 details[data-gb-key="ev-688203"]').open), "an opened evidence drawer survives the periodic re-render");
+    // —— 压力测试的假想价只留在压力测试页：离开就复原，简报与长辈页只显示真实行情 ——
+    await page.evaluate(() => window.LanShuApp.switchView("viewStress"));
+    await page.evaluate(() => document.querySelector('#viewStress [data-sh="-4.9"]').click());
+    const inStress = await page.evaluate(() => ({ shock: window.LanShuApp.getState().shockPct, sim: (window.LanShuApp.getSim().stocks.find((x) => x.code === "688203") || {}).px, real: window.LanShuApp.getState().liveQuotes["688203"].price }));
+    ok(inStress.shock === -4.9 && inStress.sim < inStress.real, "inside the stress page the slider shifts the simulated prices (" + inStress.sim + " < " + inStress.real + ")");
+    const briefUnderShock = await page.evaluate(() => { const c = window.GuanChaoBrief.build().holdings.find((x) => x.code === "688203"); return { px: c.px, live: c.pxLive }; });
+    ok(briefUnderShock.px === inStress.real && briefUnderShock.live === true, "even while the shock is on, the Brief model uses the real quote");
+    await toBrief(page);
+    const afterStress = await page.evaluate(() => ({ shock: window.LanShuApp.getState().shockPct, slider: document.getElementById("stressSlider").value, sim: (window.LanShuApp.getSim().stocks.find((x) => x.code === "688203") || {}).px, card: (document.querySelector("#gbCard-688203 .gb-px") || {}).textContent || "" }));
+    ok(afterStress.shock === 0 && Number(afterStress.slider) === 0 && afterStress.sim === inStress.real, "leaving the stress page resets the shock (state " + afterStress.shock + ", slider " + afterStress.slider + ", sim px " + afterStress.sim + ")");
+    ok(afterStress.card.indexOf(inStress.real.toFixed(2)) === 0, "the Brief card prints the real price " + inStress.real.toFixed(2) + " (got " + afterStress.card.trim().slice(0, 16) + ")");
+    await page.evaluate(() => { window.LanShuApp.switchView("viewStress"); document.querySelector('#viewStress [data-sh="-2.2"]').click(); window.LanShuApp.setElderMode(true); });
+    ok(await page.evaluate(() => window.LanShuApp.getState().shockPct) === 0, "turning on the elder page also resets the shock");
+    await page.evaluate(() => window.LanShuApp.setElderMode(false));
+    await toBrief(page);
     ok(errors.length === 0, "no page errors: " + errors.slice(0, 3).join(" | "));
     ok(stats.quoteHits > 0, "quotes came from the fixture replay; every other off-machine request was aborted by the mock (" + stats.foreign.length + " aborted)");
     await ctx.close();
