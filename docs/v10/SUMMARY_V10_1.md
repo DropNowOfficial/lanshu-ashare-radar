@@ -139,6 +139,18 @@
 
 另外要说明一件事：线上的用户目录是我这次核验时的第一次读取生成的（多了一个目录键，两本账本没有被碰）。任何人第一次打开新页面都会触发同样的生成。
 
+## 7c. 两次发布后的线上核验（只发 GET）
+
+| 核对项 | 结果 |
+| --- | --- |
+| `acct:lanshu-master`、`acct:family-elder` | 两次发布前后逐字节相同，rev 仍是 5 和 1 |
+| Worker 主站 | 新页面在线，`regime_advisor` / `v330` / `boards_risk` 三个脚本已不在页面里 |
+| GitHub Pages | 同步工作流成功，页面与主站一致 |
+| `/api/market-pulse`（北京 02:39，未开盘） | 今天：还没有数据；上一交易日 12-10：封板 59、炸板 30，日期标签正确 |
+| `/api/boards`、`/api/kline`、`/api/quotes`、`/api/search`、`/api/global`、`/api/flashes` | 都返回 200 和真实数据，各带来源 |
+| 口令锁 | 线上 `vaultLock=false`：还没有设 `ADMIN_PIN` |
+| 旧镜像 `lanshu-ashare-radar.pages.dev` | 仍是旧页面（不由这个仓库部署） |
+
 ## 8. 我替你做的裁决，以及判错的代价
 
 | 裁决 | 判错的代价 |
