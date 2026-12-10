@@ -35,7 +35,12 @@ KILLED    unit_worker_v410.js                      expectedRev 兼容别名
 KILLED    unit_worker_pulse.js                     东财答的是别的日期 → 不归到所问的日期
 KILLED    unit_worker_pulse.js                     开盘前回声名单 → 不当作今天的涨停池
 KILLED    unit_worker_vault.js                     收起用户 → 目录里的标记要落盘
+KILLED    unit_signature.js                        追高预算：买入价到底线超过 7% 必须报超预算
+KILLED    unit_factor_forge.js                     自建因子体检：样本内外之间空出 11 个交易日禁运
+KILLED    unit_factor_forge.js                     公式白名单：不在名单里的名字必须拒收
+KILLED    unit_signature.js                        净值曲线：100 基准要按 100 归一
+KILLED    unit_worker_v102.js                      只回一根日线时才采用 chartPreviousClose 当昨收（USDCNH）
 KILLED    run_all.js --only unit_statechart.js     断言数低于登记下限必须失败
 KILLED    unit_no_personal_data.js                 默认账本模板必须是空持仓
 
-36 / 36 个变异被对应套件拦下，0 个漏网
+41 / 41 个变异被对应套件拦下，0 个漏网

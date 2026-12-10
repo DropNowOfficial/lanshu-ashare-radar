@@ -201,7 +201,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   }
 
   {
-    const prodLoc = { protocol: "https:", hostname: "dropnowofficial.github.io", origin: "https://dropnowofficial.github.io" };
+    const prodLoc = { protocol: "https:", hostname: "mirror-user.github.io", origin: "https://mirror-user.github.io" };
     const seen = [];
     const vault = V.create({
       fetch: async (url) => {

@@ -52,6 +52,21 @@
   "js": "LanShuApp.switchView('viewStress')"
  },
  {
+  "name": "回测-单股回放",
+  "js": "LanShuApp.switchView('viewBacktest');var b=document.querySelector('#btMode [data-bt-mode=\"stock\"]');b&&b.click();var t=document.getElementById('btTeach');t&&(t.open=true)",
+  "wait": 1200
+ },
+ {
+  "name": "个股图表-六维排雷直达",
+  "js": "LanShuApp.switchView('viewChart');var b=document.querySelector('#centerTabs .c-tab[data-view-alias=\"viewRisk\"]');b&&b.click()",
+  "wait": 1200
+ },
+ {
+  "name": "量化因子-自建因子工坊",
+  "js": "LanShuApp.switchView('viewQuantLab');var t=document.querySelector('#gcForge [data-forge-tpl]');t&&t.click();var f=document.getElementById('gcForge');f&&f.scrollIntoView()",
+  "wait": 2500
+ },
+ {
   "name": "search",
   "js": "LanShuApp.switchView('viewChart');GuanChaoShell.openSearch()"
  },

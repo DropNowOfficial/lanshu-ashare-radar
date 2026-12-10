@@ -1,0 +1,102 @@
+# 合并门禁：每次推送与每个 PR 都在 GitHub 的免费机器上跑完整套检查，
+# 变异探针和全矩阵样式审计这类重活不必再在对话里跑。
+# gh-pages 的同步是最后一个任务：只有 main 上的推送、且前两个任务都通过，才会把 main 合并进 gh-pages，
+# 坏的提交到不了静态镜像。仓库保持零依赖：Playwright 装在工作区之外的 /tmp/pw。
+name: CI gate
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-gate-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  unit-and-mutation:
+    name: unit-and-mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # 零 npm install：这三步只用 Node 自带的模块
+      - name: Worker copies are byte-identical
+        run: node scripts/sync_worker.js --check
+      - name: Unit suites with assertion floors
+        run: node tests/run_all.js
+      - name: Mutation probes
+        run: node scripts/mutation_probe.js
+      - name: Working tree is still clean
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
+
+  e2e-and-style:
+    name: e2e-and-style
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Playwright and Chromium outside the working tree
+        run: |
+          mkdir -p /tmp/pw
+          npm --prefix /tmp/pw install --no-save playwright
+          npx --prefix /tmp/pw playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          echo "NODE_PATH=/tmp/pw/node_modules" >> "$GITHUB_ENV"
+      - name: Start the local dev server
+        run: |
+          node scripts/dev_server.js --port 8788 --mock-upstream > /tmp/dev_server.log 2>&1 &
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/api/health || true)
+            if [ "$code" = "200" ]; then echo "dev server is up"; exit 0; fi
+            sleep 1
+          done
+          echo "dev server did not answer /api/health with 200"; cat /tmp/dev_server.log; exit 1
+      - name: Playwright E2E suites
+        run: |
+          for f in v102_flow elder_standalone_smoke brief_flow vault_flow quant_lab themes_live auction_desk elder_honesty tutorial_targets v1011_live_defects page_errors; do
+            echo "::group::$f"
+            node "tests/e2e/$f.js"
+            echo "::endgroup::"
+          done
+      - name: Style audit gate (desktop 1440x900 + mobile 390x844)
+        run: node tests/e2e/style_audit.js http://127.0.0.1:8788 --all --gate
+      - name: Dev server log
+        if: failure()
+        run: cat /tmp/dev_server.log
+      - name: Working tree is still clean
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
+
+  sync-gh-pages:
+    name: sync-gh-pages
+    # 只在 main 上、且两个门禁任务都通过之后才同步。手动触发同样要先过门禁。
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [unit-and-mutation, e2e-and-style]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: sync-gh-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge main into gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin gh-pages
+          git checkout -B gh-pages origin/gh-pages
+          git merge --no-edit "$GITHUB_SHA"
+          git push origin gh-pages

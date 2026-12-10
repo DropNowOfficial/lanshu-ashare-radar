@@ -28,6 +28,18 @@ const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
     const hit = RX.exec(read(f));
     ok(!hit, f + " must not contain a deployment URL (found '" + (hit && hit[0]) + "'): write 生产主站 / 边缘节点 / 静态镜像");
   }
+  // 旧的 Pages 项目代号：整个仓库（文档、测试、脚本、工作流、资源）一处都不许有，文件名也不许带。
+  // 这个词在本文件里拆开写，守卫才不会搜到自己。
+  const SLUG = new RegExp("wave" + "watch", "i");
+  const git = require("child_process").spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const SKIP = new Set([".git", "node_modules"]);
+  const walkAll = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (SKIP.has(e.name) ? [] : e.isDirectory() ? walkAll(path.posix.join(dir, e.name)) : [path.posix.join(dir, e.name)]));
+  const tracked = git.status === 0 && git.stdout ? git.stdout.split("\0").filter(Boolean) : walkAll(".");
+  const present = tracked.filter((f) => fs.existsSync(path.join(root, f)));
+  ok(present.length >= 100, "the slug guard really walks the whole repository (" + present.length + " files)");
+  for (const dir of ["docs/", "tests/", "scripts/", "assets/", ".github/workflows/"]) ok(present.some((f) => f.startsWith(dir)), "the slug guard covers " + dir);
+  const leaks = present.filter((f) => SLUG.test(f) || SLUG.test(fs.readFileSync(path.join(root, f), "latin1")));
+  ok(leaks.length === 0, "no tracked file may contain the old Pages project slug (found in: " + leaks.join(", ") + "): write 生产 Pages 项目 / 边缘 Worker 服务");
   // 运行时路由不受影响：账本接口照旧知道去哪
   ok(/PROD_API_ORIGIN/.test(read("assets/ashare_ledger.js")), "functional runtime routing in ashare_ledger.js is left intact");
 }
