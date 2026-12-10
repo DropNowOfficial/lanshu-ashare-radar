@@ -1,0 +1,6 @@
+ts	unit	decision	why	evidence	result
+2026-12-10T06:36:34Z	U0	三份压缩源码改为 prettier 格式化后的可读源码（terminal_ui / v340_controller / guanchao_boards_risk）	原则：先有可读的唯一事实源再动手术。上游没有未压缩版本，只做格式化，不改任何语义	去掉位置信息后的 AST SHA-256 前 16 位：cecc0d3896baf84b / 29f811a1cc6a45c7 / a60be0bf994acdc3，格式化前后逐一相同（acorn 解析）	通过；23 套原有测试全绿
+2026-12-10T06:36:34Z	U0	真实样本入库 tests/fixtures/live_20261210.json	主理人 2026-12-10 14:24 抓取的腾讯 L1 与快讯/公告标题，逐字保存；后续封板/炸板/ETF 判定都以它为准	tests/fixtures/live_20261210.json；四只标的各 50 个字段，字段位置已逐一核对（3 现价 4 昨收 33 最高 47 涨停 48 跌停 9/10 买一 19/20 卖一 39 PE）	通过
+2026-12-10T06:36:34Z	U0	新增只读接口 /api/catalyst（腾讯 news/info/search type=2 与 type=0）	排雷与涨停原因需要真实出处；取不到的一类返回 null（未核验），不是空列表	tests/unit_worker_u0.js 第 1 节 13 条断言；worker.js handleCatalyst	通过（仅 mock）；上游真实返回的包法在沙箱内无法核对，解析器按「带 title 的数组」兜底，U8 上线后用真实请求复核
+2026-12-10T06:36:34Z	U0	账本版本号以 baseRev 为准，expectedRev 作为别名	主理人答复 3	tests/unit_worker_u0.js 第 2 节；worker.js handlePortfolioApi	通过。注意：别名断言没有单独看到失败（整套在更早的断言处先失败），按代码推断旧版会放行过期写入
+2026-12-10T06:36:34Z	U0	Ruling：family-elder 沿用现有键 acct:family-elder，不新建 portfolio:family-elder 键	更正我上一轮的说法：main 上 family-elder 已经走 KV 且只在缺省时播种（defaultPortfolioPayload 只是种子），我当时把种子函数误读成了写死的返回。两套键名意味着两条代码路径，正是要消灭的东西；主理人同时要求「与 lanshu-master 同一模式」	worker.js:506 primaryKey = acct:+账本；tests/unit_worker_u0.js 第 3 节（已有记录原样返回、写入保留成交明细、两本账互不串）	通过（刻画测试，行为本来就对，所以没有红灯阶段）。代价：若线上另有工具按 portfolio: 前缀读写，会读不到

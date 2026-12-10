@@ -552,8 +552,10 @@ return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }
 }
 // 多设备并发：带 baseRev 的写入若落后于云端版本就拒收，防止旧标签页覆盖别处的新成交。
 // 不带 baseRev 的旧版前端照常放行（兼容）。
-if (existing && Number.isFinite(body.baseRev) && body.baseRev < prevRev) {
-return jsonResponse({ ok: false, error: "rev_conflict", currentRev: prevRev, baseRev: body.baseRev, hint: "云端账本已被其他设备更新，请先重新载入再保存" }, 412);
+// baseRev 为准；expectedRev 是同一含义的兼容别名（只在没带 baseRev 时生效）。
+const baseRev = Number.isFinite(body.baseRev) ? body.baseRev : Number.isFinite(body.expectedRev) ? body.expectedRev : null;
+if (existing && baseRev !== null && baseRev < prevRev) {
+return jsonResponse({ ok: false, error: "rev_conflict", currentRev: prevRev, baseRev: baseRev, hint: "云端账本已被其他设备更新，请先重新载入再保存" }, 412);
 }
 const existingHoldings = existing && Array.isArray(existing.holdings) ? existing.holdings : [];
 // 请求体里没带的字段沿用已存值：旧版前端不认识 V10 字段，不能因此把它们抹掉。
@@ -1111,6 +1113,71 @@ proxy: { symbol: proxy.sym, name: etf.name, nameVerified: true },
 note: "代理口径：用行业 ETF 的成交量占沪深两市成交量的比例近似板块热度，不是板块全部成份股的成交额占比。"
 };
 }
+/* 个股催化与公告的只读快照：腾讯 news/info/search，type=2 为实时快讯/研报，type=0 为正式公告。
+ * 约定：某一类取不到就是 null（未核验），取到了但没有内容才是 []。两类都取不到返回 502，不编任何内容。 */
+function extractNewsItems(j) {
+// 上游见过两种包法：{data:{data:[...]}} 与 {data:[...]}；这里只认「元素带 title 的数组」，最多往下找三层
+const isList = (v) => Array.isArray(v) && v.every((x) => x && typeof x === "object" && typeof x.title === "string");
+const walk = (v, depth) => {
+if (isList(v)) return v;
+if (!v || typeof v !== "object" || depth >= 3 || Array.isArray(v)) return null;
+for (const k of ["data", "list", "items", "result"]) {
+if (v[k] !== undefined) {
+const hit = walk(v[k], depth + 1);
+if (hit) return hit;
+}
+}
+return null;
+};
+const list = walk(j, 0);
+if (!list) return null;
+return list.slice(0, 20).map((x) => {
+let t = x.time !== undefined ? x.time : x.datetime !== undefined ? x.datetime : x.publish_time !== undefined ? x.publish_time : x.pubtime;
+if (typeof t === "number" && Number.isFinite(t)) {
+const ms = t > 1e12 ? t : t * 1000;
+t = new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 19).replace("T", " ");
+}
+const title = String(x.title).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 200);
+const item = { time: typeof t === "string" ? t.slice(0, 19) : null, title };
+if (typeof x.url === "string" && /^https:\/\//.test(x.url)) item.url = x.url.slice(0, 300);
+return item;
+}).filter((x) => x.title);
+}
+async function tencentNewsList(sym, type) {
+const u = "https://web.ifzq.gtimg.cn/appstock/news/info/search?symbol=" + sym + "&page=1&n=8&type=" + type;
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, Referer: "https://gu.qq.com/", Accept: "application/json,text/plain,*/*" } }, 5000);
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+let j;
+try {
+j = JSON.parse(await r.text());
+} catch (_e) {
+throw new Error("upstream_not_json");
+}
+const items = extractNewsItems(j);
+if (items === null) {
+// 正常的「没有内容」：有 code:0 且 data 为空
+if (j && (j.code === 0 || j.code === "0")) return [];
+throw new Error("unexpected_shape");
+}
+return items;
+}
+async function handleCatalyst(request, url) {
+if (request.method !== "GET") return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
+const sym = GuanChaoSymbols.toTencentSymbol(String(url.searchParams.get("code") || "").trim().toLowerCase());
+if (!sym || !/^(sh|sz|bj)\d{6}$/.test(sym)) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+const [c, n] = await Promise.allSettled([tencentNewsList(sym, 2), tencentNewsList(sym, 0)]);
+const okC = c.status === "fulfilled", okN = n.status === "fulfilled";
+const body = {
+ok: okC || okN, symbol: sym, asOf: new Date().toISOString(), source: "tencent_news_search",
+catalysts: okC ? c.value : null,
+notices: okN ? n.value : null,
+status: { catalysts: okC ? "ok" : "failed", notices: okN ? "ok" : "failed" }
+};
+if (!body.ok) body.error = String((c.reason && c.reason.message) || c.reason || "upstream_failed");
+const resp = jsonResponse(body, body.ok ? 200 : 502);
+if (body.ok) resp.headers.set("Cache-Control", "public, max-age=60");
+return resp;
+}
 async function handleBoardCrowding(url) {
 const code = String(url.searchParams.get("code") || "").toUpperCase();
 const name = String(url.searchParams.get("name") || "").slice(0, 24);
@@ -1242,7 +1309,7 @@ writeLock: writeLockOn(env),
 assetsBound: Boolean(env && env.ASSETS),
 symbolResolver: GuanChaoSymbols.VERSION,
 podSchema: POD_SWING + "|" + POD_VALUE,
-endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/deals", "/api/flashes"],
+endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/catalyst", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
 }
@@ -1253,6 +1320,7 @@ if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);
 if (path === "/api/eod" || path === "/api/eod/status") return handleEod(url, env);
 if (path === "/api/boards/crowding") return handleBoardCrowding(url);
+if (path === "/api/catalyst") return handleCatalyst(request, url);
 if (path === "/api/boards") return handleBoards(url, env);
 if (path === "/api/deals") return handleDeals(url);
 if (path === "/api/flashes") return handleFlashes();
