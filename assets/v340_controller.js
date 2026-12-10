@@ -78,10 +78,19 @@
       (o.watchlist || []).find(function (t) {
         return t.code === r;
       });
-    if (!i) return null;
-    var p = (o.stock_bars && o.stock_bars[r]) || [],
-      v = u(),
+    var v = u(),
       g = c();
+    if (!i) {
+      /* 池外的票（持仓的日线没取到、还没接进股票池）不是指数也不是退市样本：
+         用持仓记录和实时报价拼出最小的行情对象交给内核。内核自己核日线，不足 21 根已收盘日线就给「未核验」卡。
+         没有实时报价时现价留空，不拿成本价顶替。 */
+      if (!/^\d{6}$/.test(String(r))) return null;
+      var q = a && a.liveQuotes ? a.liveQuotes[r] : null,
+        h = v[r] || null,
+        live = q && !q.isSeed && Number(q.price) > 0;
+      i = { code: r, name: (q && q.name) || (h && h.name) || r, px: live ? Number(q.price) : null, ret1: live && Number.isFinite(Number(q.pct)) ? Number(q.pct) : null };
+    }
+    var p = (o.stock_bars && o.stock_bars[r]) || [];
     return { stock: i, bars: p, holding: v[r] || null, advisory: g[r] || null, plan: window.GuanChaoKernel.planFor(i, v[r] || null, g[r] || null) };
   }
   function v(t, e, a, n) {

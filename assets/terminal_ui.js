@@ -81,6 +81,8 @@
       tickerIdx: 0,
       rawFlashes: [],
       savedLiveFlashes: null,
+      tickerFeed: null,
+      tickerTried: !1,
       newsOnline: !1,
       newsProvider: NEWS_OFF,
       newsFilter: "all",
@@ -774,12 +776,47 @@
       a = document.getElementById("jin10HeadlineBtn"),
       i = document.getElementById("newsTabCount");
     window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.badge();
-    if (!t.length) return void (a.textContent = "当前没有匹配的快讯");
-    const l = t[s.tickerIdx % t.length];
-    ((n.textContent = s.newsOnline ? "金十·实时直连" : "金十·7×24电报"),
-      (n.className = "tele-badge num" + (l.important ? " imp" : "")),
-      (a.textContent = `[${l.time}] ${l.content}  — (${l.gateTag})`),
-      i && (i.textContent = String(t.length)));
+    i && t.length && (i.textContent = String(t.length));
+    /* 顶栏电报条：有本站接口时只滚 /api/flashes 取到的（s.tickerFeed）；静态镜像上没有接口，才用浏览器直连合并出来的那份。
+       只滚 24 小时内的；一条都没有就写「快讯未核验」，不留旧字，也不受快讯页筛选条件的影响。 */
+    const feed = s.tickerFeed,
+      lines = tickerLines(feed ? feed.items : s.newsOnline ? s.rawFlashes : [], Date.now());
+    /* 第一次取数还没回来：保留页面上的「正在连接」，不抢着说未核验 */
+    if (!lines.length) return void (s.tickerTried && ((n.textContent = "7×24电报"), (n.className = "tele-badge num"), (a.textContent = "快讯未核验")));
+    const l = lines[s.tickerIdx % lines.length],
+      an = t.find((x) => x.id === l.id);
+    ((n.textContent = (feed ? feed.source : s.newsProvider) || "7×24电报"),
+      (n.className = "tele-badge num" + (l.important || (an && an.important) ? " imp" : "")),
+      (a.textContent = `[${l.stamp}] ${l.content}` + (an && an.gateTag ? `  — (${an.gateTag})` : "")));
+  }
+  /* 电报条要滚的行：带得出日期时间、发布时间在过去 24 小时内的，新的在前。不是今天的在时间前面写上月-日。 */
+  function tickerLines(items, nowMs) {
+    const today = new Date(nowMs + 288e5).toISOString().slice(0, 10);
+    return (Array.isArray(items) ? items : [])
+      .map((x) => {
+        const d = x && String(x.date || ""),
+          tm = x && String(x.time || ""),
+          txt = x && String(x.content || x.title || "").trim();
+        if (!txt || !/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d{2}:\d{2}/.test(tm)) return null;
+        const ms = Date.parse(d + "T" + (tm.length >= 8 ? tm.slice(0, 8) : tm.slice(0, 5) + ":00") + "+08:00");
+        if (!Number.isFinite(ms) || nowMs - ms > 864e5 || ms - nowMs > 6e5) return null;
+        return { id: x.id, ms: ms, stamp: (d === today ? "" : d.slice(5) + " ") + tm.slice(0, 5), content: txt, important: !!x.important };
+      })
+      .filter(Boolean)
+      .sort((p, q) => q.ms - p.ms);
+  }
+  /* 顶栏电报条的数据：本站 /api/flashes。取不到就是空（电报条写未核验）；没有本站接口（静态镜像、本地文件）时为 null。 */
+  async function loadTickerFeed() {
+    const k = window.GuanChaoKernel,
+      base = k && k.apiBase ? k.apiBase() : null;
+    if (!base) return void (s.tickerFeed = null);
+    let feed = { items: [], source: "" };
+    try {
+      const r = await fetch(base + "/api/flashes?_=" + Date.now()),
+        j = await r.json();
+      r.ok && j && j.ok && Array.isArray(j.items) && (feed = { items: j.items, source: String(j.source || "") });
+    } catch (err) {}
+    ((s.tickerFeed = feed), (s.tickerTried = !0));
   }
   function b(e) {
     const t = e.stocks,
@@ -1041,14 +1078,27 @@
       btn && copyElderNote(btn);
     });
   /* 适老页持仓卡的“明天怎么做”：和今晚简报同一份内核剧本，一条不改。内核给不出剧本时只说保护价。 */
-  function elderScript(stk, hold, stop, breakEven) {
+  function elderPlaybook(stk, hold) {
     const G = window.GuanChaoKernel;
-    let pb = null;
     try {
-      pb = G && G.playbookFor ? G.playbookFor(stk, hold) : null;
+      return G && G.playbookFor ? G.playbookFor(stk, hold) : null;
     } catch (err) {
-      pb = null;
+      return null;
     }
+  }
+  /* 卡片抬头的「安心防守保护价」：剧本里有一条正在用、比止损线更高的守线（涨停后的守线、奔跑仓的跟踪线，
+     写成「收盘守住 X」）时，抬头就写这条 X——抬头和下面的步骤是同一个数。没有这样的守线就还是止损线。
+     数字只从剧本那一行里取，这里不另算。 */
+  function elderGuardPrice(pb, stop) {
+    if (!(Number(stop) > 0) || !pb || "OK" !== pb.status || !Array.isArray(pb.lines)) return stop;
+    let g = Number(stop);
+    pb.lines.forEach((x) => {
+      const m = x && "hold" === x.kind ? /^收盘守住\s*(\d+(?:\.\d+)?)/.exec(String(x.when || "")) : null;
+      m && Number(m[1]) > g && (g = Number(m[1]));
+    });
+    return g;
+  }
+  function elderScript(stk, hold, stop, breakEven, pb) {
     if (!pb || "OK" !== pb.status || !pb.lines || !pb.lines.length)
       return `安心保护价 ${l(stop)} 元，只看收盘：收盘跌破这条线就减仓；没跌破不动。整笔卖出保本价 ${l(breakEven)} 元。`;
     return (
@@ -1153,15 +1203,19 @@
               o = mt ? mt.marketValueYuan : px * t.shares,
               costShow = mt && null !== mt.mwaCostYuan ? mt.mwaCostYuan : t.cost,
               beShow = mt && null !== mt.breakEvenYuan ? mt.breakEvenYuan : +(t.cost * 1.002).toFixed(2),
-              i = kStop(n || { code: t.code, name: t.name, px: px, ret1: a }, t),
+              row = n || { code: t.code, name: t.name, px: px, ret1: a },
+              i = kStop(row, t),
+              below = null != i && px < i,
+              pb = null == i || below ? null : elderPlaybook(row, t),
+              guard = elderGuardPrice(pb, i),
               d = a >= 0,
               m =
                 null == i
                   ? `这只票的日线还没取到，保护价暂时算不出来（未核验）。先不要据此买卖，稍后刷新再看。`
-                  : px < i
+                  : below
                   ? `现价已经低于安心保护价 ${l(i)} 元。按计划只看收盘：收盘仍在这条线下方，就减仓保护本金，不要硬扛。`
-                  : elderScript(n || { code: t.code, name: t.name, px: px, ret1: a }, t, i, beShow);
-            return `<div class="elder-card" data-elder-code="${t.code}">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n        <div class="gc-wx"><button type="button" class="gc-wx-btn" data-elder-note="${t.code}">复制发微信长辈叮嘱</button></div>\n      </div>`;
+                  : elderScript(row, t, i, beShow, pb);
+            return `<div class="elder-card" data-elder-code="${t.code}">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(guard)} 元</strong>${null != i && guard > i ? `（最后底线 ${l(i)} 元）` : ""}</div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n        <div class="gc-wx"><button type="button" class="gc-wx-btn" data-elder-note="${t.code}">复制发微信长辈叮嘱</button></div>\n      </div>`;
           })
           .join("")));
     document.getElementById("elderBluechipGrid").innerHTML = ["600941", "601857", "300760", "000333", "600036", "601668"]
@@ -2672,7 +2726,8 @@
             })
             .catch(() => {}));
       }
-      (A(!isManual), isManual && i(`已通过${n.provider}同步 ${Object.keys(n.quotes).length} 只标的（1s单飞引擎 · 延迟 ${s.lastRttMs}ms）。`));
+      (A(!isManual), /* 手动刷新成功：来源和延迟已经写在状态栏里。手机上提示条压在底部提醒上面，所以不弹；桌面上给一句人话。 */
+        isManual && !(window.matchMedia && window.matchMedia("(max-width: 860px)").matches) && i(`行情已刷新：${Object.keys(n.quotes).length} 只，来源 ${n.provider}。`));
     } else ((s.feedOnline = !1), w(x()), isManual && i("实时行情没接上，现在显示的是" + SNAP_LABEL + "的数据（五档与逐笔留白）。"));
   }
   /* 今晚简报的收敛雷达和隔夜传导要用这两只行业 ETF 的报价；它们不在股票池里，所以单独带上 */
@@ -2696,6 +2751,7 @@
     applyQuoteBatchResult(n, { isManual: Boolean(e), elapsedMs: n.rttMs || 0, backoffActive: !n.ok });
   }
   async function R(e) {
+    loadTickerFeed().then(() => S(x()));
     if (window.LanShuNews)
       try {
         const t = await window.LanShuNews.fetchMarketTelegraph();
@@ -2708,6 +2764,7 @@
       } catch (t) {
         e && i("快讯刷新完成。");
       }
+    ((s.tickerTried = !0), S(x()));
   }
   function P() {
     if ((s.pollTimer && (clearInterval(s.pollTimer), (s.pollTimer = null)), window.LanShuFeed && window.LanShuFeed.createSingleFlightQuoteScheduler)) {
@@ -3906,7 +3963,7 @@
       R(!1),
       (s.newsTimer = setInterval(() => R(!1), 3e4)),
       (s.tickerTimer = setInterval(() => {
-        ((s.tickerIdx = (s.tickerIdx + 1) % Math.max(1, s.rawFlashes.length)), S(x()));
+        ((s.tickerIdx = (s.tickerIdx + 1) % 1e6), S(x()));
       }, 5500)));
   }
   function bindChartControls() {
