@@ -932,6 +932,301 @@
     }
     return deepFreeze({ status: "OK", tag: tag, title: title, forSession: A ? A.forSession : "下一交易日", lines: lines, invalidation: invalidation, basis: basis, anchor: A ? { date: A.date, source: A.source, board: A.board, close: A.c, high: A.h, low: A.l, vwap: A.vwap, limitUp: A.limitUp, band: A.band } : null });
   }
+  /* ---------------- 行业 ETF 缩量收敛雷达 ----------------
+   * 四项条件（全部来自已收盘日线）：
+   *   crowd     成交占比（ETF 成交量 ÷ 沪深两市成交量）在此前 60 个交易日里的分位 < 45%
+   *   compress  布林带宽（4σ ÷ MA20）在此前 120 个交易日里的分位 ≤ 25%
+   *   nearMa20  收盘价距 MA20 不超过 ±3.5%
+   *   rs5       相对沪深300 的 5 日强弱比前一天回升 ≥ 2 个点，且前一天为负
+   * 四项齐 = SQUEEZE，三项 = SETUP。收敛只说明要变盘，不说明方向：方向交给信号日的布林上下轨两条触发线。 */
+  var SQ = { MIN_BARS: 140, CROWD_MAX: 45, CROWD_WIN: 60, COMPRESS_MAX: 25, COMPRESS_WIN: 120, NEAR_MA20: 3.5, RS_TURN: 2, FWD: 10, CLUSTER_GAP: 5 };
+  function squeezeSeries(bars, benchBars, marketBars) {
+    var rows = tidyBars(bars).filter(function (b) {
+      return Number(b.v) > 0;
+    });
+    var bench = null;
+    if (Array.isArray(benchBars) && benchBars.length) {
+      bench = {};
+      benchBars.forEach(function (b) {
+        if (b && isDate(b.d) && Number(b.c) > 0) bench[b.d] = Number(b.c);
+      });
+    }
+    var mkt = null;
+    if (Array.isArray(marketBars) && marketBars.length && marketBars.every(function (m) { return Array.isArray(m) && m.length; })) {
+      var maps = marketBars.map(function (m) {
+        var o = {};
+        m.forEach(function (b) {
+          if (b && isDate(b.d) && Number(b.v) > 0) o[b.d] = Number(b.v);
+        });
+        return o;
+      });
+      mkt = {};
+      Object.keys(maps[0]).forEach(function (d) {
+        var sum = 0;
+        for (var i = 0; i < maps.length; i++) {
+          if (!(maps[i][d] > 0)) return;
+          sum += maps[i][d];
+        }
+        mkt[d] = sum;
+      });
+    }
+    var pctRank = function (xs, v) {
+      var k = 0;
+      for (var i = 0; i < xs.length; i++) if (xs[i] <= v) k++;
+      return (k / xs.length) * 100;
+    };
+    var out = rows.map(function (b) {
+      return { d: b.d, c: Number(b.c), h: Number(b.h), l: Number(b.l), share: mkt && mkt[b.d] > 0 ? Number(b.v) / mkt[b.d] : null, ma20: null, sd: null, bw: null, bwPct: null, crowd: null, rs5: null, turn: null };
+    });
+    for (var i = 0; i < out.length; i++) {
+      var r = out[i];
+      if (i >= 19) {
+        var sum = 0;
+        for (var j = i - 19; j <= i; j++) sum += out[j].c;
+        r.ma20 = sum / 20;
+        var q = 0;
+        for (var j2 = i - 19; j2 <= i; j2++) q += (out[j2].c - r.ma20) * (out[j2].c - r.ma20);
+        r.sd = Math.sqrt(q / 20);
+        r.bw = (4 * r.sd) / r.ma20;
+      }
+      if (i >= SQ.CROWD_WIN && r.share !== null) {
+        var xs = [];
+        for (var a = i - SQ.CROWD_WIN; a < i; a++) if (out[a].share !== null) xs.push(out[a].share);
+        if (xs.length >= 40) r.crowd = pctRank(xs, r.share);
+      }
+      if (i >= 5 && bench && bench[r.d] > 0 && bench[out[i - 5].d] > 0) r.rs5 = (r.c / out[i - 5].c - 1) * 100 - (bench[r.d] / bench[out[i - 5].d] - 1) * 100;
+      if (i >= 1 && r.rs5 !== null && out[i - 1].rs5 !== null) r.turn = r.rs5 - out[i - 1].rs5;
+      if (r.bw !== null && i >= SQ.COMPRESS_WIN + 19) {
+        var ys = [];
+        for (var b2 = i - SQ.COMPRESS_WIN; b2 < i; b2++) if (out[b2].bw !== null) ys.push(out[b2].bw);
+        if (ys.length >= 100) r.bwPct = pctRank(ys, r.bw);
+      }
+    }
+    return out;
+  }
+  function squeezeFlags(r, prev) {
+    var dMa = r.ma20 ? (r.c / r.ma20 - 1) * 100 : null;
+    return {
+      crowd: r.crowd === null ? null : r.crowd < SQ.CROWD_MAX,
+      compress: r.bwPct === null ? null : r.bwPct <= SQ.COMPRESS_MAX,
+      nearMa20: dMa === null ? null : Math.abs(dMa) <= SQ.NEAR_MA20,
+      rs5: r.turn === null || !prev || prev.rs5 === null ? null : r.turn >= SQ.RS_TURN && prev.rs5 < 0,
+      dMa: dMa,
+    };
+  }
+  function squeeze(input) {
+    input = input || {};
+    var code = String(input.code || "");
+    var name = String(input.name || code);
+    var dp = priceDecimals(code, name);
+    var fx = function (v) {
+      return Number(v).toFixed(dp);
+    };
+    var rows = squeezeSeries(input.bars, input.benchBars, input.marketBars);
+    var res = { state: "UNVERIFIED", label: "", detail: "", tone: "muted", code: code, name: name, asOf: rows.length ? rows[rows.length - 1].d : "", met: 0, checks: [], boxTop: null, boxBottom: null, ma20: null, close: null, script: null, evidence: [] };
+    var out = function (o) {
+      return deepFreeze(Object.assign(res, o));
+    };
+    if (rows.length < SQ.MIN_BARS) return out({ detail: "收敛雷达未核验：已收盘日线只有 " + rows.length + " 根，不足 " + SQ.MIN_BARS + " 根（要算 120 日带宽分位）。" });
+    var r = rows[rows.length - 1];
+    var f = squeezeFlags(r, rows[rows.length - 2]);
+    var src = "已收盘日线";
+    var sg = function (v, d) {
+      return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d === undefined ? 1 : d);
+    };
+    var checks = [
+      { key: "crowd", name: "拥挤度", ok: f.crowd, value: r.crowd === null ? null : Math.round(r.crowd * 10) / 10, text: r.crowd === null ? "成交占比分位未核验（没有取到沪深两市成交量）" : "成交占比在此前 60 个交易日里的分位 " + Math.round(r.crowd) + "%（要求 < 45%）" },
+      { key: "compress", name: "波动收敛", ok: f.compress, value: r.bwPct === null ? null : Math.round(r.bwPct * 10) / 10, text: r.bwPct === null ? "带宽分位未核验" : "布林带宽 " + (r.bw * 100).toFixed(1) + "%，在此前 120 个交易日里的分位 " + Math.round(r.bwPct) + "%（要求 ≤ 25%）" },
+      { key: "nearMa20", name: "贴近 MA20", ok: f.nearMa20, value: f.dMa === null ? null : Math.round(f.dMa * 10) / 10, text: "收盘 " + fx(r.c) + " 距 MA20 " + fx(r.ma20) + " " + sg(f.dMa) + "%（要求 ±3.5% 以内）" },
+      { key: "rs5", name: "相对强弱拐头", ok: f.rs5, value: r.rs5 === null ? null : Math.round(r.rs5 * 10) / 10, prev: rows[rows.length - 2].rs5 === null ? null : Math.round(rows[rows.length - 2].rs5 * 10) / 10, text: f.rs5 === null ? "相对沪深300 的强弱未核验（没有取到沪深300 日线）" : "相对沪深300 的 5 日强弱 " + sg(rows[rows.length - 2].rs5) + " → " + sg(r.rs5) + "（要求比前一天回升 ≥ 2 个点且前一天为负）" },
+    ];
+    var nulls = checks.filter(function (c) { return c.ok === null; }).length;
+    var met = checks.filter(function (c) { return c.ok === true; }).length;
+    var evidence = checks.filter(function (c) { return c.ok !== null; }).map(function (c) { return ev(src, c.text, r.d); });
+    if (nulls >= 2) return out({ checks: checks, met: met, evidence: evidence, ma20: r.ma20, close: r.c, detail: "收敛雷达未核验：四项里有 " + nulls + " 项取不到数据。" });
+    var m = dp === 3 ? 1000 : 100;
+    var top = Math.round((r.ma20 + 2 * r.sd) * m) / m;
+    var bottom = Math.round((r.ma20 - 2 * r.sd) * m) / m;
+    var mid = Math.round(r.ma20 * m) / m;
+    var state = met === 4 ? "SQUEEZE" : met === 3 ? "SETUP" : "NONE";
+    var missing = checks.filter(function (c) { return c.ok !== true; });
+    var script = state === "NONE" ? null : {
+      lines: [
+        { kind: "buy", when: "收盘站上 " + fx(top) + "（信号日布林上轨）", then: "向上变盘成立：下一交易日买第一笔，买入后收盘跌破 MA20 " + fx(mid) + " 卖出。" },
+        { kind: "avoid", when: "收盘跌破 " + fx(bottom) + "（信号日布林下轨）", then: "向下变盘：不买；之后只有收盘重新站上 " + fx(top) + " 才再看。" },
+        { kind: "hold", when: "收盘还在 " + fx(bottom) + "–" + fx(top) + " 之间", then: "不动，不提前猜方向。" },
+      ],
+      invalidation: "收盘跌破 " + fx(bottom) + "：这次收敛按向下变盘处理。",
+    };
+    return out({
+      state: state,
+      tone: state === "SQUEEZE" ? "seal" : state === "SETUP" ? "warn" : "muted",
+      label: state === "SQUEEZE" ? "缩量收敛 · 四项齐" : state === "SETUP" ? "接近收敛 · 差「" + missing[0].name + "」" : "",
+      detail: state === "SQUEEZE" ? "拥挤度低、波动收敛、贴着 MA20、相对强弱拐头，四项同时成立。收敛只说明要变盘，不说明方向：看 " + fx(bottom) + " 和 " + fx(top) + " 哪一条先被收盘价突破。" : state === "SETUP" ? "四项成立三项，还差「" + missing[0].name + "」：" + missing[0].text + "。方向同样要等 " + fx(bottom) + " / " + fx(top) + " 被收盘价突破。" : "四项里成立 " + met + " 项，不是收敛形态。",
+      checks: checks,
+      met: met,
+      boxTop: top,
+      boxBottom: bottom,
+      ma20: mid,
+      close: r.c,
+      script: script,
+      evidence: evidence,
+    });
+  }
+  /* 历史上每一次四项齐之后发生了什么：先破哪条线、之后 10 个交易日的最大涨跌。成败都记。 */
+  function squeezeTrack(input) {
+    input = input || {};
+    var dp = priceDecimals(String(input.code || ""), String(input.name || ""));
+    var m = dp === 3 ? 1000 : 100;
+    var rows = squeezeSeries(input.bars, input.benchBars, input.marketBars);
+    var events = [];
+    var lastIdx = -99;
+    for (var i = SQ.MIN_BARS - 1; i < rows.length; i++) {
+      var f = squeezeFlags(rows[i], rows[i - 1]);
+      if (!(f.crowd === true && f.compress === true && f.nearMa20 === true && f.rs5 === true)) continue;
+      if (i - lastIdx <= SQ.CLUSTER_GAP) {
+        lastIdx = i;
+        continue;
+      }
+      lastIdx = i;
+      var r = rows[i];
+      var top = Math.round((r.ma20 + 2 * r.sd) * m) / m;
+      var bottom = Math.round((r.ma20 - 2 * r.sd) * m) / m;
+      var first = "NONE";
+      var firstDate = null;
+      var later = null;
+      var hi = null;
+      var lo = null;
+      var seen = 0;
+      for (var j = i + 1; j < rows.length && j <= i + SQ.FWD; j++) {
+        seen++;
+        hi = hi === null ? rows[j].h : Math.max(hi, rows[j].h);
+        lo = lo === null ? rows[j].l : Math.min(lo, rows[j].l);
+        var dir = rows[j].c > top ? "UP" : rows[j].c < bottom ? "DOWN" : null;
+        if (dir && first === "NONE") {
+          first = dir;
+          firstDate = rows[j].d;
+        } else if (dir && dir !== first && !later) later = dir;
+      }
+      events.push({ date: r.d, close: r.c, top: top, bottom: bottom, first: first, firstDate: firstDate, later: later, sessionsSeen: seen, fwdMaxPct: hi === null ? null : Math.round((hi / r.c - 1) * 1000) / 10, fwdMinPct: lo === null ? null : Math.round((lo / r.c - 1) * 1000) / 10 });
+    }
+    var up = events.filter(function (e) { return e.first === "UP"; }).length;
+    var down = events.filter(function (e) { return e.first === "DOWN"; }).length;
+    var flipped = events.filter(function (e) { return e.first === "DOWN" && e.later === "UP"; }).length;
+    var span = rows.length;
+    var summary = !events.length
+      ? "近 " + span + " 个交易日里四项齐的情况是 0 次，没有历史可比。"
+      : "近 " + span + " 个交易日四项齐共 " + events.length + " 次：先向上突破 " + up + " 次，先向下跌破 " + down + " 次" + (flipped ? "（其中 " + flipped + " 次随后在 10 个交易日内翻上上轨）" : "") + "。样本只有 " + events.length + " 次，不能当胜率用。";
+    return deepFreeze({ sample: events.length, events: events, summary: summary, span: span });
+  }
+  /* ---------------- 隔夜跨市场传导（美股半导体 + 韩国芯片 → A 股芯片 / 存储竞价） ----------------
+   * 每条腿都必须带行情时间；没有时间或超过 4 天的一律不用。 */
+  var LEAD = { MAX_AGE_H: 96, TH: 1.0, GAP_DOWN: 0.015, GAP_UP: 0.02 };
+  var LEAD_LEGS = [
+    { key: "SOX", name: "费城半导体 SOX", side: "US", w: 0.4 },
+    { key: "SKHYNIX", name: "SK 海力士", side: "KR", w: 0.25 },
+    { key: "SAMSUNG", name: "三星电子", side: "KR", w: 0.15 },
+    { key: "KOSPI", name: "韩国 KOSPI", side: "KR", w: 0.2 },
+  ];
+  function bjShort(ms) {
+    var d = new Date(ms + 8 * 3600 * 1000).toISOString();
+    return d.slice(5, 10) + " " + d.slice(11, 16);
+  }
+  function overnightLead(input) {
+    input = input || {};
+    var nowMs = num(input.nowMs);
+    if (nowMs === null) nowMs = Date.now();
+    var items = Array.isArray(input.items) ? input.items : null;
+    var byKey = {};
+    (items || []).forEach(function (it) {
+      if (it && it.key) byKey[it.key] = it;
+    });
+    var pc = function (v) {
+      return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%";
+    };
+    var legs = LEAD_LEGS.map(function (L) {
+      var it = byKey[L.key];
+      var leg = { key: L.key, name: L.name, side: L.side, weight: L.w, chgPct: null, asOf: null, ageHours: null, used: false, note: "" };
+      if (!it) return Object.assign(leg, { note: "未取到" });
+      var chg = num(it.chgPct);
+      var ms = typeof it.asOf === "string" ? Date.parse(it.asOf) : NaN;
+      if (chg === null) return Object.assign(leg, { note: "没有涨跌幅，未核验" });
+      leg.chgPct = chg;
+      if (!isFinite(ms)) return Object.assign(leg, { note: "没有行情时间，未核验" });
+      leg.asOf = bjShort(ms);
+      leg.ageHours = Math.round(((nowMs - ms) / 3600000) * 10) / 10;
+      if (leg.ageHours > LEAD.MAX_AGE_H || leg.ageHours < -1) return Object.assign(leg, { note: "已过期（" + Math.round(leg.ageHours) + " 小时前）" });
+      leg.used = true;
+      return leg;
+    });
+    var used = legs.filter(function (l) { return l.used; });
+    var sox = used.filter(function (l) { return l.side === "US"; });
+    var kr = used.filter(function (l) { return l.side === "KR"; });
+    var res = { status: "UNVERIFIED", bias: null, score: null, label: "隔夜传导未核验", detail: "", tone: "muted", legs: legs, script: [], targets: ["588200", "512480"] };
+    var out = function (o) {
+      return deepFreeze(Object.assign(res, o));
+    };
+    if (!sox.length && kr.length < 2) {
+      return out({ detail: items === null ? "隔夜外盘未取到，不给方向。" : "外盘数据不够用（" + legs.map(function (l) { return l.name + "：" + (l.used ? "可用" : l.note); }).join("；") + "），不给方向，未核验。" });
+    }
+    var wsum = function (ls) {
+      var w = 0;
+      var s = 0;
+      ls.forEach(function (l) {
+        w += l.weight;
+        s += l.weight * l.chgPct;
+      });
+      return w ? s / w : null;
+    };
+    var score = Math.round(wsum(used) * 100) / 100;
+    var us = wsum(sox);
+    var korea = wsum(kr);
+    var status = sox.length && kr.length >= 2 ? "OK" : "PARTIAL";
+    var legTxt = used.map(function (l) { return l.name + " " + pc(l.chgPct) + "（" + l.asOf + "）"; }).join("、");
+    var missTxt = "";
+    if (status === "PARTIAL") missTxt = (!sox.length ? "美股半导体未取到；" : "") + (kr.length < 2 ? "韩国芯片" + legs.filter(function (l) { return l.side === "KR" && !l.used; }).map(function (l) { return l.name; }).join("、") + "未取到；" : "");
+    var bias;
+    var label;
+    var tail;
+    var tone = "muted";
+    if (us !== null && korea !== null && us * korea < 0 && Math.abs(us) >= LEAD.TH && Math.abs(korea) >= LEAD.TH) {
+      bias = "MIXED";
+      label = "隔夜方向相反 · 美股 " + pc(us) + " / 韩国 " + pc(korea);
+      tail = "美股半导体 " + pc(us) + "，韩国芯片 " + pc(korea) + "，两边方向相反：不因外盘改任何单子，开盘 30 分钟后看 A 股自己的方向。";
+    } else if (score >= LEAD.TH) {
+      bias = "TAILWIND";
+      tone = "seal";
+      label = "隔夜偏强 · 加权 " + pc(score);
+      tail = "加权 " + pc(score) + "：A 股芯片 / 存储竞价偏强。高开不追，等回踩。";
+    } else if (score <= -LEAD.TH) {
+      bias = "HEADWIND";
+      tone = "broken";
+      label = "隔夜偏弱 · 加权 " + pc(score);
+      tail = "加权 " + pc(score) + "：A 股芯片 / 存储竞价偏弱。低开收不回就不买。";
+    } else {
+      bias = "FLAT";
+      label = "隔夜没有方向 · 加权 " + pc(score);
+      tail = "加权 " + pc(score) + "，在 ±1% 以内：不因外盘改任何单子。";
+    }
+    var script = [];
+    var quotes = input.etfQuotes || {};
+    var names = { "588200": "科创芯片ETF", "512480": "半导体ETF" };
+    if (bias === "HEADWIND" || bias === "TAILWIND") {
+      res.targets.forEach(function (code) {
+        var p = num(quotes[code] && quotes[code].prevClose);
+        var nm = code + " " + (names[code] || "");
+        if (bias === "HEADWIND") {
+          if (p > 0) {
+            script.push({ kind: "avoid", code: code, when: nm + " 竞价低开到 " + (p * (1 - LEAD.GAP_DOWN)).toFixed(3) + " 以下（昨收 " + p.toFixed(3) + " 的 −1.5%），且 09:45 前收不回 " + p.toFixed(3), then: "今天不买它；已经持有的按各自止损，不提前卖。" });
+            script.push({ kind: "hold", code: code, when: nm + " 低开后 09:45 前收回 " + p.toFixed(3), then: "外盘利空被消化，按原剧本。" });
+          } else script.push({ kind: "avoid", code: code, when: nm + " 竞价低开超过 1.5%，且 09:45 前收不回昨收（昨收未取到）", then: "今天不买它。" });
+        } else if (p > 0) {
+          script.push({ kind: "avoid", code: code, when: nm + " 竞价高开到 " + (p * (1 + LEAD.GAP_UP)).toFixed(3) + " 以上（昨收 " + p.toFixed(3) + " 的 +2%）", then: "不在竞价追；等回踩不破 " + p.toFixed(3) + " 再按买入区规则。" });
+        } else script.push({ kind: "avoid", code: code, when: nm + " 竞价高开超过 2%（昨收未取到）", then: "不在竞价追，等回踩。" });
+      });
+    }
+    return out({ status: status, bias: bias, score: score, label: label, tone: tone, detail: legTxt + "。" + missTxt + tail, script: script });
+  }
   function decide(input, dep) {
     input = input || {};
     var engine = (dep && dep.engine) || root.SwingQuantEngine;
@@ -1078,7 +1373,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook };
+  var core = { VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */
@@ -1251,6 +1546,104 @@
       industry: stock.sw_industry,
     });
   }
+  /* 今晚简报的两份前瞻输入，页面自己经本站接口去取（只读）：
+   * 收敛雷达要的五份日线（两只行业 ETF、沪深300、上证、深成）和隔夜外盘 /api/global。
+   * 十分钟内不重取；某一份没取到就缺着，相应的检查项是「未核验」，不拿别的数顶替。 */
+  var RADAR_ETFS = [
+    { code: "588200", sym: "sh588200", name: "科创芯片ETF" },
+    { code: "512480", sym: "sh512480", name: "半导体ETF" },
+  ];
+  var RADAR_SYMS = ["sh588200", "sh512480", "sh000300", "sh000001", "sz399001"];
+  var RADAR_TTL = 10 * 60 * 1000;
+  var radar = { at: 0, pending: 0, tried: false, bars: {}, barsAt: {}, global: null };
+  function loadRadar() {
+    var base = typeof root.fetch === "function" ? apiBase() : null;
+    if (!base) return false;
+    if (radar.pending > 0 || (radar.at && Date.now() - radar.at < RADAR_TTL)) return false;
+    radar.at = Date.now();
+    radar.pending = RADAR_SYMS.length + 1;
+    var done = function () {
+      radar.pending--;
+      if (radar.pending > 0) return;
+      radar.tried = true;
+      try {
+        var a = pageApp();
+        a && a.rerender && a.rerender();
+      } catch (e) {}
+    };
+    RADAR_SYMS.forEach(function (sym) {
+      root
+        .fetch(base + "/api/kline?code=" + sym + "&period=day&adj=qfq&count=240")
+        .then(function (r) {
+          return r.json();
+        })
+        .then(function (j) {
+          if (j && j.ok !== false && Array.isArray(j.bars) && j.bars.length) {
+            radar.bars[sym] = j.bars;
+            radar.barsAt[sym] = Date.now();
+          }
+          done();
+        })
+        .catch(done);
+    });
+    root
+      .fetch(base + "/api/global")
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (j) {
+        if (j && j.ok !== false && Array.isArray(j.items)) radar.global = { items: j.items, source: j.source || "", at: Date.now() };
+        done();
+      })
+      .catch(done);
+    return true;
+  }
+  function radarClosed(sym) {
+    var b = radar.bars[sym];
+    return b ? closedBars(b, Date.now(), radar.barsAt[sym]) : null;
+  }
+  function radarGapReason() {
+    if (!apiBase()) return "这个页面没有本站行情接口（离线文件或静态镜像），日线未取到。";
+    if (radar.pending > 0) return "日线正在取，还没有到。";
+    return radar.tried ? "日线未取到（本站 /api/kline 没有返回这只 ETF 的数据）。" : "日线未取到（还没有去取）。";
+  }
+  /* 两只行业 ETF 的收敛判定 + 各自的历史战绩。只用已收盘的日线。 */
+  function squeezeBoard() {
+    var bench = radarClosed("sh000300");
+    var sh = radarClosed("sh000001");
+    var sz = radarClosed("sz399001");
+    return RADAR_ETFS.map(function (e) {
+      var bars = radarClosed(e.sym);
+      if (!bars || !bars.length) {
+        var blank = squeeze({ code: e.code, name: e.name, bars: [] });
+        return { code: e.code, name: e.name, squeeze: deepFreeze(Object.assign({}, blank, { detail: "收敛雷达未核验：" + radarGapReason() })), track: null };
+      }
+      var input = { code: e.code, name: e.name, bars: bars, benchBars: bench, marketBars: [sh, sz] };
+      return { code: e.code, name: e.name, squeeze: squeeze(input), track: squeezeTrack(input) };
+    });
+  }
+  /* 隔夜传导。两只 ETF 的「昨收」：页面上有它的行情就用行情（收盘后用收盘价，盘中用行情里的昨收），没有就用最后一根已收盘日线。 */
+  function leadFor() {
+    var st = pageState();
+    var now = Date.now();
+    var quotes = {};
+    RADAR_ETFS.forEach(function (e) {
+      var bars = radarClosed(e.sym);
+      var ref = bars && bars.length ? Number(bars[bars.length - 1].c) : null;
+      var q = st && st.liveQuotes && st.liveQuotes[e.code];
+      var day = q && !q.isSeed ? bjStamp(q.timeRaw || q.exchangeTs).slice(0, 10) : "";
+      if (isDate(day)) {
+        var fin = now >= settleMs(day) ? num(q.price) : num(q.prevClose);
+        if (fin !== null && fin > 0) ref = fin;
+      }
+      if (ref !== null && ref > 0) quotes[e.code] = { prevClose: ref };
+    });
+    return overnightLead({ items: radar.global ? radar.global.items : null, nowMs: now, etfQuotes: quotes });
+  }
+  api.loadRadar = loadRadar;
+  api.squeezeBoard = squeezeBoard;
+  api.leadFor = leadFor;
+  api.RADAR_ETFS = RADAR_ETFS;
   api.riskFor = riskFor;
   api.loadCatalysts = loadCatalysts;
   api.catalystsFor = catalystsFor;

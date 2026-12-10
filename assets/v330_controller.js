@@ -32,6 +32,18 @@
     if (v === null || v === undefined || isNaN(v)) return 'flat';
     return Number(v) > 0 ? 'up' : (Number(v) < 0 ? 'down' : 'flat');
   }
+  // 外盘一行的行情时间：接口给了 asOf 就按北京时间显示；实测基准自带 time；都没有就明说未核验
+  function quoteTimeText(it) {
+    if (it && it.asOf) {
+      var ms = Date.parse(it.asOf);
+      if (isFinite(ms)) {
+        var d = new Date(ms + 8 * 3600000);
+        var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+        return p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()) + ' ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ' 北京时间';
+      }
+    }
+    return (it && it.time) || '行情时间未核验';
+  }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -118,7 +130,7 @@
             if (m) return '<button type="button" class="v330-stock-chip" data-jump-code="' + m[1] + '">' + esc(st) + '</button>';
             return '<span class="v330-sub-txt">' + esc(st) + '</span>';
           }).join(' ') + '</td>' +
-          '<td class="v330-sub-txt">' + esc(it.time || '') + '</td>' +
+          '<td class="v330-sub-txt">' + esc(quoteTimeText(it)) + '</td>' +
         '</tr>';
       }).join('');
     }

@@ -598,8 +598,22 @@ const keyMap = {
 "CN00Y": { key: "A50", yahoo: "FXI", name: "中国大盘ETF/A50风向", market: "海外中国资产", impactSector: "A股大盘权重开盘风向", impactStocks: ["600519 贵州茅台", "601318 中国平安", "600036 招商银行"] },
 "USDCNH": { key: "USDCNH", yahoo: "CNH=X", name: "离岸人民币 USDCNH", market: "外汇实时", impactSector: "北向资金与核心资产", impactStocks: ["600519 贵州茅台", "601318 中国平安"] }
 };
+const yahooHeaders = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" };
+const fromYahoo = async (k) => {
+const meta = keyMap[k];
+try {
+const yr = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${meta.yahoo}?interval=1d&range=5d`, { headers: yahooHeaders, cf: { cacheTtl: 15, cacheEverything: false } });
+if (!yr.ok) return null;
+const snap = yahooDailySnapshot(await yr.json());
+if (!snap) return null;
+return Object.assign({ key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks }, snap);
+} catch (_e) {
+return null;
+}
+};
 const secids = "100.KS11,100.N225,100.SOX,100.NDX,100.VIX,104.CN00Y,133.USDCNH";
-const emUrl = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=${secids}&fields=f2,f3,f4,f12,f14,f18`;
+// f124 = 该行情的更新时间（秒）。拿不到就是 asOf:null，由前端判为「未核验」，不拿抓取时间冒充行情时间。
+const emUrl = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=${secids}&fields=f2,f3,f4,f12,f14,f18,f124`;
 try {
 const r = await fetch(emUrl, { headers: { "Referer": "https://quote.eastmoney.com/", "User-Agent": "Mozilla/5.0" } });
 if (!r.ok) throw new Error("em_http_" + r.status);
@@ -610,48 +624,46 @@ const items = diff.map((row) => {
 const meta = keyMap[row.f12] || { key: row.f12, name: row.f14, market: "全球市场", impactSector: "跨市场情绪", impactStocks: [] };
 const price = typeof row.f2 === "number" ? row.f2 : null;
 const chgPct = typeof row.f3 === "number" ? row.f3 : null;
-return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, time: "实时边缘抓取" };
+const asOf = typeof row.f124 === "number" && row.f124 > 1e9 ? new Date(row.f124 * 1000).toISOString() : null;
+return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, chgBasis: chgPct === null ? null : "prev_daily_close", asOf };
 });
-return jsonResponse({ ok: true, version: VERSION, source: "eastmoney", updatedAt: new Date().toISOString(), items });
+// 东财这份列表里没有韩国个股：SK 海力士、三星另从 Yahoo 补，补不到就缺着
+const extra = (await Promise.all(["SKHYNIX", "SAMSUNG"].map(fromYahoo))).filter(Boolean);
+return jsonResponse({ ok: true, version: VERSION, source: "eastmoney", updatedAt: new Date().toISOString(), items: items.concat(extra) });
 } catch (_emErr) {
 try {
 const order = ["KS11", "SKHYNIX", "SAMSUNG", "N225", "SOX", "NDX", "VIX", "USDCNH"];
-const results = await Promise.all(order.map(async (k) => {
-const meta = keyMap[k];
-try {
-const yr = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${meta.yahoo}?interval=1d&range=5d`, {
-headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" },
-cf: { cacheTtl: 15, cacheEverything: false }
-});
-if (!yr.ok) return null;
-const yj = await yr.json();
-const ym = yj && yj.chart && yj.chart.result && yj.chart.result[0] && yj.chart.result[0].meta;
-if (!ym || typeof ym.regularMarketPrice !== "number") return null;
-const price = +ym.regularMarketPrice;
-const prev = typeof ym.chartPreviousClose === "number" ? +ym.chartPreviousClose : (typeof ym.previousClose === "number" ? +ym.previousClose : null);
-const chgPct = (prev && prev > 0) ? +(((price - prev) / prev) * 100).toFixed(2) : null;
-return {
-key: meta.key,
-name: meta.name,
-market: meta.market,
-impactSector: meta.impactSector,
-impactStocks: meta.impactStocks,
-price,
-chgPct,
-prevClose: prev,
-time: "实时边缘抓取"
-};
-} catch (_e) {
-return null;
-}
-}));
-const items = results.filter(Boolean);
+const items = (await Promise.all(order.map(fromYahoo))).filter(Boolean);
 if (!items.length) throw new Error("yahoo_fallback_empty");
 return jsonResponse({ ok: true, version: VERSION, source: "yahoo_edge_fallback", updatedAt: new Date().toISOString(), items });
 } catch (e2) {
 return jsonResponse({ ok: false, error: String(e2) }, 502);
 }
 }
+}
+/* Yahoo chart（interval=1d&range=5d）→ 最新价、上一交易日收盘、行情时间。
+ * 不能用 meta.chartPreviousClose：range=5d 时它是 5 个交易日前的收盘价，拿它算出来的是 5 日涨跌幅。
+ * 做法：找出「当前这个交易日」对应哪一根日线，上一根有效收盘才是昨收；只有一根有效收盘时涨跌幅给 null。 */
+function yahooDailySnapshot(yj) {
+const res = yj && yj.chart && yj.chart.result && yj.chart.result[0];
+const ym = res && res.meta;
+if (!ym || typeof ym.regularMarketPrice !== "number") return null;
+const price = +ym.regularMarketPrice;
+const ts = Array.isArray(res.timestamp) ? res.timestamp : [];
+const cl = (res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [];
+const bars = [];
+for (let i = 0; i < cl.length; i++) if (typeof cl[i] === "number" && Number.isFinite(cl[i])) bars.push({ t: typeof ts[i] === "number" ? ts[i] : null, c: cl[i] });
+const rmt = typeof ym.regularMarketTime === "number" && ym.regularMarketTime > 1e9 ? ym.regularMarketTime : null;
+let prev = null;
+if (bars.length) {
+const last = bars[bars.length - 1];
+// 最后一根有效日线是不是「当前交易日」这一根：有行情时间按时间判，没有就看收盘价是否等于最新价
+const lastIsCurrent = rmt !== null && last.t !== null ? rmt - last.t >= 0 && rmt - last.t < 86400 : Math.abs(last.c - price) <= Math.abs(price) * 1e-6;
+if (!lastIsCurrent) prev = last.c;
+else if (bars.length >= 2) prev = bars[bars.length - 2].c;
+}
+const chgPct = prev !== null && prev > 0 ? +(((price - prev) / prev) * 100).toFixed(2) : null;
+return { price, chgPct, prevClose: prev, chgBasis: chgPct === null ? null : "prev_daily_close", asOf: rmt !== null ? new Date(rmt * 1000).toISOString() : null };
 }
 function parseTencentKlineRows(rows) {
 return (Array.isArray(rows) ? rows : [])
