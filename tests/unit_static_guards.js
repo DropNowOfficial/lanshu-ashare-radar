@@ -92,6 +92,16 @@ for (const f of shipped) {
     ok(cv.length === 0, f + " draws no canvas text under 12px (found " + cv.slice(0, 2).join(", ") + ")");
   }
 }
+// ---- 启动恢复：依赖先声明后使用，失败不许被吞掉 ----
+{
+  const ui = read("assets/terminal_ui.js");
+  const decl = ui.search(/\bVAULT\s*=[^,;]*window\.GuanChaoVault\b/);
+  const firstUse = ui.search(/\bVAULT\.[a-zA-Z]/);
+  ok(decl >= 0 && firstUse > decl, "terminal_ui declares VAULT before the boot block first uses it (decl " + decl + ", first use " + firstUse + ")");
+  const boot = ui.slice(ui.indexOf('localStorage.getItem("lanshu_pro_stars")'), ui.indexOf('localStorage.getItem("lanshu_pro_stars")') + 4000);
+  const m = boot.match(/&& \(s\.elderMode = !0\)\);\s*\} catch \((\w+)\) \{([^}]*)\}/);
+  ok(m && /throw/.test(m[2]), "the boot-restore catch re-raises instead of swallowing (so every E2E's zero-page-error check sees it)");
+}
 // ---- 适老页不许把写死的旧稿当“今天” ----
 {
   const frozen = ["两市成交超1.55万亿", "今天沪深两市成交额达到", "重磅政策研报", "今日稳步收涨+0.65%", "今日放量大涨+5.23%", "百分之71.38", "恐慌指数21.83", "下跌百分之1.31", "总仓位控制在五成以内", "安心拿着即可", "耐心持有观察"];

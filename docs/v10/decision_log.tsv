@@ -99,3 +99,5 @@ ts	unit	decision	why	evidence	result
 2026-12-10T13:10:13Z	U9	守卫按形状判定 + 环境变量严格模式，不在仓库里列真实代码	把真实代码写进守卫本身就是再泄漏一次	GUANCHAO_PRIVATE_LEDGER 严格扫描抓到 terminal_ui 里一段带真实分笔价的提示并已删除	保留
 2026-12-10T13:10:13Z	U9	旧测试改用合成账本夹具（tests/fixtures/demo_ledger.js），“默认=某人仓位”的断言换成“默认为空/已有记录原样返回”	不变量②；断言只增不减	run_all 36 套全绿；account_risk_os 2830、order_planner 1225、elder_standalone 945	保留
 2026-12-10T13:10:13Z	U9	长辈单文件默认产物改为“还没登记股票”空页；--portfolio 才嵌入持仓	dist/ 入库，不能带仓位	unit_elder_standalone：空页断言先红后绿；显式空持仓仍拒绝	保留
+2026-12-10T13:21:51Z	U9	启动恢复块里金库句柄先声明后使用；启动 catch 改为异步重抛	空 catch 吞掉了 TDZ 报错：本机缓存持仓、费率、#/elder 全部静默失效，只有 E2E 才看得出来	tests/e2e/elder_honesty.js RED→GREEN 26；unit_static_guards 548	已修；加静态守卫
+2026-12-10T13:21:51Z	U9	用户目录里的长辈大字开关：切换用户时双向生效，启动载入目录时只开不关	显式打开 #/elder 的人不该被目录里的默认值踢回专业版	tests/e2e/elder_honesty.js 26	采纳

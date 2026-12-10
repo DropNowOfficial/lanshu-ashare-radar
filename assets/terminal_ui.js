@@ -1,6 +1,7 @@
 "use strict";
 !(function () {
   const LG = typeof globalThis != "undefined" && globalThis.LanShuLedger ? globalThis.LanShuLedger : null,
+    VAULT = "undefined" != typeof window ? window.GuanChaoVault : null,
     DEFAULT_HOLDINGS = [];
   function calcWilderRsi(e, t) {
     const n = Array.isArray(e) ? e.length : 0,
@@ -197,7 +198,11 @@
         s.selectedStock = firstHold.code;
       }
       ("1" === localStorage.getItem("lanshu_elder_mode") && (s.elderMode = !0), ("#/elder" === window.location.hash || window.location.search.includes("mode=elder")) && (s.elderMode = !0));
-    } catch (e) {}
+    } catch (e) {
+      setTimeout(() => {
+        throw e;
+      }, 0);
+    }
   })();
   let o = null;
   function i(e) {
@@ -220,8 +225,7 @@
     c = (e, t = 2) => (null == e || Number.isNaN(Number(e)) ? "--" : (Number(e) > 0 ? "+" : "") + Number(e).toFixed(t) + "%"),
     d = (e) => (!Number.isFinite(e) || e <= 0 ? "--" : e >= 1e8 ? (e / 1e8).toFixed(2) + "亿" : e >= 1e4 ? (e / 1e4).toFixed(2) + "万" : Math.round(e).toString()),
     m = (e) => (e > 1e-4 ? "up" : e < -1e-4 ? "down" : "muted");
-  const CONFLICT_KEY = "guanchao_conflict_backup_v1",
-    VAULT = window.GuanChaoVault;
+  const CONFLICT_KEY = "guanchao_conflict_backup_v1";
   function conflictDraft() {
     try {
       return LG.parseConflictBackup(localStorage.getItem(CONFLICT_KEY), s.accountKey);
@@ -366,9 +370,11 @@
     (applyLedger(l), a(), A(), ensureHoldingsHydrated(), setSyncText("● 云端与本地已自动同步", !1), e && i(`已载入 ${s.holdings.length} 只持仓。`));
     refreshConflictBtn();
   }
-  function applyUserProfile(key) {
+  function applyUserProfile(key, onlyTurnOn) {
     const u0 = VAULT.userOf(key);
-    u0 && Boolean(u0.elderMode) !== Boolean(s.elderMode) && z(Boolean(u0.elderMode));
+    if (!u0 || Boolean(u0.elderMode) === Boolean(s.elderMode)) return;
+    if (onlyTurnOn && !u0.elderMode) return;
+    z(Boolean(u0.elderMode));
   }
   function switchAccount(key) {
     const next = window.GuanChaoVaultCore.sanitizeKey(key);
@@ -3884,7 +3890,7 @@
       ((s.vaultLocked = !0), (s.cloudReadyFor = null), applyLedger(null), setSyncText("● 账本已上锁 · 输入口令后可见", !1), A());
     },
     onUserProfileChanged: () => {
-      (applyUserProfile(VAULT.account()), window.GuanChaoV10 && window.GuanChaoV10.onUserProfile && window.GuanChaoV10.onUserProfile(), A());
+      (applyUserProfile(VAULT.account(), !0), window.GuanChaoV10 && window.GuanChaoV10.onUserProfile && window.GuanChaoV10.onUserProfile(), A());
     },
     onStockSelect: (e) => {
       "function" == typeof e && G.push(e);
