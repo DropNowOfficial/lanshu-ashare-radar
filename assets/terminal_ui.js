@@ -463,7 +463,9 @@
       v = e.name.toUpperCase().includes("ST") || Boolean(g && "ST_ACTIVE" === g.regStatus),
       f = Boolean(g && "PENALTY_CLOSED" === g.regStatus),
       y = r,
-      x = !v && !h && (null === e.pe || e.pe > 0) && !e.unlock_freeze,
+      isEtf = Boolean(window.GuanChaoKernel && "ETF" === window.GuanChaoKernel.core.instrumentKind(e.code, e.name)),
+      peKnown = null !== e.pe && void 0 !== e.pe && Number.isFinite(Number(e.pe)),
+      x = !v && !h && !e.unlock_freeze && (isEtf || (peKnown && e.pe > 0)),
       $ = a > e.ma50 && e.ma50_slope5 >= -0.05 && t >= 0.98 * a,
       w = e.rs20_pct > 0,
       S = i <= -3.5 && i >= -15.5,
@@ -523,7 +525,8 @@
       e.rs20_pct > 9.5 && o < 0.2 && i < -9.5 && O.push({ level: "danger", text: "前序脉冲致RS20虚高" }),
       e.pe < 0 && a > e.ma50 && e.div_yield >= 2 && !v && !h && O.push({ level: "warn", text: "周期拐点TTM PE失真(II类漏判)" }),
       0 === O.length && x && $ && O.push({ level: "clean", text: "✓ 量价与Wilder RSI结构健康" }));
-    let G = e.pe > 0 ? `PE ${l(e.pe, 1)}x` : `亏损(${l(e.pe, 1)}x)`;
+    // 场内 ETF 不是公司，没有市盈率可查；个股的 PE 行情源没给就写未核验，不当成盈利放行
+    let G = isEtf ? "ETF · 不查个股盈利" : peKnown ? (e.pe > 0 ? `PE ${l(e.pe, 1)}x` : `亏损(${l(e.pe, 1)}x)`) : "PE 未核验";
     v ? (G = "已戴帽ST(否决)") : h ? (G = "证监会立案中(非ST·否决)") : e.unlock_freeze ? (G = "解禁/退市冻结") : f && (G = "旧案已结案 · " + (e.pe > 0 ? "PE " + l(e.pe, 1) + "x" : "TTM亏损"));
     return {
       gates: [
@@ -595,6 +598,48 @@
             fpFlags: [{ level: "danger", text: "退市风险对照样本" }],
             atrPct: e.atrPct,
             vwap: t.close_1207,
+          });
+        }
+        if (t.tech_seed && n.length < 20) {
+          // 公告档案占位行：行情和日线都没取到。均线、乖离、回撤、相对强弱、质量分一律不算，只保留监管事实。
+          const q = s.liveQuotes[t.code] || null,
+            reg = window.LanShuFeed && window.LanShuFeed.REGULATORY_LEDGER ? window.LanShuFeed.REGULATORY_LEDGER[t.code] : null,
+            isSt = t.name.toUpperCase().includes("ST") || Boolean(reg && "ST_ACTIVE" === reg.regStatus),
+            isInv = Boolean(reg && ("INVESTIGATING_NON_ST" === reg.regStatus || "INVESTIGATING_BSE920" === reg.regStatus)),
+            unv = (id, name) => ({ id: id, name: name, pass: !1, val: "未核验（日线未取到）" });
+          return Object.assign({}, t, {
+            px: q ? q.price : t.close_1207,
+            ret1: q ? q.pct : null,
+            simMa5: null,
+            simMa20: null,
+            simBias: null,
+            simMinDd3: null,
+            rsi6: null,
+            rsi14: null,
+            simCat: t.cat,
+            simLabel: isSt ? "已戴帽ST·排雷禁入" : isInv ? "证监会立案中·禁入" : "日线未取到 · 指标未核验",
+            simRuleA: !1,
+            allSix: !1,
+            isHoldingGuard: !1,
+            simRuleC: !1,
+            live: q,
+            gates: [
+              { id: "G1", name: "G1 大盘门控(否决项)", pass: g, val: g ? "绿灯通过(守MA20)" : "断路器空仓" },
+              { id: "G2", name: "G2 监管排雷与盈利(否决项)", pass: !1, val: isSt ? "已戴帽ST(否决)" : isInv ? "证监会立案中(非ST·否决)" : t.unlock_freeze ? "解禁/退市冻结" : "未核验（日线未取到）" },
+              unv("G3", "G3 均线多头排列"),
+              unv("G4", "G4 20日相对超额"),
+              unv("G5", "G5 安全回踩深度"),
+              unv("G6", "G6 右侧阳线低乖离"),
+              unv("Q7", "Q7 分时VWAP与盘口"),
+              unv("Q8", "Q8 实体强度与Wilder RSI14"),
+              unv("Q9", "Q9 ATR波动与股息垫"),
+            ],
+            qScore: 0,
+            qUnverified: !0,
+            fpFlags: [{ level: isSt || isInv ? "danger" : "warn", text: isSt ? "已戴帽ST" : isInv ? "证监会立案中" : "日线未取到，技术指标未核验" }],
+            atrPct: null,
+            vwap: null,
+            regInfo: reg,
           });
         }
         const r = s.liveQuotes[t.code] || null,
@@ -926,9 +971,9 @@
     L.length
       ? (B.innerHTML = L.map(
           (e) =>
-            `\n        <div class="sn-item" data-open-news="1">\n          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--ink-3);margin-bottom:2px;">\n            <span class="num">${e.time} · ${e.epistemicBadge}</span>\n            <strong class="${"bull" === e.sentiment ? "up" : "bear" === e.sentiment ? "down" : "indigo"}">${e.gateTag}</strong>\n          </div>\n          <div>${e.content.slice(0, 68)}${e.content.length > 68 ? "..." : ""}</div>\n        </div>\n      `,
+            `\n        <div class="sn-item" data-open-news="1">\n          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-3);margin-bottom:2px;">\n            <span class="num">${e.time} · ${e.epistemicBadge}</span>\n            <strong class="${"bull" === e.sentiment ? "up" : "bear" === e.sentiment ? "down" : "indigo"}">${e.gateTag}</strong>\n          </div>\n          <div>${e.content.slice(0, 68)}${e.content.length > 68 ? "..." : ""}</div>\n        </div>\n      `,
         ).join(""))
-      : (B.innerHTML = `<div class="muted" style="font-size:11px;">近期暂无 ${t.name} 直接关联电报（已过滤无因果外盘/异业噪音），按纯技术门控执行。</div>`);
+      : (B.innerHTML = `<div class="muted" style="font-size:12px;">近期暂无 ${t.name} 直接关联电报（已过滤无因果外盘/异业噪音），按纯技术门控执行。</div>`);
   }
   function E(e) {
     const t = document.getElementById("newsProviderBadge");
@@ -954,25 +999,93 @@
             o = e.matchedStocks
               .map((e) => `<button type="button" class="n-chip num" data-jump="${e.code}">[${a}] ${e.name} <span class="${m(e.ret1)}">${c(e.ret1)}</span> · ${e.simLabel}</button>`)
               .join(""),
-            i = e.matchedSectors.map((e) => `<span class="muted" style="font-size:10px;">#${e}</span>`).join(" "),
+            i = e.matchedSectors.map((e) => `<span class="muted" style="font-size:12px;">#${e}</span>`).join(" "),
             l = e.evidence || {},
             r = s.openEvidenceIds.has(String(e.id)),
             d =
               "overseas_isolated" === e.tier
-                ? '<span class="muted" style="font-size:10px;">已隔离外盘/异地噪音（0只A股被强行关联）</span>'
-                : '<span class="muted" style="font-size:10px;">宏观/全市场电报（仅参考 G1 大盘门控，不强推个股）</span>';
-          return `<article class="news-card ${t}">\n        <div class="news-meta num">\n          <span><strong>${(e.date || "").slice(5)} ${e.time}</strong> · ${e.source} · <strong class="indigo">${e.epistemicBadge}</strong> ${i}</span>\n          <span class="alert-tag ${n}">${e.gateTag}</span>\n        </div>\n        <div class="news-body ${e.important ? "imp-txt" : ""}">${e.content}</div>\n        <div class="news-quant-line"><strong>量化联动研判：</strong>${e.quantNote}</div>\n        <div class="news-stock-chips">\n          ${o || d}\n          <button type="button" class="ev-toggle-btn num" data-ev-toggle="${e.id}" style="margin-left:auto;">🔍 ${r ? "收起证据链" : "匹配证据链"}</button>\n          <a href="${e.url}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:10px;text-decoration:underline;">原文 ↗</a>\n        </div>\n        <div class="ev-drawer ${r ? "open" : ""}" id="ev_${String(e.id).replace(/[^a-zA-Z0-9_-]/g, "_")}">\n          <div><strong>1. 证据分级：</strong>${l.epistemicBadge || "--"}（tier: <code>${l.tier || "--"}</code>）</div>\n          <div><strong>2. 公司直达词元：</strong>${l.directTokens && l.directTokens.length ? l.directTokens.join("、") : "无（未点名具体A股公司，禁止标为个股既定利好）"}</div>\n          <div><strong>3. 行业线索词元：</strong>${l.sectorTokens && l.sectorTokens.length ? l.sectorTokens.join("、") : "无"}</div>\n          <div><strong>4. 负向排斥与外盘拦截：</strong>${l.maskedExclusions && l.maskedExclusions.length ? l.maskedExclusions.join("；") : "无伪子串冲突"} ${l.overseasHits && l.overseasHits.length ? `| 命中海外主体: [${l.overseasHits.join("、")}]` : ""}</div>\n          <div><strong>5. 时间锚点防伪共振：</strong>${l.temporalTag || "--"}</div>\n        </div>\n      </article>`;
+                ? '<span class="muted" style="font-size:12px;">已隔离外盘/异地噪音（0只A股被强行关联）</span>'
+                : '<span class="muted" style="font-size:12px;">宏观/全市场电报（仅参考 G1 大盘门控，不强推个股）</span>';
+          return `<article class="news-card ${t}">\n        <div class="news-meta num">\n          <span><strong>${(e.date || "").slice(5)} ${e.time}</strong> · ${e.source} · <strong class="indigo">${e.epistemicBadge}</strong> ${i}</span>\n          <span class="alert-tag ${n}">${e.gateTag}</span>\n        </div>\n        <div class="news-body ${e.important ? "imp-txt" : ""}">${e.content}</div>\n        <div class="news-quant-line"><strong>量化联动研判：</strong>${e.quantNote}</div>\n        <div class="news-stock-chips">\n          ${o || d}\n          <button type="button" class="ev-toggle-btn num" data-ev-toggle="${e.id}" style="margin-left:auto;">🔍 ${r ? "收起证据链" : "匹配证据链"}</button>\n          <a href="${e.url}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:12px;text-decoration:underline;">原文 ↗</a>\n        </div>\n        <div class="ev-drawer ${r ? "open" : ""}" id="ev_${String(e.id).replace(/[^a-zA-Z0-9_-]/g, "_")}">\n          <div><strong>1. 证据分级：</strong>${l.epistemicBadge || "--"}（tier: <code>${l.tier || "--"}</code>）</div>\n          <div><strong>2. 公司直达词元：</strong>${l.directTokens && l.directTokens.length ? l.directTokens.join("、") : "无（未点名具体A股公司，禁止标为个股既定利好）"}</div>\n          <div><strong>3. 行业线索词元：</strong>${l.sectorTokens && l.sectorTokens.length ? l.sectorTokens.join("、") : "无"}</div>\n          <div><strong>4. 负向排斥与外盘拦截：</strong>${l.maskedExclusions && l.maskedExclusions.length ? l.maskedExclusions.join("；") : "无伪子串冲突"} ${l.overseasHits && l.overseasHits.length ? `| 命中海外主体: [${l.overseasHits.join("、")}]` : ""}</div>\n          <div><strong>5. 时间锚点防伪共振：</strong>${l.temporalTag || "--"}</div>\n        </div>\n      </article>`;
         })
         .join("") || '<div class="muted" style="padding:18px;text-align:center;">无匹配当前筛选条件的快讯电报。</div>';
     const a = e.news.summary,
       o = a.tempScore >= 62 ? "var(--celadon)" : a.tempScore <= 40 ? "var(--cinnabar)" : "var(--ochre)";
     ((document.getElementById("newsThermoBox").innerHTML =
-      `\n      <div class="sec-title"><span>A股本土快讯情绪温度（零旧样本混入）</span><strong class="num" style="color:${o};">${a.tempScore}° / 100°</strong></div>\n      <div class="qscore-track" style="height:8px;margin-bottom:7px;"><div class="qscore-fill" style="width:${a.tempScore}%;background:${o};"></div></div>\n      <div class="num" style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:8px;flex-wrap:wrap;gap:4px;">\n        <span class="up">本土偏多 ${a.bullCount}</span>\n        <span class="indigo">宏观 ${a.macroCount}</span>\n        <span class="down">风险排雷 ${a.bearCount}</span>\n        <span class="muted">外盘已隔离 ${a.isolatedCount || 0}</span>\n      </div>\n      <div style="font-size:11px;color:var(--ink-2);">\n        <strong>本土申万行业线索热度：</strong>\n        ${a.topSectors.map((e) => `<span class="fp-chip clean" style="margin-right:4px;">${e.name} (${e.score > 0 ? "+" : ""}${e.score})</span>`).join("") || "当前无显著单行业倾斜"}\n      </div>\n    `),
+      `\n      <div class="sec-title"><span>A股本土快讯情绪温度（零旧样本混入）</span><strong class="num" style="color:${o};">${a.tempScore}° / 100°</strong></div>\n      <div class="qscore-track" style="height:8px;margin-bottom:7px;"><div class="qscore-fill" style="width:${a.tempScore}%;background:${o};"></div></div>\n      <div class="num" style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;flex-wrap:wrap;gap:4px;">\n        <span class="up">本土偏多 ${a.bullCount}</span>\n        <span class="indigo">宏观 ${a.macroCount}</span>\n        <span class="down">风险排雷 ${a.bearCount}</span>\n        <span class="muted">外盘已隔离 ${a.isolatedCount || 0}</span>\n      </div>\n      <div style="font-size:12px;color:var(--ink-2);">\n        <strong>本土申万行业线索热度：</strong>\n        ${a.topSectors.map((e) => `<span class="fp-chip clean" style="margin-right:4px;">${e.name} (${e.score > 0 ? "+" : ""}${e.score})</span>`).join("") || "当前无显著单行业倾斜"}\n      </div>\n    `),
       (document.getElementById("newsResonanceBox").innerHTML =
-        `\n      <div class="sec-title"><span>多头达标 + 资讯核验池（严分实锤与线索）</span><span class="num celadon">${a.resonanceStocks.length} 只</span></div>\n      <div style="display:flex;flex-direction:column;gap:5px;font-size:11px;">\n        ${a.resonanceStocks.map((e) => `\n          <div class="sn-item" data-jump="${e.stock.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong>[${e.tierBadge}] ${e.stock.name} (${e.stock.code})</strong>\n              <span class="num ${m(e.stock.ret1)}">${l(e.stock.px)} (${c(e.stock.ret1)})</span>\n            </div>\n            <div class="muted" style="font-size:10.5px;">${e.stock.simLabel} · RSI14 ${l(e.stock.rsi14, 1)} | [${e.flashTime}] ${e.headline}</div>\n          </div>\n        `).join("") || '<div class="muted">当前无满足“公司直达或6/6全绿”的高置信共振标的（普通行业线索不强充共振）。</div>'}\n      </div>\n    `));
+        `\n      <div class="sec-title"><span>多头达标 + 资讯核验池（严分实锤与线索）</span><span class="num celadon">${a.resonanceStocks.length} 只</span></div>\n      <div style="display:flex;flex-direction:column;gap:5px;font-size:12px;">\n        ${a.resonanceStocks.map((e) => `\n          <div class="sn-item" data-jump="${e.stock.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong>[${e.tierBadge}] ${e.stock.name} (${e.stock.code})</strong>\n              <span class="num ${m(e.stock.ret1)}">${l(e.stock.px)} (${c(e.stock.ret1)})</span>\n            </div>\n            <div class="muted" style="font-size:12px;">${e.stock.simLabel} · RSI14 ${l(e.stock.rsi14, 1)} | [${e.flashTime}] ${e.headline}</div>\n          </div>\n        `).join("") || '<div class="muted">当前无满足“公司直达或6/6全绿”的高置信共振标的（普通行业线索不强充共振）。</div>'}\n      </div>\n    `));
     const i = e.stocks.filter((e) => e.simRuleC || e.pe < 0).slice(0, 5);
     document.getElementById("newsRiskBox").innerHTML =
-      `\n      <div class="sec-title"><span>利空排雷与高危诱多拦截（严禁违纪）</span><span class="num cinnabar">风控红线</span></div>\n      <div style="display:flex;flex-direction:column;gap:5px;font-size:11px;">\n        ${a.trapAlertStocks.length ? a.trapAlertStocks.map((e) => `\n          <div class="sn-item" data-jump="${e.stock.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong class="cinnabar">[${e.tierBadge}] ${e.stock.name} (${e.stock.code})</strong>\n              <span class="num ${m(e.stock.ret1)}">${c(e.stock.ret1)} · ${e.stock.simLabel}</span>\n            </div>\n            <div class="muted" style="font-size:10.5px;">[${e.flashTime}] ${e.headline}</div>\n          </div>\n        `).join("") : i.map((e) => `\n          <div class="sn-item" data-jump="${e.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong class="cinnabar">${e.name} (${e.code})</strong>\n              <span class="num">${e.simLabel}</span>\n            </div>\n            <div class="muted" style="font-size:10.5px;">Bias20 ${c(e.simBias, 1)} · PE ${e.pe > 0 ? l(e.pe, 1) + "x" : "亏损"} — 严禁借题材违纪追高</div>\n          </div>\n        `).join("")}\n      </div>\n    `;
+      `\n      <div class="sec-title"><span>利空排雷与高危诱多拦截（严禁违纪）</span><span class="num cinnabar">风控红线</span></div>\n      <div style="display:flex;flex-direction:column;gap:5px;font-size:12px;">\n        ${a.trapAlertStocks.length ? a.trapAlertStocks.map((e) => `\n          <div class="sn-item" data-jump="${e.stock.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong class="cinnabar">[${e.tierBadge}] ${e.stock.name} (${e.stock.code})</strong>\n              <span class="num ${m(e.stock.ret1)}">${c(e.stock.ret1)} · ${e.stock.simLabel}</span>\n            </div>\n            <div class="muted" style="font-size:12px;">[${e.flashTime}] ${e.headline}</div>\n          </div>\n        `).join("") : i.map((e) => `\n          <div class="sn-item" data-jump="${e.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong class="cinnabar">${e.name} (${e.code})</strong>\n              <span class="num">${e.simLabel}</span>\n            </div>\n            <div class="muted" style="font-size:12px;">Bias20 ${c(e.simBias, 1)} · PE ${e.pe > 0 ? l(e.pe, 1) + "x" : "亏损"} — 严禁借题材违纪追高</div>\n          </div>\n        `).join("")}\n      </div>\n    `;
+  }
+  const escH = (v) => String(null == v ? "" : v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  /* 适老页持仓卡的“明天怎么做”：和今晚简报同一份内核剧本，一条不改。内核给不出剧本时只说保护价。 */
+  function elderScript(stk, hold, stop, breakEven) {
+    const G = window.GuanChaoKernel;
+    let pb = null;
+    try {
+      pb = G && G.playbookFor ? G.playbookFor(stk, hold) : null;
+    } catch (err) {
+      pb = null;
+    }
+    if (!pb || "OK" !== pb.status || !pb.lines || !pb.lines.length)
+      return `安心保护价 ${l(stop)} 元，只看收盘：收盘跌破这条线就减仓；没跌破不动。整笔卖出保本价 ${l(breakEven)} 元。`;
+    return (
+      `<b>${escH(pb.forSession)}怎么做：</b><ol style="margin:6px 0 6px 1.2em;padding:0;">` +
+      pb.lines.map((x) => `<li style="margin-bottom:4px;">${escH(x.when)} → ${escH(x.then)}</li>`).join("") +
+      `</ol><span>认错线：${escH(pb.invalidation)}　整笔卖出保本价 ${l(breakEven)} 元。</span>`
+    );
+  }
+  /* 适老页第三栏：只放取得到、带时间的真消息。取不到就写未核验，不拿旧稿充数。 */
+  function elderNewsHtml() {
+    const G = window.GuanChaoKernel;
+    const cards = [];
+    let lead = null;
+    try {
+      lead = G && G.leadFor ? G.leadFor() : null;
+    } catch (err) {
+      lead = null;
+    }
+    if (lead && "OK" === lead.status)
+      cards.push({ src: "lead", tag: "隔夜外盘", tagCls: "HEADWIND" === lead.bias ? "warn-tag" : "safe-tag", title: lead.label, rows: [["依据", lead.detail]].concat((lead.script || []).slice(0, 2).map((x) => ["明早", x.when + " → " + x.then])) });
+    else cards.push({ src: "lead", tag: "隔夜外盘 · 未核验", tagCls: "warn-tag", title: "外盘数据今晚没核验到，不给方向", rows: [["原因", (lead && lead.detail) || "隔夜外盘未取到。"], ["怎么办", "不因为外盘去买卖，持仓只看下面每张卡片上的保护价。"]] });
+    (s.holdings || []).forEach((h) => {
+      if (!h || !h.code) return;
+      G && G.loadCatalysts && G.loadCatalysts(h.code);
+      const rec = G && G.catalystsFor ? G.catalystsFor(h.code) : null;
+      const list = rec && Array.isArray(rec.catalysts) ? rec.catalysts.filter((x) => x && x.title && x.time).slice().sort((x, y) => (x.time < y.time ? 1 : -1)).slice(0, 3) : null;
+      const notices = rec && Array.isArray(rec.notices) ? rec.notices.filter((x) => x && x.title && x.time).slice().sort((x, y) => (x.time < y.time ? 1 : -1)).slice(0, 2) : [];
+      if (!list || (!list.length && !notices.length)) {
+        const why = rec && rec.pending && !list ? "正在取这只票的快讯和公告……" : list ? "接口通了，但没有这只票的快讯和公告。" : "这只票的快讯和公告没取到（未核验）。";
+        cards.push({ src: "none", tag: `持仓消息 · ${h.name || h.code}`, tagCls: "warn-tag", title: list ? "近期没有取到新消息" : "消息未核验", rows: [["情况", why], ["怎么办", "没取到不代表没有消息。买卖前在券商软件里看一眼这只票的公告。"]] });
+        return;
+      }
+      let nt = null;
+      try {
+        const row = (window.LanShuApp && window.LanShuApp.getSim && (window.LanShuApp.getSim().stocks || []).find((k) => k.code === h.code)) || { code: h.code, name: h.name };
+        nt = G.newsTapeFor ? G.newsTapeFor(row) : null;
+      } catch (err) {
+        nt = null;
+      }
+      cards.push({
+        src: "flash",
+        tag: `持仓消息 · ${h.name || h.code}`,
+        tagCls: "safe-tag",
+        title: `${h.name || h.code}（${h.code}）最近的快讯与公告`,
+        flashes: list.map((x) => ({ time: String(x.time).slice(5, 16), title: x.title, kind: "快讯" })).concat(notices.map((x) => ({ time: String(x.time).slice(5, 16), title: x.title, kind: "公告" }))),
+        rows: [["消息和盘面", nt && "UNVERIFIED" !== nt.kind ? (nt.label ? nt.label + "：" : "") + nt.detail : (nt && nt.detail) || "消息与盘面的关系未核验。"]],
+      });
+    });
+    cards.push({ src: "rule", tag: "常识提醒 · 不是新闻", tagCls: "warn-tag", title: "连续涨停、公司还在亏钱的题材股不接", rows: [["为什么", "离均线越远、越没有业绩撑着的票，掉头时跌得越快。排行榜第一页天天涨停的股票，看看就好。"], ["怎么办", "只看有公告、有业绩的消息；直播间和短视频里推荐的小盘连板股一律不碰。"]] });
+    return cards
+      .map((cd) => {
+        const fl = (cd.flashes || []).map((x) => `<div data-elder-src="flash" style="margin-bottom:6px;"><span class="num" style="color:#575047;margin-right:8px;">${escH(x.time)}</span><span class="elder-tag safe-tag" style="margin-right:8px;">${x.kind}</span>${escH(x.title)}</div>`).join("");
+        const rows = (cd.rows || []).map((x, k) => `<div style="${k === (cd.rows || []).length - 1 ? "background:#FEF9E7;padding:8px 12px;border-radius:8px;color:#7C2D12;" : "margin-bottom:8px;"}"><strong>【${escH(x[0])}】</strong>${escH(x[1])}</div>`).join("");
+        const say = `${cd.title}。${(cd.flashes || []).map((x) => x.title).join("。")}${(cd.flashes || []).length ? "。" : ""}${(cd.rows || []).map((x) => x[0] + "：" + x[1]).join("。")}`;
+        return `<article class="elder-card"${"lead" === cd.src ? ' data-elder-src="lead"' : ""}>\n        <div class="elder-card-head">\n          <div><span class="elder-tag ${cd.tagCls}" style="margin-right:10px;">${escH(cd.tag)}</span><strong style="font-size:1.08em;">${escH(cd.title)}</strong></div>\n          <button type="button" class="elder-read-btn" data-elder-speak="${encodeURIComponent(say)}">🔊 读这一条</button>\n        </div>\n        ${fl}${rows}\n      </article>`;
+      })
+      .join("");
   }
   function M(e, liveTickOnly) {
     const t = document.getElementById("elderShell"),
@@ -992,50 +1105,25 @@
     )
       return;
     const i = e.simSseRet1 >= 0,
-      d = e.gateOpen ? "今天大盘天气【平稳偏暖】（站稳20日均线，两市成交超1.55万亿元）" : "今天大盘天气【偏凉需谨慎】（跌破短期均线，建议多看少动）";
+      a20 = Number.isFinite(e.simSseClose) && Number.isFinite(e.simMa20) && e.simMa20 > 0 ? e.simSseClose >= e.simMa20 : null,
+      t20 = null === a20 ? "20 日均线未核验" : `上证在 20 日均线 ${r(e.simMa20)} 点${a20 ? "上方" : "下方"}`,
+      dayTxt = s.feedOnline ? "今天" : `行情没连上，按 ${(s.data && s.data.as_of_date) || "上一份"} 存档：`,
+      d = e.gateOpen ? `${dayTxt}大盘天气【平稳偏暖】（${t20}）` : `${dayTxt}大盘天气【偏凉需谨慎】（${t20}，今天不加仓）`,
+      sumTxt = e.gateOpen
+        ? "大盘没有破位，持仓不用因为大盘去动。每只票只看下面卡片上的安心保护价：收盘跌破就按卡片写的做，没跌破不动。连续涨停的热门股不追；被立案或戴 ST 帽子的一律不碰。"
+        : "大盘偏弱，今天不加仓、不换股。持仓只看下面卡片上的安心保护价：收盘跌破就减仓，不要硬扛。被立案或戴 ST 帽子的一律不碰。";
     document.getElementById("elderMarketBanner").innerHTML =
-      `\n      <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:12px;">\n        <div>\n          <span style="font-weight:800;font-size:1.15em;">上证指数（沪指）：</span>\n          <strong class="num" style="font-size:1.45em;color:${i ? "#B91C1C" : "#15803D"};">${r(e.simSseClose)} 点（${c(e.simSseRet1)}）</strong>\n        </div>\n        <span class="elder-tag ${e.gateOpen ? "up-tag" : "warn-tag"}">${d}</span>\n      </div>\n      <div style="margin-top:10px;color:#3A332C;">\n        <strong>给长辈的一句话盘面总结：</strong>大盘目前稳在安全线上方，手里的绩优股和家庭记忆持仓安心拿着即可；遇到连续暴涨的热门题材股千万别追高，看到被证监会立案或戴ST帽子的股票一律绕开。\n      </div>\n    `;
-    if (!liveTickOnly || !document.getElementById("elderNewsList").children.length)
-      ((document.getElementById("elderNewsList").innerHTML = [
-        {
-          tag: "重磅政策研报",
-          tagCls: "up-tag",
-          title: "一、中央定调“稳住股市” + 社保长线资金入市上限提高到 40%",
-          what: "12月7日至8日重要会议明确提出“完善资本市场稳市机制”，同时社保基金买股票类资产的比例上限提高到了40%，今天沪深两市成交额达到1.56万亿元。",
-          research: "中国银河证券策略团队研报指出：国家长线养老钱和稳市机制在3500~3600点附近托底意愿很强，大盘大跌空间有限，高分红央企和电网设备龙头最受大资金青睐。",
-          advice: "看真业绩、真分红与硬止损位，不听小道消息、不追高位连板。",
-        },
-        {
-          tag: "家庭持仓行业研报",
-          tagCls: "up-tag",
-          title: "二、国家电网特高压建设提速 & 建筑公装龙头超跌回暖（关联许继电气、金螳螂）",
-          what: "特高压主干电网设备招标保持高景气，许继电气（000400）今日稳步收涨+0.65%报26.17元；建筑装饰龙头金螳螂（002081）经历前几天回调后，今日放量大涨+5.23%收于4.63元。",
-          research: "研报大白话解读：许继电气属于电网“卖铲子”的硬核国企，趋势稳健；金螳螂估值不贵且有近2.8%股息率，今天刚大阳线反弹，但5元附近以前套牢的人较多，涨上去不急着加仓，守住保护线就行。",
-          advice: "家庭持仓里这两只股票目前都没有监管雷，按下方持仓卡里的“安心保护价”拿着即可。",
-        },
-        {
-          tag: "进出口宏观数据",
-          tagCls: "safe-tag",
-          title: "三、海关总署公布前11个月我国进出口大增 20.8%，外贸家底厚实",
-          what: "今天中午海关总署发布官方数据：前11个月我国货物贸易进出口总值49.8万亿元，同比增长20.8%，机电产品、汽车玻璃和家电出口都很亮眼。",
-          research:
-            "研报大白话解读：这说明咱们国内制造业大厂（像美的、福耀玻璃、海运龙头）在海外真金白银赚到了订单，属于实打实的业绩支撑。但注意不要因为外国科技股（如美股英伟达）涨跌就去乱买不相关的国内股票。",
-          advice: "看新闻要分清“真有订单”还是“蹭热度”，外国市场的新闻跟咱们A股大多数内需股没关系。",
-        },
-        {
-          tag: "防追高风险提醒",
-          tagCls: "warn-tag",
-          title: "四、前期爆炒的“量子概念”高价亏损股今天集体退潮大跌",
-          what: "前几天连续涨停的一些纯概念亏损股（如部分量子题材股），今天早盘遭遇获利资金集中卖出，大幅跳水回落。",
-          research: "研报与同花顺风险提示：凡是脱离均线太远、公司本身还在亏钱的题材股，涨得越猛、摔下来越疼。",
-          advice: "在同花顺手机上看到排行榜第一页天天涨停的“妖股”，看看热闹就好，绝不掏钱去接最后一棒。",
-        },
-      ]
-        .map((e, t) => {
-          const n = `${e.title}。发生了什么：${e.what}。研报解读：${e.research}。稳健提醒：${e.advice}`;
-          return `<article class="elder-card">\n        <div class="elder-card-head">\n          <div><span class="elder-tag ${e.tagCls}" style="margin-right:10px;">${e.tag}</span><strong style="font-size:1.08em;">${e.title}</strong></div>\n          <button type="button" class="elder-read-btn" data-elder-speak="${encodeURIComponent(n)}">🔊 读这一条</button>\n        </div>\n        <div style="margin-bottom:8px;"><strong>【发生了什么】</strong>${e.what}</div>\n        <div style="margin-bottom:8px;"><strong>【研报大白话】</strong>${e.research}</div>\n        <div style="background:#FEF9E7;padding:8px 12px;border-radius:8px;color:#7C2D12;"><strong>【安心提醒】</strong>${e.advice}</div>\n      </article>`;
-        })
-        .join("")),
+      `\n      <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:12px;">\n        <div>\n          <span style="font-weight:800;font-size:1.15em;">上证指数（沪指）：</span>\n          <strong class="num" style="font-size:1.45em;color:${i ? "#B91C1C" : "#15803D"};">${r(e.simSseClose)} 点（${c(e.simSseRet1)}）</strong>\n        </div>\n        <span class="elder-tag ${e.gateOpen ? "up-tag" : "warn-tag"}">${d}</span>\n      </div>\n      <div style="margin-top:10px;color:#3A332C;">\n        <strong>给长辈的一句话盘面总结：</strong>${sumTxt}\n      </div>\n    `;
+    {
+      /* 外盘与快讯自己去取（十分钟一次，内核里有闸）；到了就重画这两块，不等行情跳动 */
+      window.GuanChaoKernel && window.GuanChaoKernel.loadRadar && window.GuanChaoKernel.loadRadar();
+      const newsHtml = elderNewsHtml();
+      const box = document.getElementById("elderNewsList");
+      box.__gcSig !== newsHtml && ((box.innerHTML = newsHtml), (box.__gcSig = newsHtml));
+      window.LanShuV330 && window.LanShuV330.renderElderAntiTrapStrip && window.LanShuV330.renderElderAntiTrapStrip();
+    }
+    if (!liveTickOnly || !document.getElementById("elderPortfolioCards").children.length)
+      (
         (document.getElementById("elderPortfolioCards").innerHTML = s.holdings
           .map((t) => {
             const n = e.stocks.find((e) => e.code === t.code),
@@ -1052,10 +1140,8 @@
                   ? `这只票的日线还没取到，保护价暂时算不出来（未核验）。先不要据此买卖，稍后刷新再看。`
                   : px < i
                   ? `现价已经低于安心保护价 ${l(i)} 元。按计划只看收盘：收盘仍在这条线下方，就减仓保护本金，不要硬扛。`
-                  : n && n.allSix
-                    ? `趋势健康向上（已站稳5日与20日均线），安心持有；整笔卖出保本价为 ${l(beShow)} 元，若日后跌破保护价 ${l(i)} 元再减仓保护本金。`
-                    : `今日走势平稳修复中，现价高于安心保护价 ${l(i)} 元，整笔卖出保本价 ${l(beShow)} 元，不用急着频繁买卖，耐心持有观察。`;
-            return `<div class="elder-card">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n      </div>`;
+                  : elderScript(n || { code: t.code, name: t.name, px: px, ret1: a }, t, i, beShow);
+            return `<div class="elder-card" data-elder-code="${t.code}">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n      </div>`;
           })
           .join("")));
     document.getElementById("elderBluechipGrid").innerHTML = ["600941", "601857", "300760", "000333", "600036", "601668"]
@@ -1092,7 +1178,7 @@
     (n && (n.textContent = "⏹ 停止语音朗读"), window.speechSynthesis.speak(t));
   }
   function L(e, t, n, s, a, o, i) {
-    (e.save(), (e.font = '600 10px "JetBrains Mono", Consolas, monospace'));
+    (e.save(), (e.font = '600 12px "JetBrains Mono", Consolas, monospace'));
     const l = e.measureText(t).width,
       r = Math.max(a || 0, l + 10);
     let c = n - r / 2;
@@ -1145,7 +1231,7 @@
       (e.textBaseline = "middle"),
       e.fillText(i, t / 2, n / 2 - 12),
       (e.fillStyle = a.cMuted),
-      (e.font = '11px "PingFang SC", "Microsoft YaHei", sans-serif'));
+      (e.font = '12px "PingFang SC", "Microsoft YaHei", sans-serif'));
     const l = Math.max(12, Math.floor((t - 120) / 11.5));
     for (let s = 0, a = 0; s < r.length && a < 3; s += l, a++) e.fillText(r.slice(s, s + l), t / 2, n / 2 + 10 + 16 * a);
     e.restore();
@@ -1305,7 +1391,7 @@
             p = mr.halfRangePct / 100;
             const f = u * (1 - p),
               y = u * (1 + p),
-              x = 58,
+              x = 66,
               $ = 58 + railW,
               w = 12,
               S = 22,
@@ -1350,7 +1436,7 @@
               e.save(),
               (e.strokeStyle = o.cRuleS),
               e.strokeRect(x, w, b, E),
-              (e.font = '10px "JetBrains Mono", Consolas, monospace'),
+              (e.font = '12px "JetBrains Mono", Consolas, monospace'),
               (e.textBaseline = "middle"));
             for (let t = 0; t <= 6; t++) {
               const n = f + (1 - t / 6) * (y - f),
@@ -1433,7 +1519,7 @@
                 (e.strokeStyle = o.cRuleS),
                 e.strokeRect(x, M, b, I),
                 (e.fillStyle = o.cMuted),
-                (e.font = '9.5px "JetBrains Mono", Consolas, monospace'),
+                (e.font = '12px "JetBrains Mono", Consolas, monospace'),
                 (e.textAlign = "right"),
                 (e.textBaseline = "middle"),
                 e.fillText(d(g), x - 5, M + 6),
@@ -1590,7 +1676,7 @@
                 };
               })(r),
               p = a.startOffset,
-              g = 58,
+              g = 66,
               tac = s.showAnchor ? chartTactical(a) : null,
               railW = tac ? GCC.RAIL_WIDTH : 0,
               h = !a.isIndex && s.showChip ? 1 : 0,
@@ -1649,7 +1735,7 @@
             ((D -= W), (j += W));
             const J = (e) => g + ((e + 0.5) / i.length) * x,
               Q = (e) => f + (1 - (e - D) / (j - D)) * b;
-            (e.save(), (e.strokeStyle = o.cRuleS), e.strokeRect(g, f, x, b), (e.font = '10px "JetBrains Mono", Consolas, monospace'), (e.textAlign = "right"), (e.textBaseline = "middle"));
+            (e.save(), (e.strokeStyle = o.cRuleS), e.strokeRect(g, f, x, b), (e.font = '12px "JetBrains Mono", Consolas, monospace'), (e.textAlign = "right"), (e.textBaseline = "middle"));
             for (let t = 0; t <= 4; t++) {
               const n = D + (t / 4) * (j - D),
                 s = Q(n);
@@ -1696,7 +1782,7 @@
               };
               (t("ma5", o.cInd, 1.1), t("ma10", o.cOch, 1.1), t("ma20", o.cCin, 1.45), t(a.isIndex ? "ma60" : "ma50", o.cCel, 1.35));
             }
-            (e.save(), (e.font = '600 10px "JetBrains Mono", Consolas, monospace'), (e.fillStyle = o.cInk));
+            (e.save(), (e.font = '600 12px "JetBrains Mono", Consolas, monospace'), (e.fillStyle = o.cInk));
             const Y = J(q),
               X = Q(V);
             q > 0.65 * i.length ? ((e.textAlign = "right"), e.fillText(`${l(V)} →`, Y - 3, Math.max(f + 8, X))) : ((e.textAlign = "left"), e.fillText(`← ${l(V)}`, Y + 3, Math.max(f + 8, X)));
@@ -1711,7 +1797,7 @@
                 a.trades.forEach((t) => {
                   const n = i.findIndex((e) => e.d === t.entry_date),
                     s = i.findIndex((e) => e.d === t.exit_date);
-                  ((e.font = '700 10px "JetBrains Mono", Consolas, monospace'),
+                  ((e.font = '700 12px "JetBrains Mono", Consolas, monospace'),
                     (e.textAlign = "center"),
                     n >= 0 && ((e.fillStyle = o.cCel), e.fillText("▲买", J(n), Q(i[n].l) + 12)),
                     s >= 0 && "区间期末持仓盯市" !== t.reason && ((e.fillStyle = o.cCin), e.fillText("▼卖", J(s), Q(i[s].h) - 8)));
@@ -1786,7 +1872,7 @@
               (e.strokeStyle = o.cRuleS),
               e.strokeRect(g, k, x, E),
               (e.fillStyle = o.cMuted),
-              (e.font = '9.5px "JetBrains Mono", Consolas, monospace'),
+              (e.font = '12px "JetBrains Mono", Consolas, monospace'),
               (e.textAlign = "right"),
               (e.textBaseline = "middle"),
               e.fillText(d(O), g - 5, k + 7),
@@ -1817,7 +1903,7 @@
               e.restore());
             let ne = "";
             if (S && I > 0) {
-              (e.save(), (e.strokeStyle = o.cRuleS), e.strokeRect(g, M, x, I), (e.font = '9.5px "JetBrains Mono", Consolas, monospace'));
+              (e.save(), (e.strokeStyle = o.cRuleS), e.strokeRect(g, M, x, I), (e.font = '12px "JetBrains Mono", Consolas, monospace'));
               const t = (t, n, s, a, o) => {
                 (e.beginPath(), (e.strokeStyle = a), (e.lineWidth = o || 1.1));
                 let l = !1;
@@ -1978,7 +2064,7 @@
               ((e.fillStyle = o.cInk2), (e.textAlign = "left"), e.fillText(ne, g + 5, M + 9), e.restore());
             }
             const se = S ? M + I : w ? k + E : f + b;
-            ((e.fillStyle = o.cMuted), (e.font = '10px "JetBrains Mono", Consolas, monospace'), (e.textAlign = "center"));
+            ((e.fillStyle = o.cMuted), (e.font = '12px "JetBrains Mono", Consolas, monospace'), (e.textAlign = "center"));
             GCC.axisLabelIndexes(i.length, i.length > 1 ? J(i.length - 1) - J(0) : 0, 64).forEach((s) => {
               e.fillText(i[s].d.slice(2), J(s), n - 7);
             });
@@ -2136,7 +2222,7 @@
           const t = e.qScore >= 75 ? "celadon" : e.qScore >= 52 ? "ochre" : "cinnabar",
             n = null === e.rsi14 ? "muted" : e.rsi14 >= 75 ? "cinnabar" : e.rsi14 >= 42 && e.rsi14 <= 65 ? "celadon" : "",
             s = e.fpFlags && e.fpFlags[0] ? e.fpFlags[0].text : "";
-          return `<tr data-jump="${e.code}">\n        <td><strong>${e.name}</strong> <span class="num muted">${e.code}</span><div class="muted" style="font-size:10px;">${e.sw_industry} · ${e.sector.split("-")[1] || e.sector}</div></td>\n        <td class="r num"><strong>${l(e.px)}</strong></td>\n        <td class="r num ${m(e.ret1)}">${c(e.ret1)}</td>\n        <td class="r num">${c(e.simBias, 1)}</td>\n        <td class="r num ${n}"><strong>${null !== e.rsi14 ? l(e.rsi14, 1) : "--"}</strong></td>\n        <td class="r num muted">${c(e.simMinDd3, 1)}</td>\n        <td class="r num ${m(e.rs20_pct)}">${c(e.rs20_pct, 1)}</td>\n        <td class="r num"><strong class="${t}">${e.qScore}</strong></td>\n        <td class="r num muted">${e.pe > 0 ? l(e.pe, 1) + "x" : "亏损"} / ${l(e.div_yield, 1)}%</td>\n        <td><span class="${e.allSix ? "celadon" : "trap" === e.simCat ? "cinnabar" : "ochre"}" style="font-weight:600;">${e.simLabel}</span> <span class="muted" style="font-size:10px;">${s}</span></td>\n      </tr>`;
+          return `<tr data-jump="${e.code}">\n        <td><strong>${e.name}</strong> <span class="num muted">${e.code}</span><div class="muted" style="font-size:12px;">${e.sw_industry} · ${e.sector.split("-")[1] || e.sector}</div></td>\n        <td class="r num"><strong>${l(e.px)}</strong></td>\n        <td class="r num ${m(e.ret1)}">${c(e.ret1)}</td>\n        <td class="r num">${c(e.simBias, 1)}</td>\n        <td class="r num ${n}"><strong>${null !== e.rsi14 ? l(e.rsi14, 1) : "--"}</strong></td>\n        <td class="r num muted">${c(e.simMinDd3, 1)}</td>\n        <td class="r num ${m(e.rs20_pct)}">${c(e.rs20_pct, 1)}</td>\n        <td class="r num"><strong class="${t}">${e.qScore}</strong></td>\n        <td class="r num muted">${e.pe > 0 ? l(e.pe, 1) + "x" : "亏损"} / ${l(e.div_yield, 1)}%</td>\n        <td><span class="${e.allSix ? "celadon" : "trap" === e.simCat ? "cinnabar" : "ochre"}" style="font-weight:600;">${e.simLabel}</span> <span class="muted" style="font-size:12px;">${s}</span></td>\n      </tr>`;
         })
         .join("")));
   }
@@ -2182,7 +2268,7 @@
       v(a.sse, d.getPropertyValue("--ink").trim(), 1.3, [4, 3]),
       v(a.rule_a, d.getPropertyValue("--celadon").trim(), 2.2, null),
       (c.fillStyle = d.getPropertyValue("--ink-3").trim()),
-      (c.font = '10px "JetBrains Mono", Consolas, monospace'),
+      (c.font = '12px "JetBrains Mono", Consolas, monospace'),
       [0.75, 0.9, 1, 1.05].forEach((e) => c.fillText(`${e >= 1 ? "+" : ""}${(100 * (e - 1)).toFixed(0)}%`, l - 46 + 5, g(e) + 3)));
   }
   function renderSimDrawer(e) {
@@ -2226,7 +2312,7 @@
                   `<div class="lot-row-item num"><span><strong>[${"BUY" === lt.type ? "买入" : "SELL" === lt.type ? "卖出" : "校准"}]</strong> ${lt.ts} · <strong>${lt.shares}股</strong> @ ¥${LG.centsToYuanStr(lt.priceCents)}（税费 ¥${LG.centsToYuanStr(lt.feeCents || 0)}）</span><span class="muted">${lt.note || ""}</span></div>`,
               )
               .join("")
-          : '<div class="muted" style="font-size:11.5px;">暂无分笔流水</div>');
+          : '<div class="muted" style="font-size:12px;">暂无分笔流水</div>');
       return;
     }
     ((formWrap.style.display = "block"), (lotsWrap.style.display = "none"));
@@ -2314,7 +2400,7 @@
             .join("")));
       })(e),
       (!liveTickOnly || "viewChart" === s.activeView) && B(e),
-      (!liveTickOnly || "viewNews" === s.activeView) && E(e),
+      "viewNews" === s.activeView && E(e),
       "viewMacroAuction" === s.activeView && window.LanShuV330 && window.LanShuV330.renderMacroAuction(!1),
       (function (e) {
         const tbody = document.getElementById("portfolioTableBody"),
@@ -2406,14 +2492,14 @@
               cMv && (cMv.innerHTML = `<strong>¥${r(rm.x, 2)}</strong>`),
               cPnl &&
                 ((cPnl.className = `r num ${m(rm.w)}`),
-                (cPnl.innerHTML = `${rm.w >= 0 ? "+" : ""}¥${r(rm.w, 2)} (${c(rm.S)})<div class="muted" style="font-size:10px;">已落袋 ${rm.rz >= 0 ? "+" : ""}¥${r(rm.rz, 2)}</div>`)),
+                (cPnl.innerHTML = `${rm.w >= 0 ? "+" : ""}¥${r(rm.w, 2)} (${c(rm.S)})<div class="muted" style="font-size:12px;">已落袋 ${rm.rz >= 0 ? "+" : ""}¥${r(rm.rz, 2)}</div>`)),
               cStp && (cStp.innerHTML = `RSI ${rm.k} / <span class="cinnabar">止${l(rm.b)}</span>`));
           });
         else if (tbody) {
           const htmlRows = rowModels
             .map(
               (rm) =>
-                `<tr data-hold-row="${rm.t.code}">\n<td data-jump="${rm.t.code}"><strong>${rm.t.name}</strong> <span class="num muted">${rm.t.code}</span></td>\n<td class="r num"><input type="number" class="mini-num-inp num" data-edit-shares="${rm.t.code}" value="${rm.y}" min="0" step="100" aria-label="${rm.t.name}持股数"> 股<div class="muted" style="font-size:10px;">可卖${rm.avail}${rm.locked > 0 ? ` · <span class="ochre">T+1锁${rm.locked}</span>` : ""}</div></td>\n<td class="r num">${rm.mt && rm.mt.isNegativeDiluted && rm.useDil ? `<strong class="celadon">${l(rm.f)}</strong>` : `<input type="number" class="mini-num-inp num" data-edit-cost="${rm.t.code}" value="${rm.costInpVal}" step="0.01" aria-label="${rm.t.name}成本价">`}<div class="muted" style="font-size:10px;">${rm.beLabel}</div></td>\n<td class="r num ${rm.fl}" data-cell-px="1" data-jump="${rm.t.code}"><strong>${l(rm.g)}</strong> <span class="${m(rm.h)}">(${c(rm.h)})</span></td>\n<td class="r num" data-cell-mv="1"><strong>¥${r(rm.x, 2)}</strong></td>\n<td class="r num ${m(rm.w)}" data-cell-pnl="1">${rm.w >= 0 ? "+" : ""}¥${r(rm.w, 2)} (${c(rm.S)})<div class="muted" style="font-size:10px;">已落袋 ${rm.rz >= 0 ? "+" : ""}¥${r(rm.rz, 2)}</div></td>\n<td class="r num" data-cell-stop="1">RSI ${rm.k} / <span class="cinnabar">止${l(rm.b)}</span></td>\n<td>\n<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">\n<button type="button" class="tele-mini-btn" style="font-weight:700;color:var(--cinnabar);" data-sim-open="${rm.t.code}" data-sim-mode="BUY">+加仓</button>\n<button type="button" class="tele-mini-btn" style="font-weight:700;color:var(--celadon);" data-sim-open="${rm.t.code}" data-sim-mode="SELL">-减仓</button>\n<button type="button" class="tele-mini-btn" data-sim-open="${rm.t.code}" data-sim-mode="LOTS">明细(${rm.lotCnt})</button>\n<button type="button" class="tele-mini-btn" data-jump="${rm.t.code}">K线</button>\n<span class="${rm.M}" style="font-size:11px;font-weight:600;">${rm.E}</span>\n<button type="button" class="tele-mini-btn" data-del-hold="${rm.t.code}">删</button>\n</div>\n</td>\n</tr>`,
+                `<tr data-hold-row="${rm.t.code}">\n<td data-jump="${rm.t.code}"><strong>${rm.t.name}</strong> <span class="num muted">${rm.t.code}</span></td>\n<td class="r num"><input type="number" class="mini-num-inp num" data-edit-shares="${rm.t.code}" value="${rm.y}" min="0" step="100" aria-label="${rm.t.name}持股数"> 股<div class="muted" style="font-size:12px;">可卖${rm.avail}${rm.locked > 0 ? ` · <span class="ochre">T+1锁${rm.locked}</span>` : ""}</div></td>\n<td class="r num">${rm.mt && rm.mt.isNegativeDiluted && rm.useDil ? `<strong class="celadon">${l(rm.f)}</strong>` : `<input type="number" class="mini-num-inp num" data-edit-cost="${rm.t.code}" value="${rm.costInpVal}" step="0.01" aria-label="${rm.t.name}成本价">`}<div class="muted" style="font-size:12px;">${rm.beLabel}</div></td>\n<td class="r num ${rm.fl}" data-cell-px="1" data-jump="${rm.t.code}"><strong>${l(rm.g)}</strong> <span class="${m(rm.h)}">(${c(rm.h)})</span></td>\n<td class="r num" data-cell-mv="1"><strong>¥${r(rm.x, 2)}</strong></td>\n<td class="r num ${m(rm.w)}" data-cell-pnl="1">${rm.w >= 0 ? "+" : ""}¥${r(rm.w, 2)} (${c(rm.S)})<div class="muted" style="font-size:12px;">已落袋 ${rm.rz >= 0 ? "+" : ""}¥${r(rm.rz, 2)}</div></td>\n<td class="r num" data-cell-stop="1">RSI ${rm.k} / <span class="cinnabar">止${l(rm.b)}</span></td>\n<td>\n<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">\n<button type="button" class="tele-mini-btn" style="font-weight:700;color:var(--cinnabar);" data-sim-open="${rm.t.code}" data-sim-mode="BUY">+加仓</button>\n<button type="button" class="tele-mini-btn" style="font-weight:700;color:var(--celadon);" data-sim-open="${rm.t.code}" data-sim-mode="SELL">-减仓</button>\n<button type="button" class="tele-mini-btn" data-sim-open="${rm.t.code}" data-sim-mode="LOTS">明细(${rm.lotCnt})</button>\n<button type="button" class="tele-mini-btn" data-jump="${rm.t.code}">K线</button>\n<span class="${rm.M}" style="font-size:12px;font-weight:600;">${rm.E}</span>\n<button type="button" class="tele-mini-btn" data-del-hold="${rm.t.code}">删</button>\n</div>\n</td>\n</tr>`,
             )
             .join("");
           tbody.innerHTML = htmlRows || '<tr><td colspan="8" class="muted" style="text-align:center;padding:14px;">当前暂无记忆持仓，可展开右上角「⚙ 费率与同步」重置默认底仓或在下方添加。</td></tr>';
@@ -2428,20 +2514,20 @@
           h = Object.values(p)
             .map(
               (e) =>
-                `\n      <div class="reg-card ${"warn" === e.regLevel ? "warn" : ""}">\n        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">\n          <strong>${e.name} (${e.code}${e.legacyCodes ? " · 旧码" + e.legacyCodes[0] : ""}) · 12-08收 ${l(e.close1208)}(${c(e.pct1208)})</strong>\n          <span class="alert-tag ${"danger" === e.regLevel ? "trap" : "info"}">${e.regBadge}</span>\n        </div>\n        <div style="color:var(--ink-2);margin-bottom:4px;">${e.summary}</div>\n        <div class="cinnabar" style="font-size:10.5px;font-weight:600;margin-bottom:5px;">防误判红线：${e.pitfall}</div>\n        <div style="display:flex;justify-content:space-between;align-items:center;">\n          <button type="button" class="tele-mini-btn" data-audit-import="${e.code}">接入终端查验盘口 →</button>\n          <a href="${e.sourceUrl}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:10.5px;text-decoration:underline;">法定公告信源 ↗</a>\n        </div>\n      </div>\n    `,
+                `\n      <div class="reg-card ${"warn" === e.regLevel ? "warn" : ""}">\n        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">\n          <strong>${e.name} (${e.code}${e.legacyCodes ? " · 旧码" + e.legacyCodes[0] : ""}) · 12-08收 ${l(e.close1208)}(${c(e.pct1208)})</strong>\n          <span class="alert-tag ${"danger" === e.regLevel ? "trap" : "info"}">${e.regBadge}</span>\n        </div>\n        <div style="color:var(--ink-2);margin-bottom:4px;">${e.summary}</div>\n        <div class="cinnabar" style="font-size:12px;font-weight:600;margin-bottom:5px;">防误判红线：${e.pitfall}</div>\n        <div style="display:flex;justify-content:space-between;align-items:center;">\n          <button type="button" class="tele-mini-btn" data-audit-import="${e.code}">接入终端查验盘口 →</button>\n          <a href="${e.sourceUrl}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:12px;text-decoration:underline;">法定公告信源 ↗</a>\n        </div>\n      </div>\n    `,
             )
             .join(""),
           v =
             g[603607] && g[603613]
-              ? '\n      <div class="reg-card pair">\n        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">\n          <strong>易混代码核验对 ①：603607 vs 603613</strong>\n          <span class="alert-tag news">导入强校验防错</span>\n        </div>\n        <div>• <strong>603607 = 京华激光</strong>（轻工防伪包装，12-08收盘 <strong>16.07元</strong> +4.76%，PE 28.9x）</div>\n        <div>• <strong>603613 = 国联股份</strong>（产业互联网B2B，12-08收盘 <strong>16.41元</strong> +2.56%，PE 8.9x）</div>\n        <div class="muted" style="font-size:10.5px;margin-top:4px;">若在导入框输入“603607 国联股份”，系统将直接硬拦截报错，杜绝张冠李戴跟踪错标的。</div>\n      </div>\n    '
+              ? '\n      <div class="reg-card pair">\n        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">\n          <strong>易混代码核验对 ①：603607 vs 603613</strong>\n          <span class="alert-tag news">导入强校验防错</span>\n        </div>\n        <div>• <strong>603607 = 京华激光</strong>（轻工防伪包装，12-08收盘 <strong>16.07元</strong> +4.76%，PE 28.9x）</div>\n        <div>• <strong>603613 = 国联股份</strong>（产业互联网B2B，12-08收盘 <strong>16.41元</strong> +2.56%，PE 8.9x）</div>\n        <div class="muted" style="font-size:12px;margin-top:4px;">若在导入框输入“603607 国联股份”，系统将直接硬拦截报错，杜绝张冠李戴跟踪错标的。</div>\n      </div>\n    '
               : "",
           f =
             g[600026] && g["000520"]
-              ? '\n      <div class="reg-card pair">\n        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">\n          <strong>易混代码核验对 ②：600026 vs 000520</strong>\n          <span class="alert-tag news">导入强校验防错</span>\n        </div>\n        <div>• <strong>600026 = 中远海能</strong>（沪市油轮LNG航运央企，12-08收盘 <strong>17.30元</strong> +2.13%，PE 10.8x）</div>\n        <div>• <strong>000520 = 凤凰航运</strong>（深市干散货航运，12-08收盘 <strong>2.49元</strong> +4.62%，PE 42.8x）</div>\n        <div class="muted" style="font-size:10.5px;margin-top:4px;">跨市场航运代码严禁凭印象混敲，系统支持“代码+简称”双向交叉比对。</div>\n      </div>\n    '
+              ? '\n      <div class="reg-card pair">\n        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">\n          <strong>易混代码核验对 ②：600026 vs 000520</strong>\n          <span class="alert-tag news">导入强校验防错</span>\n        </div>\n        <div>• <strong>600026 = 中远海能</strong>（沪市油轮LNG航运央企，12-08收盘 <strong>17.30元</strong> +2.13%，PE 10.8x）</div>\n        <div>• <strong>000520 = 凤凰航运</strong>（深市干散货航运，12-08收盘 <strong>2.49元</strong> +4.62%，PE 42.8x）</div>\n        <div class="muted" style="font-size:12px;margin-top:4px;">跨市场航运代码严禁凭印象混敲，系统支持“代码+简称”双向交叉比对。</div>\n      </div>\n    '
               : "";
         (!liveTickOnly || !document.getElementById("regLedgerGrid").children.length) && (document.getElementById("regLedgerGrid").innerHTML = h + v + f);
       })(e),
-      (!liveTickOnly || "viewScreener" === s.activeView) && C(e),
+      "viewScreener" === s.activeView && C(e),
       (!liveTickOnly || "viewBacktest" === s.activeView) &&
         (function () {
           document.getElementById("btSummaryBody").innerHTML = h
@@ -2567,6 +2653,11 @@
       (A(!isManual), isManual && i(`已通过${n.provider}同步 ${Object.keys(n.quotes).length} 只标的（1s单飞引擎 · 延迟 ${s.lastRttMs}ms）。`));
     } else ((s.feedOnline = !1), w(x()), isManual && i("当前环境隔离外网，展示 2026-12-08 官方收盘核验数据（五档与逐笔按规范留白）。"));
   }
+  /* 今晚简报的收敛雷达和隔夜传导要用这两只行业 ETF 的报价；它们不在股票池里，所以单独带上 */
+  function radarEtfCodes() {
+    const k = window.GuanChaoKernel;
+    return k && Array.isArray(k.RADAR_ETFS) ? k.RADAR_ETFS.map((e) => e.code) : [];
+  }
   async function F(e) {
     if (!window.LanShuFeed) return;
     if (s.quoteScheduler) return s.quoteScheduler.triggerNow(Boolean(e));
@@ -2575,6 +2666,7 @@
           ...IDX_KEYS,
           ...s.data.watchlist.filter((e) => "688121" !== e.code).map((e) => e.code),
           ...(s.holdings || []).map((h) => h && h.code).filter(Boolean),
+          ...radarEtfCodes(),
           ...(s.activeCode && !isIdxKey(s.activeCode) && "688121" !== s.activeCode ? [s.activeCode] : []),
         ]),
       ),
@@ -2607,6 +2699,7 @@
                 ...IDX_KEYS,
                 ...s.data.watchlist.filter((e) => "688121" !== e.code).map((e) => e.code),
                 ...(s.holdings || []).map((h) => h && h.code).filter(Boolean),
+                ...radarEtfCodes(),
                 ...(s.activeCode && !isIdxKey(s.activeCode) && "688121" !== s.activeCode ? [s.activeCode] : []),
               ]),
             );
@@ -2668,26 +2761,28 @@
       source: "12-08公告核验档案",
     };
     const c = [
-        { d: "2026-12-07", o: i, h: i, l: i, c: i, v: 5e4, ma5: i, ma10: i, ma20: i, ma50: i },
-        { d: "2026-12-08", o: i, h: Math.max(o, i), l: Math.min(o, i), c: o, v: 62e3, ma5: o, ma10: o, ma20: i, ma50: i },
+        // 占位：只有档案里的两个真实收盘价。成交量和均线没有就是没有（null），真实日线取到后整段替换。
+        { d: "2026-12-07", o: i, h: i, l: i, c: i, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
+        { d: "2026-12-08", o: i, h: Math.max(o, i), l: Math.min(o, i), c: o, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
       ],
       d = {
         code: e,
         name: a.name,
+        tech_seed: !0,
         sector: a.sector,
         sw_industry: a.sw_industry,
         board: a.board,
         close_1207: i,
-        ret1_1207_pct: 0,
-        chg_3d_pct: l,
-        ma5: o,
-        ma20: i,
-        ma50: +(i * (t ? 1.06 : 0.99)).toFixed(2),
-        ma50_slope5: t ? -0.08 : 0.01,
-        bias20_pct: +(100 * (o / i - 1)).toFixed(2),
-        dd20_pct: -6,
-        min_dd20_3d_pct: -6,
-        rs20_pct: t ? -8.5 : 1.2,
+        ret1_1207_pct: null,
+        chg_3d_pct: null,
+        ma5: null,
+        ma20: null,
+        ma50: null,
+        ma50_slope5: null,
+        bias20_pct: null,
+        dd20_pct: null,
+        min_dd20_3d_pct: null,
+        rs20_pct: null,
         pe: a.pe1208,
         div_yield: a.div1208 || 0,
         rule_a_1207: !1,
@@ -2734,6 +2829,16 @@
     }
     return n;
   }
+  /* 20 日相对强弱 = 个股 20 个交易日涨幅 − 上证同一段涨幅。两边日线对不上日期就不算（null）。 */
+  function rs20FromBars(a, idx) {
+    if (!Array.isArray(a) || a.length < 21 || !Array.isArray(idx)) return null;
+    const last = a[a.length - 1],
+      base = a[a.length - 21],
+      iLast = idx.find((b) => b.d === last.d),
+      iBase = idx.find((b) => b.d === base.d);
+    if (!iLast || !iBase || !(base.c > 0) || !(iBase.c > 0)) return null;
+    return +(100 * (last.c / base.c - 1) - 100 * (iLast.c / iBase.c - 1)).toFixed(2);
+  }
   async function j(e, t, opts) {
     const silent = Boolean(opts && opts.silent);
     if (!window.LanShuFeed || !window.LanShuFeed.validateAndResolveStockInput) return null;
@@ -2760,7 +2865,7 @@
         h = +(100 * (c / u - 1)).toFixed(2),
         v = a.slice(-20),
         f = +(100 * (c / Math.max(...v.map((e) => e.h)) - 1)).toFixed(2),
-        y = v.length >= 20 ? +(100 * (c / v[0].c - 1) + 1.1).toFixed(2) : 0,
+        y = rs20FromBars(a, s.data.sse_bars),
         x = a.length > 55 && a[a.length - 6].ma50 ? a[a.length - 6].ma50 : p,
         $ = /^(51|56|58|159)/.test(o)
           ? /^(588|159)/.test(o)
@@ -2790,7 +2895,7 @@
           dd20_pct: f,
           min_dd20_3d_pct: f,
           rs20_pct: y,
-          pe: l && null !== l.pe ? l.pe : n.regulatory ? n.regulatory.pe1208 : 20,
+          pe: l && null !== l.pe ? l.pe : n.regulatory ? n.regulatory.pe1208 : null,
           div_yield: 0,
           rule_a_1207: !1,
           rule_a_1204: !1,
@@ -2859,6 +2964,9 @@
       document.querySelectorAll("#centerTabs .c-tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-view") === e)),
       document.querySelectorAll(".view-panel").forEach((t) => t.classList.toggle("active", t.id === e)),
       "viewBacktest" === e && requestAnimationFrame(_),
+      // 没打开的分区不预先渲染：切过去的那一刻才画
+      "viewNews" === e && E(x()),
+      "viewScreener" === e && C(x()),
       "viewChart" === e && requestAnimationFrame(() => B(x())),
       "viewMacroAuction" === e && window.LanShuV330 && window.LanShuV330.renderMacroAuction(!0));
   }
@@ -3088,9 +3196,17 @@
                       pct = st ? st.ret1 : 0;
                     return `${h.name}${h.shares}股，现价${l(px)}元，${pct >= 0 ? "上涨" : "下跌"}百分之${Math.abs(pct).toFixed(2)}`;
                   })
-                  .join("；") || "当前暂无持仓";
+                  .join("；") || "当前暂无持仓",
+              leadNow = (() => {
+                try {
+                  return window.GuanChaoKernel && window.GuanChaoKernel.leadFor ? window.GuanChaoKernel.leadFor() : null;
+                } catch (err) {
+                  return null;
+                }
+              })(),
+              leadSay = leadNow && "OK" === leadNow.status ? `隔夜外盘：${leadNow.label}。` : "隔夜外盘今晚未核验，不给方向。";
             I(
-              `澜枢老股民今日盘面简报。上证指数 ${e.simSseClose} 点，${e.simSseRet1 >= 0 ? "涨" : "跌"}百分之 ${Math.abs(e.simSseRet1).toFixed(2)}，${e.gateOpen ? "站稳20日线" : "跌破短期均线需控仓"}。A股巴菲特指标百分之71.38处于合理偏低区，隔夜VIX恐慌指数21.83；盘前韩国KOSPI下跌百分之1.31，半导体链如688008澜起科技开盘易受压制，切勿盲目抢反弹。家庭持仓：${holdLines}。避坑提醒：抖音直播间吹捧的成交额不足10亿小盘连板股一律不碰，ST天山及立案调查股嘉和美康、920593鼎智科技严格回避。`,
+              `观潮今日盘面简报。上证指数 ${e.simSseClose} 点，${e.simSseRet1 >= 0 ? "涨" : "跌"}百分之 ${Math.abs(e.simSseRet1).toFixed(2)}，${e.gateOpen ? "大盘没有破位" : "大盘偏弱，今天不加仓"}。${leadSay}家庭持仓：${holdLines}。避坑提醒：直播间和短视频里推荐的小盘连板股一律不碰，戴 ST 帽子或被立案调查的股票一律不碰。`,
             );
           }),
           document.getElementById("elderNewsList").addEventListener("click", (e) => {

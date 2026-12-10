@@ -105,6 +105,10 @@ const DAY_203 = { d: "2026-12-10", o: 17.2, h: 20.74, l: 17.2, c: 20.74, v: 2212
   ok(d.trail && d.trail.line === Math.max(d.levels.stop, d.levels.ma10) && d.trail.line >= 16.5 && /MA10|成本/.test(d.trail.basis), "trailing line = the higher of the stop (already at cost after a profit trim) and MA10");
   ok(/不设固定止盈/.test(d.plan.trimRuleText) && d.plan.trimRuleText.indexOf(d.trail.line.toFixed(2)) >= 0 && /3,?000 股/.test(d.plan.trimRuleText), "trim rule text states the trailing rule with the exact line and the remaining shares");
   ok(d.levels.stop >= 16.5 && d.levels.stopBasis === "breakeven", "levels still come from the engine: stop was lifted to cost");
+  // 一句话结论不能和次日剧本打架：剧本里可以另有“次日守线”，所以结论只说“底线”，不说“只守一条线”
+  const pbR = core.playbook(d);
+  const otherLines = pbR.lines.filter((x) => x.when.indexOf(d.trail.line.toFixed(2)) < 0).length;
+  ok(/底线/.test(d.plan.actionHeadline) && d.plan.actionHeadline.indexOf(d.trail.line.toFixed(2)) >= 0 && !/只守一条线/.test(d.plan.actionHeadline), "runner headline names the trailing line as the floor and does not claim it is the only line (the playbook has " + otherLines + " line(s) at other prices)");
   const flatD = core.decide({ code: "688203", name: "海正生材", bars: BARS_203.concat([DAY_203]), barsCapturedMs: T_AFTER, nowMs: T_NEXT_AUCTION, quote: { px: 20.74, pct: 20.02 }, holding: null });
   ok(flatD.lifecycle.state === "FLAT" && flatD.trail === null && flatD.plan.state !== "RUNNER_TRAIL", "no holding → no runner overlay");
 }

@@ -24,6 +24,7 @@
 <span id="feedStatus">连接实时行情...</span>
 </button>
 </div>
+<nav class="gc-dest" id="gcDest" aria-label="三个去处"></nav>
 <div class="index-tape" id="indexTape">
 <div class="idx-chip active" data-idx="sh000001">
 <span class="idx-name">上证</span>
@@ -125,7 +126,7 @@
 <button type="button" class="c-tab gc-sec-tab" data-view="viewStress">压力推演</button>
 </div>
 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-<select class="ctrl-select" id="selQuickIndex" aria-label="核心指数快切" title="切换沪深创科北核心宽基指数" style="height:26px;font-size:11.5px;">
+<select class="ctrl-select" id="selQuickIndex" aria-label="核心指数快切" title="切换沪深创科北核心宽基指数" style="height:26px;font-size:12px;">
 <option value="">宽基指数 ▾</option>
 <option value="sh000001">上证指数</option>
 <option value="sz399001">深证成指</option>
@@ -219,17 +220,17 @@
 </div>
 <div class="port-settings-drawer" id="portSettingsDrawer" style="display:none;">
 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-<label class="muted" style="font-size:11.5px;" for="selCommRate">券商佣金率：</label>
+<label class="muted" style="font-size:12px;" for="selCommRate">券商佣金率：</label>
 <select class="ctrl-select num" id="selCommRate" style="height:26px;">
 <option value="0.00025" selected>万2.5 (0.025% 标准)</option>
 <option value="0.00015">万1.5 (0.015%)</option>
 <option value="0.0001">万1.0 (0.010%)</option>
 </select>
-<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;">
+<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
 <input type="checkbox" id="chkWaiveMin5"> 免除5元最低佣金(免五)
 </label>
-<span class="muted" style="font-size:11px;">|</span>
-<label class="muted" style="font-size:11.5px;" for="inpAccountKey">跨设备同步码：</label>
+<span class="muted" style="font-size:12px;">|</span>
+<label class="muted" style="font-size:12px;" for="inpAccountKey">跨设备同步码：</label>
 <input type="text" class="input-box num" id="inpAccountKey" value="lanshu-master" style="max-width:130px;height:26px;">
 <button type="button" class="ctrl-btn" id="btnLoadCloudPort">从云端拉取</button>
 <button type="button" class="ctrl-btn" id="btnSaveCloudPort">推送云端</button>
@@ -238,8 +239,8 @@
 <button type="button" class="ctrl-btn" id="btnResetDefaultPort">恢复默认持仓</button>
 </div>
 <div id="portImportBox" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule);">
-<div class="muted" style="font-size:11px;margin-bottom:4px;">支持粘贴 JSON 账本或 CSV 行（格式：<code>代码,名称,持仓股数,成本价</code>，如 <code>000400,许继电气,300,26.29</code>）：</div>
-<textarea class="input-box num" id="inpPortImportText" rows="3" style="width:100%;height:auto;padding:6px;font-size:11.5px;resize:vertical;" placeholder="粘贴 JSON 或 CSV 持仓文本后点击确认"></textarea>
+<div class="muted" style="font-size:12px;margin-bottom:4px;">支持粘贴 JSON 账本或 CSV 行（格式：<code>代码,名称,持仓股数,成本价</code>，如 <code>000400,许继电气,300,26.29</code>）：</div>
+<textarea class="input-box num" id="inpPortImportText" rows="3" style="width:100%;height:auto;padding:6px;font-size:12px;resize:vertical;" placeholder="粘贴 JSON 或 CSV 持仓文本后点击确认"></textarea>
 <div style="display:flex;gap:6px;margin-top:6px;">
 <button type="button" class="ctrl-btn primary" id="btnConfirmImportPort">确认校准导入</button>
 <button type="button" class="ctrl-btn" id="btnCancelImportPort">收起</button>
@@ -264,7 +265,7 @@
 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
 <strong id="simDrawerTitle">许继电气 (000400)</strong>
 <span class="alert-tag info num" id="simDrawerBoardTag">主板(±10%)</span>
-<span class="num muted" style="font-size:11px;" id="simDrawerLimits">跌停 -- / 涨停 --</span>
+<span class="num muted" style="font-size:12px;" id="simDrawerLimits">跌停 -- / 涨停 --</span>
 </div>
 <div style="display:flex;align-items:center;gap:6px;">
 <div class="seg-group" id="simDrawerModeTabs">
@@ -277,10 +278,10 @@
 </div>
 <div id="simOrderFormWrap">
 <div class="sim-form-row">
-<label style="font-size:11.5px;">申报价(元)
+<label style="font-size:12px;">申报价(元)
 <input type="number" class="input-box num" id="inpSimPrice" step="0.01" style="width:105px;height:27px;margin-left:4px;">
 </label>
-<label style="font-size:11.5px;">委托股数
+<label style="font-size:12px;">委托股数
 <input type="number" class="input-box num" id="inpSimShares" step="100" min="1" style="width:105px;height:27px;margin-left:4px;">
 </label>
 <div class="sim-quick-chips" id="simQuickQtyChips">
@@ -314,7 +315,7 @@
 </table>
 </div>
 <div class="port-add-bar">
-<span style="font-size:11.5px;font-weight:600;">新增持仓记录：</span>
+<span style="font-size:12px;font-weight:600;">新增持仓记录：</span>
 <input type="text" class="input-box num" id="inpPortCode" placeholder="代码或简称" style="max-width:155px;height:27px;">
 <input type="number" class="input-box num" id="inpPortShares" placeholder="股数(如 300)" min="100" step="100" style="max-width:115px;height:27px;">
 <input type="number" class="input-box num" id="inpPortCost" placeholder="成本价(选填)" step="0.01" style="max-width:125px;height:27px;">
@@ -432,7 +433,7 @@
 </div>
 <div class="v340-lab-toolbar">
 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-<label class="muted" style="font-size:11.5px;" for="v340KnnStockSelect">目标标的：</label>
+<label class="muted" style="font-size:12px;" for="v340KnnStockSelect">目标标的：</label>
 <select class="ctrl-select num" id="v340KnnStockSelect" style="height:27px;min-width:190px;"></select>
 <button type="button" class="v330-qbtn" data-knn-quick="002081">002081 金螳螂</button>
 <button type="button" class="v330-qbtn" data-knn-quick="000400">000400 许继电气</button>
@@ -513,7 +514,7 @@
 <details class="gc-quiet-details">
 <summary>因果防误配沙盒自检（可选展开：实测外盘与重名实体隔离能力）</summary>
 <div class="news-sim-bar">
-<input type="text" class="input-box" id="inpSimFlash" placeholder="输入任意快讯文本测试因果映射（如：英伟达反弹，美银上调目标价）" style="height:25px;font-size:11px;">
+<input type="text" class="input-box" id="inpSimFlash" placeholder="输入任意快讯文本测试因果映射（如：英伟达反弹，美银上调目标价）" style="height:25px;font-size:12px;">
 <button type="button" class="ctrl-btn" id="btnTestSimFlash">注入测试</button>
 <button type="button" class="ctrl-btn" id="btnPresetNvidia">测英伟达+投行</button>
 <button type="button" class="ctrl-btn" id="btnPresetDelhi">测海外同名隔离</button>
@@ -656,7 +657,7 @@
 </div>
 <div class="qscore-row num" id="rQualityBar"></div>
 <div class="fp-flags" id="rFalsePosFlags"></div>
-<div id="rTrigText" style="color:var(--ink-2);font-size:11.5px;"></div>
+<div id="rTrigText" style="color:var(--ink-2);font-size:12px;"></div>
 <div class="stop-strip num">
 <span>参考硬止损：<strong class="cinnabar" id="rStopPx">178.25</strong></span>
 <span>距现价：<strong id="rStopDist">-5.29%</strong></span>
@@ -788,7 +789,7 @@
 <div class="coach-foot">
 <div class="coach-tour-nav" id="coachTourNav">
 <button type="button" class="ctrl-btn" id="btnCoachPrev">← 上一讲</button>
-<span class="num muted" style="font-size:11px;" id="coachStepIndicator">1 / 24</span>
+<span class="num muted" style="font-size:12px;" id="coachStepIndicator">1 / 24</span>
 <button type="button" class="ctrl-btn primary" id="btnCoachNext">下一讲 →</button>
 </div>
 <div class="coach-dict-chips" id="coachDictChips">

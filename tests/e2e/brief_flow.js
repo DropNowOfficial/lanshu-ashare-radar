@@ -46,6 +46,23 @@ const toBrief = async (page) => {
     const dests = await page.$$eval("#gcDest .gc-dest-btn", (els) => els.map((e) => e.getAttribute("data-dest") + ":" + e.textContent.trim() + ":" + (e.offsetParent !== null)));
     ok(dests.join("|") === "brief:今晚简报:true|chart:个股图表:true|risk:双舱持仓与风控:true", "exactly three destinations, all visible: " + dests.join("|"));
 
+    // 没打开过的分区不预先渲染：简报首屏只背自己的节点，点进去才画
+    const count = (id) => page.evaluate((i) => document.querySelectorAll("#" + i + " *").length, id);
+    const cold = {};
+    for (const v of ["viewThemes", "viewScreener", "viewRisk", "viewNews", "viewQuantLab", "viewMacroAuction"]) cold[v] = await count(v);
+    const totalCold = await page.evaluate(() => document.querySelectorAll("body *").length);
+    ok(Object.values(cold).every((c) => c < 260), "views that were never opened are not pre-rendered: " + JSON.stringify(cold));
+    ok(totalCold < 4200, "home DOM is under 4,200 nodes (was 8,266 before U7): " + totalCold);
+    for (const v of ["viewThemes", "viewScreener", "viewRisk", "viewNews"]) {
+      await page.evaluate((x) => window.LanShuApp.switchView(x), v);
+      await page.waitForTimeout(350);
+      const warm = await count(v);
+      ok(warm > cold[v] + 100, v + " renders when opened (" + cold[v] + " → " + warm + " nodes)");
+    }
+    await toBrief(page);
+    // 雷达上的两只 ETF 不在股票池里，也要跟着轮询行情：隔夜传导里的「昨收」用三位小数的真实报价，不用两位的日线
+    const rq = await page.evaluate(() => { const q = window.LanShuApp.getState().liveQuotes["588200"]; return q ? { px: q.price, seed: !!q.isSeed } : null; });
+    ok(rq && !rq.seed && rq.px > 0, "radar ETF quotes are polled without the user opening them (got " + JSON.stringify(rq) + ")");
     // —— 一次点击到图表：今晚要做的事 / 持仓名 / 观察名单 / ETF 雷达 / 指数 ——
     await page.click('#viewBrief .gb-todo [data-gb-jump="688203"]');
     await page.waitForFunction(() => document.querySelector("#viewChart.active"));
@@ -61,6 +78,38 @@ const toBrief = async (page) => {
     await page.waitForFunction(() => window.LanShuApp.getState().activeCode === "588200", null, { timeout: 8000 });
     s = await state(page);
     ok(s.view === "viewChart" && s.code === "588200", "ETF chip on the squeeze radar → chart of 588200 in one click (off-pool code)");
+    // 场内 ETF 不是公司：不查个股盈利，也不拿一个默认 PE 冒充；相对强弱按指数真实的 20 日涨幅算
+    const etf = await page.evaluate(() => {
+      const st = window.LanShuApp.getState();
+      const row = st.data.watchlist.find((w) => w.code === "588200");
+      const sim = window.LanShuApp.getSim().stocks.find((x) => x.code === "588200");
+      const bars = st.data.stock_bars["588200"] || [], idx = st.data.sse_bars || [];
+      const last = bars[bars.length - 1], base = bars[bars.length - 21];
+      const iLast = last && idx.find((b) => b.d === last.d), iBase = base && idx.find((b) => b.d === base.d);
+      const expect = last && base && iLast && iBase ? +(100 * (last.c / base.c - 1) - 100 * (iLast.c / iBase.c - 1)).toFixed(2) : null;
+      return { pe: row ? row.pe : "norow", g2: sim ? sim.gates[1].val : "", g2pass: sim ? sim.gates[1].pass : null, rs20: row ? row.rs20_pct : "norow", expect, aligned: !!(iLast && iBase), nbars: bars.length, g4: sim ? sim.gates[3].val : "" };
+    });
+    ok(etf.pe === null && /ETF/.test(etf.g2) && !/亏损|PE 20/.test(etf.g2) && etf.g2pass === true, "ETF row carries no invented PE and G2 says it is an ETF (got pe=" + etf.pe + ", " + etf.g2 + ")");
+    ok(etf.nbars > 21 && etf.rs20 === etf.expect && (etf.aligned || /--/.test(etf.g4)), "RS20 = the ETF's 20-day return minus the index's over the same dates, or unverified when the dates do not line up (got " + etf.rs20 + ", expected " + etf.expect + ", aligned " + etf.aligned + ")");
+    // 行情和日线都取不到时退回公告档案：只有两个真实收盘价，其余一律未核验
+    await page.evaluate(() => window.LanShuApp.resolveAndOpen("603607"));
+    await page.waitForFunction(() => window.LanShuApp.getState().activeCode === "603607", null, { timeout: 8000 });
+    await page.waitForTimeout(600);
+    const seed = await page.evaluate(async () => {
+      const app = window.LanShuApp, st = app.getState();
+      const bars = st.data.stock_bars["603607"] || [];
+      const sim = app.getSim().stocks.find((x) => x.code === "603607");
+      const bad = [];
+      for (const v of ["viewScreener", "viewRisk", "viewPortfolio", "viewChart"]) {
+        app.switchView(v);
+        await new Promise((r) => setTimeout(r, 250));
+        document.querySelectorAll(".view-panel.active, #paneLeft, #paneRight").forEach((el) => { const m = el.innerText.match(/.{0,24}(NaN|undefined|Infinity|Qnull|null\/100).{0,12}/g); if (m) bad.push(el.id + ": " + m[0]); });
+      }
+      return { n: bars.length, vols: bars.map((b) => b.v), seedFlags: bars.map((b) => b.seed === true), label: sim ? sim.simLabel : "", bias: sim ? sim.simBias : "nosim", ma20: sim ? sim.simMa20 : "nosim", ruleA: sim ? sim.simRuleA : null, ruleC: sim ? sim.simRuleC : null, stop: window.GuanChaoKernel.fmtStop(sim || { code: "603607" }), bad };
+    });
+    ok(seed.n === 2 && seed.vols.every((v) => v === null) && seed.seedFlags.every(Boolean), "archive fallback: two placeholder bars, volume unknown (null), flagged as seed");
+    ok(/未核验/.test(seed.label) && seed.bias === null && seed.ma20 === null && seed.ruleA === false && seed.ruleC === false && seed.stop === "未核验", "archive fallback: no MA / bias / rule verdict is invented (label: " + seed.label + ", bias " + seed.bias + ", ma20 " + seed.ma20 + ")");
+    ok(seed.bad.length === 0, "archive fallback row prints no NaN / Infinity / undefined anywhere: " + seed.bad.slice(0, 3).join(" | "));
     await toBrief(page);
     await page.click('#indexTape [data-idx="sh000688"]');
     s = await state(page);

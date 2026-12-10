@@ -187,6 +187,27 @@ ok(KL.sh512480.length === 241 && KL.sh512480[240].d === "2026-12-10" && KL.sh000
   pg2.G.loadRadar();
   await settle();
   ok(pg2.G.squeezeBoard()[0].squeeze.asOf === "2026-12-09", "intraday: today's unfinished bar is left out — the verdict is as of the last closed session");
+  // c2) 收盘后，页面上那条 ETF 行情还停在盘中某一笔（轮询断了/标的没在刷）：不能把它当“昨收”
+  const pgS = mkPage({ global: fresh });
+  pgS.state.liveQuotes["588200"] = { price: 0.957, prevClose: 0.941, timeRaw: "20261210142430", hasLiveL1: true };
+  pgS.G.loadRadar();
+  await settle();
+  const leadS = pgS.G.leadFor();
+  ok(last588 !== 0.957 && leadS.script.some((l) => l.code === "588200" && l.when.includes(last588.toFixed(3))) && !leadS.script.some((l) => l.code === "588200" && l.when.includes("0.957")), "after the close a quote last stamped mid-session (14:24:30) is not the close — the gap lines stay on the closed bar " + last588.toFixed(3) + ", not 0.957");
+  // c3) 行情时间戳过了 15:00（真收盘价）→ 用行情里的收盘价
+  const pgT = mkPage({ global: fresh });
+  pgT.state.liveQuotes["588200"] = { price: 0.951, prevClose: 0.941, timeRaw: "20261210150003", hasLiveL1: true };
+  pgT.G.loadRadar();
+  await settle();
+  ok(pgT.G.leadFor().script.some((l) => l.code === "588200" && l.when.includes("0.951")), "a quote stamped at/after 15:00 is the session close and is used");
+  // c4) 第二天开盘前，行情还是昨天盘中的旧笔 → 同样不用
+  const pgU = mkPage({ global: { ok: true, source: "eastmoney", items: fresh.items.map((it) => Object.assign({}, it, { asOf: new Date(Date.parse("2026-12-11T08:30:00+08:00") - 3 * 3600000).toISOString() })) } });
+  pgU.sandbox.__now = Date.parse("2026-12-11T08:30:00+08:00");
+  pgU.state.liveQuotes["588200"] = { price: 0.957, prevClose: 0.941, timeRaw: "20261210142430", hasLiveL1: true };
+  pgU.G.loadRadar();
+  await settle();
+  const leadU = pgU.G.leadFor();
+  ok(!leadU.script.some((l) => l.code === "588200" && l.when.includes("0.957")), "next morning, yesterday's mid-session print is still not used as the close");
   // d) 外盘没有行情时间（线上 v4.1.0 的真实应答）→ 未核验，不给方向
   const pg3 = mkPage({ global: GLOBAL });
   pg3.G.loadRadar();

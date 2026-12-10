@@ -615,7 +615,8 @@
   function buildDest() {
     var tabs = $("centerTabs"),
       bar = doc.querySelector("header.topbar");
-    if (!tabs || !bar || $("gcDest")) return;
+    var nav = $("gcDest"); // index.html 里有占位；没有（旧缓存的页面）就现建
+    if (!tabs || !bar || (nav && nav.firstChild)) return;
     DESTINATIONS.forEach(function (d) {
       d.views.forEach(function (v) {
         var t = tabs.querySelector('.c-tab[data-view="' + v.id + '"]');
@@ -633,7 +634,7 @@
         tabs.appendChild(t);
       });
     });
-    var nav = el("nav", { id: "gcDest", class: "gc-dest", "aria-label": "三个去处" });
+    if (!nav) nav = el("nav", { id: "gcDest", class: "gc-dest", "aria-label": "三个去处" });
     DESTINATIONS.forEach(function (d) {
       var b = el("button", { type: "button", class: "gc-dest-btn", "data-dest": d.key }, d.label);
       b.addEventListener("click", function () {
@@ -641,9 +642,9 @@
       });
       nav.appendChild(b);
     });
+    // 三个去处紧跟在品牌后面、搜索框前面（占位元素也挪到这里）
     var brand = bar.querySelector(".brand-cluster");
-    if (brand && brand.nextSibling) bar.insertBefore(nav, brand.nextSibling);
-    else bar.insertBefore(nav, bar.firstChild);
+    if (brand && brand.nextSibling !== nav) bar.insertBefore(nav, brand ? brand.nextSibling : bar.firstChild);
     if (root.MutationObserver) new root.MutationObserver(syncDest).observe(tabs, { attributes: true, subtree: true, attributeFilter: ["class"] });
     syncDest();
     // 首页是今晚简报

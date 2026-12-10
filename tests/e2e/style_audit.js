@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 /* 真机样式审计（需要 Playwright 与本地 dev server）：
- *   node tests/e2e/style_audit.js [baseUrl] [--min 12] [--json out.json] [--shots dir]
+ *   node tests/e2e/style_audit.js [baseUrl] [--min 12] [--json out.json] [--shots dir] [--all] [--gate] [--verbose]
  * 对每个视口 × 每个页面状态，统计：DOM 节点总数、首屏内节点数、可见文字里计算字号小于阈值的元素数、字号种类数。
  * 只连 baseUrl（默认 http://127.0.0.1:8788），绝不访问线上。 */
 const { chromium, devices } = require("playwright");
@@ -21,7 +21,8 @@ const VIEWPORTS = [
   { name: "mobile", ctx: Object.assign({}, devices["iPhone 13"], { viewport: { width: 390, height: 844 } }) },
 ];
 // 页面状态：名称 + 进入方式（在页面里执行）。新界面的入口加在这里即可。
-const STATES = JSON.parse(opt("--states", "null")) || [{ name: "home", js: "" }];
+// --all：tests/e2e/style_states.json 里登记的全部状态（三个去处的每个分区、搜索、菜单、教程、讲堂、长辈版）
+const STATES = JSON.parse(opt("--states", "null")) || (args.includes("--all") ? JSON.parse(fs.readFileSync(path.join(__dirname, "style_states.json"), "utf8")) : [{ name: "home", js: "" }]);
 function probe(min) {
   const vis = (el) => {
     const r = el.getBoundingClientRect();

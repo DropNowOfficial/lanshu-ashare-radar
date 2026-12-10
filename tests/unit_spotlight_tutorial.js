@@ -12,11 +12,12 @@ function ok(c, msg) {
   n++;
 }
 
-// ---- 课程表：5 阶 25 步 ----
+// ---- 课程表：5 阶 31 步（U7：加上今晚简报、三个去处、睡前条件单） ----
 ok(T.STAGES.length === 5, "five stages");
-ok(T.STEPS.length === 25, "twenty-five steps");
+ok(T.STEPS.length === 31, "thirty-one steps");
+ok(T.STEPS[0].id === "s1_brief" && T.STEPS[0].view === "viewBrief" && T.STEPS[1].id === "s1_dest" && T.STEPS[1].target === "#gcDest", "the course opens on Tonight's Brief and the three destinations");
 const perStage = T.STAGES.map((s) => T.STEPS.filter((x) => x.stage === s.id).length);
-ok(perStage.join(",") === "5,6,5,5,4", "stage sizes 5/6/5/5/4, got " + perStage.join(","));
+ok(perStage.join(",") === "10,6,5,5,5", "stage sizes 10/6/5/5/5, got " + perStage.join(","));
 const ids = new Set();
 const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf-8");
 const views = new Set((html.match(/data-view="([A-Za-z0-9]+)"/g) || []).map((s) => s.slice(11, -1)));
@@ -47,8 +48,8 @@ const banned = ["W底", "稳赚", "必涨", "躺赢", "包赚", "翻倍", "无�
 T.STEPS.forEach((s) => banned.forEach((w) => ok(!(s.title + s.body).includes(w), "no '" + w + "' in " + s.id)));
 
 // ---- 进度标签 ----
-ok(T.stepLabel(8) === "第 9 / 25 步", "stepLabel");
-ok(T.stageOf(0).id === 1 && T.stageOf(5).id === 2 && T.stageOf(24).id === 5, "stageOf");
+ok(T.stepLabel(8) === "第 9 / 31 步", "stepLabel");
+ok(T.stageOf(0).id === 1 && T.stageOf(9).id === 1 && T.stageOf(10).id === 2 && T.stageOf(30).id === 5, "stageOf");
 
 // ---- 进度存取 ----
 function mem() {
@@ -70,14 +71,14 @@ ok(p2.idx === 1 && p2.tasksDone[0] === "s2_minute" && p2.started, "progress roun
 ok(T.advance(p2, -5).idx === 0, "advance clamps at first step");
 let pe = p2;
 for (let i = 0; i < 40; i++) pe = T.advance(pe, 1);
-ok(pe.idx === 24 && pe.finished === true, "advancing past the last step finishes at 24");
+ok(pe.idx === 30 && pe.finished === true, "advancing past the last step finishes at 30");
 ok(T.canResume(p2) === true && T.canResume(T.loadProgress(mem())) === false && T.canResume(pe) === false, "canResume");
 ok(T.resetProgress().idx === 0 && T.resetProgress().started === false, "resetProgress");
 st.setItem(T.STORAGE_KEY, "{bad json");
 ok(T.loadProgress(st).idx === 0, "corrupt storage falls back to fresh");
 st.setItem(T.STORAGE_KEY, JSON.stringify({ idx: 999, tasksDone: "x" }));
 const pc = T.loadProgress(st);
-ok(pc.idx === 24 && Array.isArray(pc.tasksDone), "out-of-range progress sanitised");
+ok(pc.idx === 30 && Array.isArray(pc.tasksDone), "out-of-range progress sanitised");
 ok(T.loadProgress(null).idx === 0, "no storage tolerated");
 
 // ---- 挖洞 ----

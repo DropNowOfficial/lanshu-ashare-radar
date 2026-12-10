@@ -54,11 +54,51 @@ for (const f of shipped) {
   const tu = read("assets/terminal_ui.js");
   ok(tu.includes("LG.normalizePin(") && !/setItem\(PIN_KEY,\s*pin\.trim\(\)\)/.test(tu), "PIN is normalised before it is stored");
   ok(tu.includes("草稿也没能存下"), "a failed draft save is reported, not claimed as saved");
-  ok(tu.indexOf("现价已经低于安心保护价") > 0 && tu.indexOf("现价已经低于安心保护价") < tu.indexOf("趋势健康向上（已站稳5日与20日均线）"), "elder card checks the guard price before praising the trend");
+  // 原断言：破位判断排在“趋势健康向上”那句夸奖之前。夸奖整句已删，换成更严的：破位判断仍在最前，其后只能是内核剧本，夸奖句不许再出现。
+  const iBreach = tu.indexOf("现价已经低于安心保护价");
+  const iScript = tu.indexOf(": elderScript(n ||");
+  ok(iBreach > 0 && iScript > iBreach, "elder card checks the guard price first, then hands over to the kernel playbook");
+  ok(!tu.includes("趋势健康向上") && !tu.includes("安心持有；"), "elder card no longer praises the trend at all");
   ok(/#btnRestoreConflict\[hidden\]\{display:none/.test(read("assets/simple_shell.css")), "restore button honours [hidden]");
   // 底部信号列表里的止损和计划里的止损必须是同一个数
   ok(tu.includes("const a = kStop(s, n),") && tu.includes("· 止损${l(a)}`"), "signal list quotes the kernel's stop, not a second rule");
   const v3 = read("assets/v340_controller.js");
   ok(!/n\.hasHolding \? " \((卖|减)" \+ n\.trimLots/.test(v3), "plan banner never prints '卖 0 股'");
+}
+// ---- U7：档案代码的占位行不带编出来的数 ----
+{
+  const tu = read("assets/terminal_ui.js");
+  const i0 = tu.indexOf("function D(e) {");
+  const seed = tu.slice(i0, tu.indexOf("const hydratingCodes", i0));
+  ok(i0 > 0 && seed.length > 500, "seed-row builder located");
+  ok(!/\bv:\s*(5e4|62e3|50000|62000)\b/.test(seed), "placeholder daily bars carry no invented volume");
+  ok(/v:\s*null/.test(seed) && /seed:\s*!0/.test(seed), "placeholder bars say volume is unknown (null) and mark themselves as seed");
+  for (const k of ["ma50", "ma50_slope5", "dd20_pct", "min_dd20_3d_pct", "rs20_pct"]) ok(new RegExp("\\b" + k + ":\\s*null").test(seed), "seed row does not invent " + k);
+  ok(!/1\.06|0\.99|-8\.5|-0\.08/.test(seed), "no made-up multipliers or scores left in the seed row");
+}
+// ---- U7：全站没有 12px 以下的字（样式表、内联样式、画布文字） ----
+{
+  const files = shipped.filter((f) => f !== "worker.js");
+  ok(files.length > 20, "font audit sees the asset files (" + files.length + ")");
+  for (const f of files) {
+    const src = read(f);
+    const px = src.match(/font-size:\s*(?:[0-9]|1[01])(?:\.[0-9]+)?px/g) || [];
+    ok(px.length === 0, f + " has no font-size under 12px (found " + px.slice(0, 3).join(", ") + ")");
+    const sh = src.match(/\bfont:\s*[^;"'`}]*?\b(?:[0-9]|1[01])(?:\.[0-9]+)?px/g) || [];
+    ok(sh.length === 0, f + " has no font shorthand under 12px (found " + sh.slice(0, 2).join(", ") + ")");
+    const cv = src.match(/\.font\s*=\s*[`"'][^`"']*?\b(?:[0-9]|1[01])(?:\.[0-9]+)?px/g) || [];
+    ok(cv.length === 0, f + " draws no canvas text under 12px (found " + cv.slice(0, 2).join(", ") + ")");
+  }
+}
+// ---- 适老页不许把写死的旧稿当“今天” ----
+{
+  const frozen = ["两市成交超1.55万亿", "今天沪深两市成交额达到", "重磅政策研报", "今日稳步收涨+0.65%", "今日放量大涨+5.23%", "百分之71.38", "恐慌指数21.83", "下跌百分之1.31", "总仓位控制在五成以内", "安心拿着即可", "耐心持有观察"];
+  for (const f of ["assets/terminal_ui.js", "assets/v330_controller.js", "assets/v340_controller.js", "index.html"]) {
+    const src = read(f);
+    const hit = frozen.filter((t) => src.includes(t));
+    ok(hit.length === 0, f + " carries no frozen 'today' copy on the elder page (found " + hit.join(" / ") + ")");
+  }
+  const strip = read("assets/v330_controller.js");
+  ok(!/\|\|\s*base\.crossMarketBaseline\[/.test(strip.slice(strip.indexOf("function renderElderAntiTrapStrip"), strip.indexOf("// 绑定事件与图表滚轮缩放"))), "elder overseas strip never falls back to archived cross-market numbers");
 }
 console.log("=== STATIC GUARD SUITE PASSED: " + n + " assertions ===");

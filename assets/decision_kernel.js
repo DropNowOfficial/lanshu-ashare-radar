@@ -811,7 +811,7 @@
     p.badgeTone = under ? "warn" : "ok";
     p.trimLots = 0;
     p.trimRuleText = "减仓：已获利卖出 " + life.soldFractionPct + "%（" + thousands(life.soldProfitShares) + " / " + thousands(life.peakShares) + " 股），剩余 " + thousands(life.shares) + " 股是奔跑仓——不设固定止盈位，收盘跌破 " + fx(trail.line) + " 元（" + trail.basis + "）卖出全部。";
-    p.actionHeadline = "奔跑仓：剩 " + thousands(life.shares) + " 股" + (life.costYuan ? "，成本 " + fx(life.costYuan) + " 元" : "") + "，现价 " + fx(plan.px) + " 元。只守一条线：收盘跌破 " + fx(trail.line) + " 元全部卖出；" + (under ? "现在已经在线下，今天收盘收不回就执行。" : "没破就拿着，不猜顶。");
+    p.actionHeadline = "奔跑仓：剩 " + thousands(life.shares) + " 股" + (life.costYuan ? "，成本 " + fx(life.costYuan) + " 元" : "") + "，现价 " + fx(plan.px) + " 元。底线：收盘跌破 " + fx(trail.line) + " 元全部卖出；" + (under ? "现在已经在线下，今天收盘收不回就执行。" : "没破就拿着，不猜顶。");
     return p;
   }
   /* ---------------- 次日 If-Then 剧本 ----------------
@@ -1644,9 +1644,14 @@
       var bars = radarClosed(e.sym);
       var ref = bars && bars.length ? Number(bars[bars.length - 1].c) : null;
       var q = st && st.liveQuotes && st.liveQuotes[e.code];
-      var day = q && !q.isSeed ? bjStamp(q.timeRaw || q.exchangeTs).slice(0, 10) : "";
+      var stamp = q && !q.isSeed ? bjStamp(q.timeRaw || q.exchangeTs) : "";
+      var day = stamp.slice(0, 10);
       if (isDate(day)) {
-        var fin = now >= settleMs(day) ? num(q.price) : num(q.prevClose);
+        /* 收盘后只认时间戳过了 15:00 的那一笔当收盘价；停在盘中的旧笔不算，退回已收盘日线 */
+        var qMs = Date.parse(day + "T" + (stamp.slice(11) || "00:00") + "+08:00");
+        var fin = null;
+        if (now < settleMs(day)) fin = num(q.prevClose);
+        else if (isFinite(qMs) && qMs >= Date.parse(day + "T15:00:00+08:00")) fin = num(q.price);
         if (fin !== null && fin > 0) ref = fin;
       }
       if (ref !== null && ref > 0) quotes[e.code] = { prevClose: ref };

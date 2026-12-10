@@ -326,7 +326,7 @@
           <strong>当前统一波段决策：</strong>${regime.summary}
         </div>
         <div class="regime-picks-row">
-          <span class="muted" style="font-size:11px;white-space:nowrap;">点击切换个股核验：</span>
+          <span class="muted" style="font-size:12px;white-space:nowrap;">点击切换个股核验：</span>
           ${priorityPicks.map((p) => `
             <button type="button" class="regime-pick-btn ${p.cls}" data-regime-jump="${p.code}">
               <span class="num">${p.code}</span> ${p.name} · <em>${p.label}</em>

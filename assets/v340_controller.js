@@ -197,7 +197,7 @@
     );
   }
   function h(t, e, a, n, o) {
-    (t.save(), (t.font = '600 10px "JetBrains Mono", "PingFang SC", sans-serif'));
+    (t.save(), (t.font = '600 12px "JetBrains Mono", "PingFang SC", sans-serif'));
     var r = Math.ceil(t.measureText(e).width) + 12,
       i = a - r,
       s = Math.round(n - 8);
@@ -316,9 +316,9 @@
       if (t.px > 0) {
         var d = (t.px - t.costYuan) * t.totalShares,
           c = 100 * (t.px / t.costYuan - 1);
-        l = '<span class="num ' + i(d) + '" style="font-size:11.5px;font-weight:700;">浮盈 ' + (d >= 0 ? "+" : "") + d.toFixed(0) + "元 (" + r(c, "%") + ")</span>";
+        l = '<span class="num ' + i(d) + '" style="font-size:12px;font-weight:700;">浮盈 ' + (d >= 0 ? "+" : "") + d.toFixed(0) + "元 (" + r(c, "%") + ")</span>";
       } else {
-        l = '<span class="num muted" style="font-size:11.5px;">实时报价同步中…</span>';
+        l = '<span class="num muted" style="font-size:12px;">实时报价同步中…</span>';
       }
     }
     var u = "ROLLOVER_DEFENSE" === t.state ? "弱反抽减仓带" : "T1 获利减仓带",
@@ -774,7 +774,7 @@
             t.buyableCount +
             '</strong></span><a href="' +
             o(t.sourceUrl) +
-            '" target="_blank" rel="noopener" style="color:var(--indigo);text-decoration:none;font-size:11px;">' +
+            '" target="_blank" rel="noopener" style="color:var(--indigo);text-decoration:none;font-size:12px;">' +
             o(t.sourceLabel) +
             ' ↗</a></div></div><div class="v330-sub-txt" style="margin-bottom:4px;"><strong>驱动逻辑：</strong>' +
             o(t.catalyst) +
@@ -796,7 +796,7 @@
           .map(function (t) {
             var e = t.subScore >= 65 ? "var(--cinnabar)" : t.subScore <= 35 ? "var(--celadon)" : "var(--indigo)";
             return (
-              '<div class="v340-pillar-row"><div style="display:flex;justify-content:space-between;gap:8px;font-size:11.5px;"><strong>' +
+              '<div class="v340-pillar-row"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;"><strong>' +
               o(t.name) +
               ' <span class="muted num">(' +
               o(t.weight) +
@@ -808,7 +808,7 @@
               t.subScore +
               "%;background:" +
               e +
-              ';"></span></div><div class="v330-sub-txt" style="font-size:10.5px;">口径：' +
+              ';"></span></div><div class="v330-sub-txt" style="font-size:12px;">口径：' +
               o(t.normRule) +
               "（" +
               o(t.date) +
@@ -841,7 +841,7 @@
         o(s.url) +
         '" target="_blank" rel="noopener" class="v340-src-link">CNN ↗</a></div><div class="v330-big-num num cinnabar" style="font-size:20px;margin:3px 0;">' +
         s.score +
-        ' <small style="font-size:11.5px;">/ 100 (' +
+        ' <small style="font-size:12px;">/ 100 (' +
         o(s.rating) +
         ')</small></div><div class="v330-sub-txt">' +
         o(s.aShareImplication) +
@@ -959,7 +959,7 @@
     var t = document.getElementById("rUnifiedSwingPlanBox");
     if (t) {
       var e = p();
-      if (!e) return ((t.innerHTML = '<div class="muted" style="font-size:11.5px;">当前为宽基指数或退市对照样本，不适用个股整手波段加减仓计算。</div>'), void m(null));
+      if (!e) return ((t.innerHTML = '<div class="muted" style="font-size:12px;">当前为宽基指数或退市对照样本，不适用个股整手波段加减仓计算。</div>'), void m(null));
       ((t.innerHTML = b(e.plan, !0)), m(e));
     }
   }
@@ -970,11 +970,11 @@
         .map(function (t) {
           var e = String(t.status || "").toLowerCase();
           return (
-            '<div class="v340-ov-gate"><div style="display:flex;align-items:center;gap:5px;font-weight:700;font-size:11.5px;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' +
+            '<div class="v340-ov-gate"><div style="display:flex;align-items:center;gap:5px;font-weight:700;font-size:12px;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' +
             ("green" === e ? "var(--celadon)" : "yellow" === e ? "var(--ochre)" : "var(--cinnabar)") +
             ';"></span><span>' +
             o(t.title) +
-            '</span></div><div class="v330-sub-txt" style="font-size:10.5px;">' +
+            '</span></div><div class="v330-sub-txt" style="font-size:12px;">' +
             o(t.detail) +
             "</div></div>"
           );
@@ -1116,7 +1116,7 @@
             return (
               "<tr><td><strong>" +
               o(t.name) +
-              '</strong><div class="v330-sub-txt" style="font-size:10.5px;"><code>' +
+              '</strong><div class="v330-sub-txt" style="font-size:12px;"><code>' +
               o(t.formula) +
               '</code></div></td><td><a href="' +
               o(t.repoUrl) +
@@ -1400,7 +1400,17 @@
                       "观潮长辈看盘简报。上证指数 " +
                       r.simSseClose.toFixed(2) +
                       " 点，" +
-                      (r.gateOpen ? "站稳20日均线，总仓位控制在五成以内。" : "短期偏弱注意防守。") +
+                      (isFinite(r.simMa20) && r.simMa20 > 0 ? (r.simSseClose >= r.simMa20 ? "在二十日均线上方，" : "在二十日均线下方，") : "") +
+                      (r.gateOpen ? "大盘没有破位。" : "大盘偏弱，今天不加仓。") +
+                      (function () {
+                        var L = null;
+                        try {
+                          L = window.GuanChaoKernel.leadFor();
+                        } catch (e) {
+                          L = null;
+                        }
+                        return L && "OK" === L.status ? "隔夜外盘：" + L.label + "。" : "隔夜外盘今晚未核验，不给方向。";
+                      })() +
                       "家庭持仓提醒：" +
                       p +
                       "。风险排雷提醒：远离直播间推荐的小盘庄股、ST股及立案调查未结案股票。";
@@ -1439,12 +1449,14 @@
       }
       ((t.LanShuApp.__v400Patched = !0), (t.GuanChaoApp = t.LanShuApp));
     }
-    (S(),
+    // 启动时只画当前打开的分区；其余分区在切过去时由上面的 switchView 画
+    var bootView = (s() || {}).activeView;
+    ("viewMacroAuction" === bootView && S(),
       L(),
-      x(),
-      y(),
-      w(),
-      A(),
+      "viewPortfolio" === bootView && x(),
+      "viewRisk" === bootView && y(),
+      "viewThemes" === bootView && w(),
+      "viewQuantLab" === bootView && A(),
       setTimeout(function () {
         t.dispatchEvent(new Event("resize"));
       }, 60),
