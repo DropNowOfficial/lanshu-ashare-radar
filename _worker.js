@@ -677,49 +677,115 @@ const count = ranged
 ? 800
 : Math.min(240, Math.max(20, parseInt(url.searchParams.get("count") || "120", 10) || 120));
 const asOf = new Date().toISOString();
+// 五日分时 / 分钟线：只有腾讯一个来源。失败时回结构化 502，写明原因，前端据此显示「未取到」。
+if (period === "5d" || /^(15m|30m|60m)$/.test(period)) {
 try {
 if (period === "5d") {
-const fdUrl = `https://web.ifzq.gtimg.cn/appstock/app/day/query?code=${sym}`;
-const r = await fetch(fdUrl);
-const j = await r.json();
+const j = await tencentKlineJson(`https://web.ifzq.gtimg.cn/appstock/app/day/query?code=${sym}`);
 const stockData = j && j.data && j.data[sym];
 const days = (stockData && Array.isArray(stockData.data)) ? stockData.data : [];
 return jsonResponse(Object.assign({ ok: true }, identity, { period: "5d", days, asOf, source: "tencent_day_query" }));
 }
-if (/^(15m|30m|60m)$/.test(period)) {
 const mMap = { "15m": "m15", "30m": "m30", "60m": "m60" };
-const mUrl = `https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${sym},${mMap[period]},,${count}`;
-const r = await fetch(mUrl);
-const j = await r.json();
+const j = await tencentKlineJson(`https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${sym},${mMap[period]},,${count}`);
 const rows = (j && j.data && j.data[sym] && j.data[sym][mMap[period]]) || [];
 return jsonResponse(Object.assign({ ok: true }, identity, { period, adj: "none", bars: parseTencentKlineRows(rows), asOf, source: "tencent_mkline" }));
+} catch (e) {
+return jsonResponse(Object.assign({ ok: false }, identity, { period, error: upstreamErrName(e), asOf }), 502);
 }
+}
+// 日 / 周 / 月线：腾讯为主；腾讯出任何问题（非 JSON、HTTP 错误、断连、超时、空）都换新浪日线。
+// 新浪是未复权数据，周 / 月线由它的日线聚合而来；降级结果如实标注 adj:"none"、degraded:true。
 const pKey = period === "week" ? "week" : (period === "month" ? "month" : "day");
 const adjMode = GuanChaoSymbols.klineAdjFor(sym, url.searchParams.get("adj") || "qfq");
 const adjParam = adjMode === "none" ? "" : adjMode;
 const fqUrl = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},${pKey},${ranged ? start : ""},${ranged ? end : ""},${count},${adjParam}`;
-const r = await fetch(fqUrl);
-const j = await r.json();
+const attempts = [];
+let bars = [];
+let source = "tencent_fqkline";
+let adjOut = adjMode;
+let primaryOk = false;
+try {
+const j = await tencentKlineJson(fqUrl);
+if (j && typeof j.code === "number" && j.code !== 0) throw new Error("upstream_error_code_" + j.code);
 const node = j && j.data && j.data[sym];
 const fieldName = adjParam ? (adjParam + pKey) : pKey;
-const rows = (node && (node[fieldName] || node[pKey])) || [];
-let bars = parseTencentKlineRows(rows);
-let source = "tencent_fqkline";
-if ((bars.length === 0 || (bars.length < 5 && /^bj899/.test(sym))) && pKey === "day") {
+bars = parseTencentKlineRows((node && (node[fieldName] || node[pKey])) || []);
+primaryOk = true;
+attempts.push({ source: "tencent_fqkline", ok: true, bars: bars.length });
+} catch (e) {
+attempts.push({ source: "tencent_fqkline", ok: false, error: upstreamErrName(e) });
+}
+if (!primaryOk || bars.length === 0 || (bars.length < 5 && /^bj899/.test(sym) && pKey === "day")) {
 try {
-const sinaBars = await fetchSinaDailyBars(sym, count);
-if (sinaBars.length > bars.length) {
-bars = ranged ? sinaBars.filter((b) => b.d >= start && b.d <= end) : sinaBars;
+const want = ranged ? 1023 : (pKey === "day" ? count : Math.min(1023, count * (pKey === "week" ? 5 : 22)));
+let alt = await fetchSinaDailyBars(sym, want, 1023);
+if (ranged) alt = alt.filter((b) => b.d >= start && b.d <= end);
+if (pKey !== "day") alt = aggregateDailyBars(alt, pKey);
+if (!ranged) alt = alt.slice(-count);
+attempts.push({ source: "sina_kline", ok: true, bars: alt.length });
+if (alt.length > bars.length) {
+bars = alt;
 source = "sina_kline_fallback";
+adjOut = "none";
 }
-} catch (_e) {}
+} catch (e) {
+attempts.push({ source: "sina_kline", ok: false, error: upstreamErrName(e) });
 }
-const payload = Object.assign({ ok: true }, identity, { period: pKey, adj: adjMode, bars, asOf, source });
+}
+if (!primaryOk && source !== "sina_kline_fallback") {
+return jsonResponse(Object.assign({ ok: false }, identity, { period: pKey, error: "all_upstreams_failed", attempts, asOf }), 502);
+}
+const payload = Object.assign({ ok: true }, identity, { period: pKey, adj: adjOut, bars, asOf, source });
+if (source === "sina_kline_fallback") {
+payload.degraded = true;
+payload.attempts = attempts;
+}
 if (ranged) payload.range = { start, end };
 return jsonResponse(payload);
-} catch (e) {
-return jsonResponse(Object.assign({ ok: false }, identity, { error: String(e) }), 502);
 }
+const TENCENT_KLINE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+function upstreamErrName(e) {
+if (e && (e.name === "TimeoutError" || e.name === "AbortError")) return "upstream_timeout";
+const m = String((e && e.message) || e || "unknown");
+return /^[a-z0-9_]+$/i.test(m) ? m.slice(0, 80) : "upstream_unreachable";
+}
+// 腾讯行情接口：带浏览器 UA 与 gu.qq.com 来源，否则边缘节点上常被回一页 HTML。超时 6 秒。
+async function tencentKlineJson(u) {
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": TENCENT_KLINE_UA, Referer: "https://gu.qq.com/", Accept: "application/json,text/plain,*/*" } }, 6000);
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+const text = await r.text();
+try {
+return JSON.parse(text);
+} catch (_e) {
+throw new Error("upstream_not_json");
+}
+}
+// 日线聚合成周线 / 月线：开=首日开，高=最高，低=最低，收=末日收，量=求和；日期取该周（月）最后一个交易日。
+function aggregateDailyBars(bars, unit) {
+const out = [];
+let key = null;
+for (const b of bars) {
+let k;
+if (unit === "month") k = b.d.slice(0, 7);
+else {
+const t = Date.parse(b.d + "T00:00:00Z");
+const dow = (new Date(t).getUTCDay() + 6) % 7;
+k = new Date(t - dow * 86400000).toISOString().slice(0, 10);
+}
+if (k !== key) {
+out.push({ d: b.d, o: b.o, c: b.c, h: b.h, l: b.l, v: b.v });
+key = k;
+} else {
+const w = out[out.length - 1];
+w.d = b.d;
+w.c = b.c;
+if (b.h > w.h) w.h = b.h;
+if (b.l < w.l) w.l = b.l;
+w.v += b.v;
+}
+}
+return out;
 }
 // ===================== 盘后 EOD 管线（GC-09） =====================
 // 两个时点（UTC cron）：北京 15:35 收盘落库；北京 05:15 兜底补抓并覆盖前一日修正值。
@@ -787,12 +853,18 @@ return jsonResponse({ ok: true, items: out.slice(0, 16) }, 200, { "Cache-Control
 return jsonResponse({ ok: localHits.length > 0, items: localHits, error: String(err && err.message ? err.message : err) }, localHits.length ? 200 : 502);
 }
 }
-async function fetchSinaDailyBars(sym, count) {
-const n = Math.min(240, Math.max(20, Number(count) || 120));
+async function fetchSinaDailyBars(sym, count, maxLen) {
+const n = Math.min(Number(maxLen) > 0 ? Number(maxLen) : 240, Math.max(20, Number(count) || 120));
 const u = `https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData?symbol=${encodeURIComponent(sym)}&scale=240&ma=no&datalen=${n}`;
 const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, "Referer": "https://finance.sina.com.cn/" } }, 5000);
 if (!r.ok) throw new Error("sina_kline_http_" + r.status);
-const rows = await r.json();
+const text = await r.text();
+let rows;
+try {
+rows = JSON.parse(text);
+} catch (_e) {
+throw new Error("sina_kline_not_json");
+}
 if (!Array.isArray(rows)) return [];
 return rows.map((x) => ({
 d: String(x.day || "").slice(0, 10),
@@ -806,9 +878,7 @@ v: Math.round(Number(x.volume) || 0)
 async function eodFetchDaily(sym, count) {
 const adj = GuanChaoSymbols.klineAdjFor(sym, "qfq");
 const adjParam = adj === "none" ? "" : adj;
-const r = await fetch(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},day,,,${count},${adjParam}`);
-if (!r.ok) throw new Error("upstream_http_" + r.status);
-const j = await r.json();
+const j = await tencentKlineJson(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},day,,,${count},${adjParam}`);
 const node = j && j.data && j.data[sym];
 const rows = (node && (node[adjParam ? adjParam + "day" : "day"] || node.day)) || [];
 let bars = parseTencentKlineRows(rows).filter((b) => b && isIsoDate(b.d) && b.c > 0);

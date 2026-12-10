@@ -87,6 +87,16 @@
     for (var i = closed.length - k; i < closed.length; i++) s += Number(closed[i].c);
     return s / k;
   }
+  /* 价位用到的最近 60 根里，相邻两天收盘价跳变超过 31%（北交所 30% 涨跌停之外）→ 返回那天的日期。
+   * 这种数据多半是未复权（降级来源）或上游错行，跨着缺口算均线和波幅没有意义。 */
+  function suspiciousJump(closed) {
+    var from = Math.max(1, closed.length - 60);
+    for (var i = from; i < closed.length; i++) {
+      var prev = Number(closed[i - 1].c);
+      if (prev > 0 && Math.abs(Number(closed[i].c) / prev - 1) > 0.31) return closed[i].d;
+    }
+    return null;
+  }
   function instrumentKind(code, name) {
     var c = String(code || "").toLowerCase();
     if (/^(sh000|sz399|bj899)\d{3}$/.test(c)) return "INDEX";
@@ -147,8 +157,13 @@
     var tradable = closed.filter(function (b) {
       return Number(b.v) > 0;
     });
-    if (!engine || tradable.length < MIN_CLOSED_BARS) {
-      var reason = !engine ? "计算引擎未加载，买卖点与止损暂不出数。" : "已收盘日线只有 " + tradable.length + " 根，不足 " + MIN_CLOSED_BARS + " 根，买卖点与止损暂不出数。";
+    var jumpAt = engine && tradable.length >= MIN_CLOSED_BARS ? suspiciousJump(tradable) : null;
+    if (!engine || tradable.length < MIN_CLOSED_BARS || jumpAt) {
+      var reason = !engine
+        ? "计算引擎未加载，买卖点与止损暂不出数。"
+        : jumpAt
+          ? jumpAt + " 的收盘价相对前一日跳变超过任何涨跌停幅度，疑似未复权或数据有误，买卖点与止损暂不出数。"
+          : "已收盘日线只有 " + tradable.length + " 根，不足 " + MIN_CLOSED_BARS + " 根，买卖点与止损暂不出数。";
       return deepFreeze({ kernel: VERSION, id: id, code: code, name: name, kind: kind, status: "UNVERIFIED", reason: reason, barsVersion: version, px: px, pct: pct, levels: null, zone: "UNVERIFIED", zoneLabel: "日线未就绪 · 价位未核验", tone: "muted", plan: unverifiedPlan(input, px, reason) });
     }
     var lastClose = Number(tradable[tradable.length - 1].c);

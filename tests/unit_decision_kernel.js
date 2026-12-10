@@ -195,4 +195,17 @@ const d0 = core.decide(Object.assign({}, base, { quote: { px: REAL.px, pct: 1.12
     delete globalThis.LanShuApp;
   }
 }
+// ---- 11. 日线自身不可信（疑似未复权 / 错数据）时不出价位 ----
+{
+  // 降级来源（新浪）是未复权数据：遇到除权日，收盘价会出现涨跌停幅度以外的跳变，均线和波幅都会算错
+  const split = hist.map((b, i) => (i < 100 ? Object.assign({}, b, { o: b.o * 2, h: b.h * 2, l: b.l * 2, c: b.c * 2 }) : b));
+  const d = core.decide(Object.assign({}, base, { bars: split, quote: { px: REAL.px } }));
+  ok(d.status === "UNVERIFIED" && d.levels === null && /复权|跳变/.test(d.reason), "a close-to-close jump beyond any price limit → UNVERIFIED, not a level computed across the gap");
+  const limitUp = hist.map((b) => Object.assign({}, b));
+  const k = limitUp.length - 10;
+  for (let i = k; i < limitUp.length; i++) ["o", "h", "l", "c"].forEach((f) => (limitUp[i][f] = r2(limitUp[i][f] * 1.2)));
+  ok(core.decide(Object.assign({}, base, { bars: limitUp, quote: { px: REAL.px } })).status === "OK", "a 20% limit-up day is normal data");
+  const old = hist.map((b, i) => (i < 30 ? Object.assign({}, b, { o: b.o * 2, h: b.h * 2, l: b.l * 2, c: b.c * 2 }) : b));
+  ok(core.decide(Object.assign({}, base, { bars: old, quote: { px: REAL.px } })).status === "OK", "a jump older than the 60-bar window that levels are built from does not block");
+}
 console.log("=== DECISION KERNEL SUITE PASSED: " + n + " assertions ===");
