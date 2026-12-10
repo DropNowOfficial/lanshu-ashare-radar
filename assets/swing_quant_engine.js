@@ -1051,8 +1051,6 @@
   var FACTOR_COMBO_PRESETS = [
     {
       id: 'box_dip_cmf',
-      name: '预设①：箱体下沿低吸 + CMF暗盘承接（实测5日胜率60%/10日67%）',
-      desc: 'RSV20 落在箱体中下沿 [0.10, 0.42] + CMF20 >= +0.04（资金净承接）+ BIAS20 >= -0.02（守住护城河不破位）',
       rules: [
         { factor: 'RSV20', op: 'between', min: 0.10, max: 0.42 },
         { factor: 'CMF20', op: '>=', val: 0.04 },
@@ -1061,8 +1059,6 @@
     },
     {
       id: 'alpha54_pinbar',
-      name: '预设②：WorldQuant Alpha#54 探底承接 + Qlib 低波过滤',
-      desc: 'Alpha#54 >= 0.55（下影探底收高且非暴涨追高）+ RSV20 <= 0.45 + WVMA20 <= 1.25（排除游资天量巨震）',
       rules: [
         { factor: 'ALPHA54', op: '>=', val: 0.55 },
         { factor: 'RSV20', op: '<=', val: 0.45 },
@@ -1071,8 +1067,6 @@
     },
     {
       id: 'oversold_er_revert',
-      name: '预设③：极低位超跌均值回归 + 考夫曼非单边崩盘门控',
-      desc: 'Wilder RSI14 <= 36 + RSV20 <= 0.18（箱体极底）+ ER20 <= 0.48（拦截泥沙俱下单边暴跌）',
       rules: [
         { factor: 'RSI14', op: '<=', val: 36 },
         { factor: 'RSV20', op: '<=', val: 0.18 },
@@ -1081,8 +1075,6 @@
     },
     {
       id: 'overfit_demo_warn',
-      name: '预设④：【防过拟合反面教材】堆砌 6 项苛刻条件',
-      desc: '故意同时卡死 6 个窄区间条件，演示样本量骤降与 DSR 多重检验红灯拦截',
       rules: [
         { factor: 'RSV20', op: 'between', min: 0.12, max: 0.22 },
         { factor: 'RESI20', op: 'between', min: -0.035, max: -0.015 },

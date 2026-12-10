@@ -386,76 +386,19 @@
 </div>
 </div>
 <div class="view-panel" id="viewQuantLab">
-<div class="v340-scroll-pane">
-<div class="gc-quant-subnav">
-<span><strong>观潮量化研究中枢：</strong>历史相似 K 线匹配与 GitHub 开源因子组合实证</span>
-<div style="display:flex;gap:6px;flex-wrap:wrap;">
-<button type="button" class="v330-qbtn" data-open-view="viewScreener">全池57股矩阵扫描 →</button>
-<button type="button" class="v330-qbtn" data-open-view="viewBacktest">样本外冻结净值回测 →</button>
-<button type="button" class="v330-qbtn" data-open-view="viewStress">大盘压力推演与风控日历 →</button>
-</div>
-</div>
-<div class="v330-card">
-<div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
-<span>历史相似 K 线形态捕捉引擎（匹配历史上相似波段特征 → 统计 T+1 锁仓后 1/3/5/10 日真实净胜率）</span>
-<span class="v330-badge indigo">11日禁运零未来函数 · 扣0.30%摩擦</span>
-</div>
-<div class="v340-lab-toolbar">
-<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-<label class="muted" style="font-size:12px;" for="v340KnnStockSelect">目标标的：</label>
-<select class="ctrl-select num" id="v340KnnStockSelect" style="height:27px;min-width:190px;"></select>
-<span class="v340-knn-quick" id="v340KnnQuick"></span>
-</div>
-<div class="seg-group" title="调节五维标准化特征欧氏距离半径">
-<button type="button" class="seg-btn" data-knn-dist="0.65">严格相似(≤0.65σ)</button>
-<button type="button" class="seg-btn active" data-knn-dist="0.85">标准相似(≤0.85σ)</button>
-<button type="button" class="seg-btn" data-knn-dist="1.10">宽泛样本(≤1.10σ)</button>
-</div>
-</div>
-<div id="v340KnnResultBox"></div>
-</div>
-<div class="v330-card">
-<div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
-<span>GitHub 开源经典低共线性 8 因子实时诊断（Microsoft Qlib Alpha158 / WorldQuant Alpha101 / TA）</span>
-<span class="v330-badge ok">单标日线因果时序 · 附开源仓库出处</span>
-</div>
-<div id="v340FactorTableBox"></div>
-</div>
-<div class="v330-card">
-<div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
-<span>自定义多因子组合捕捉 &amp; Bailey-López de Prado 防过拟合回测台</span>
-<span class="v330-badge warn">自动记录多重假设尝试次数 M</span>
-</div>
-<div class="v340-preset-row">
-<button type="button" class="v330-qbtn active" data-factor-preset="box_dip_cmf">预设①：箱体下沿 + CMF资金吸筹（主战）</button>
-<button type="button" class="v330-qbtn" data-factor-preset="alpha54_pinbar">预设②：WorldQuant Alpha#54 探底承接</button>
-<button type="button" class="v330-qbtn" data-factor-preset="oversold_er_revert">预设③：RSI14≤36 低位均值回归</button>
-<button type="button" class="v330-qbtn" data-factor-preset="overfit_demo_warn">预设④：【过拟合警示】堆砌6条件触发红灯</button>
-</div>
-<div class="v340-builder-bar">
-<strong>+ 新增因子条件：</strong>
-<select class="ctrl-select num" id="selNewFactorName" style="height:26px;">
-<option value="RSV20">RSV20 (20日箱体分位 0~1)</option>
-<option value="RESI20">RESI20 (OLS去斜率残差 -0.1~+0.1)</option>
-<option value="IMXD20">IMXD20 (高低极值时序差 -1~+1)</option>
-<option value="ER20">ER20 (考夫曼效率比 0~1)</option>
-<option value="CORD20">CORD20 (量价变动相关度 -1~+1)</option>
-<option value="WVMA20">WVMA20 (量价冲击变异度 0.3~2.5)</option>
-<option value="CMF20">CMF20 (20日佳庆资金流 -1~+1)</option>
-<option value="ALPHA54">ALPHA54 (探底承接反转因子 0~1.5)</option>
-<option value="RSI14">RSI14 (Wilder 14日强弱 0~100)</option>
-<option value="BIAS20">BIAS20 (20日乖离率 小数如 -0.02)</option>
-</select>
-<select class="ctrl-select num" id="selNewFactorOp" style="height:26px;">
-<option value="<=">&lt;= (上限)</option>
-<option value=">=">&gt;= (下限)</option>
-</select>
-<input type="number" class="input-box num" id="inpNewFactorVal" value="0.35" step="0.01" style="max-width:96px;height:26px;">
-<button type="button" class="ctrl-btn primary" id="btnAddCustomFactorRule">加入实测</button>
-<span class="v330-sub-txt">建议保持 ≤3~4 项正交因子，避免自由度过拟合</span>
-</div>
-<div id="v340ComboResultBox"></div>
-</div>
+<div class="gc-md" id="gcLab" aria-label="量化因子：三步向导">
+<ol class="gc-lab-steps" id="gcLabSteps" aria-label="三步走">
+<li><button type="button" data-lab-step="1"><b>① 选战法</b><span>用大白话挑一个</span></button></li>
+<li><button type="button" data-lab-step="2"><b>② 看灯</b><span>扣费后净胜率 · 防过拟合</span></button></li>
+<li><button type="button" data-lab-step="3"><b>③ 进图表定止损</b><span>点今日命中的股票</span></button></li>
+</ol>
+<section class="gc-md-card" id="gcLabPick" aria-label="第一步：选战法"></section>
+<section class="gc-md-card" id="gcLabLight" aria-label="第二步：看灯"></section>
+<section class="gc-md-card" id="gcLabHits" aria-label="第三步：今日命中，进图表定止损"></section>
+<details class="gc-md-card gc-md-fold" id="gcLabFactors"><summary>单只股票的十项体检（一项一句大白话）</summary><div id="gcLabFactorBox"></div></details>
+<details class="gc-md-card gc-md-fold" id="gcLabAnalogs"><summary>历史上长得像的时候，后来怎么走</summary><div id="gcLabAnalogBox"></div></details>
+<details class="gc-md-card gc-md-fold" id="gcLabFormula"><summary>公式与开源出处（想核对数学的人看）</summary><div id="gcLabFormulaBox"></div></details>
+<p class="gc-md-note"><button type="button" class="gc-md-mini" data-open-view="viewScreener">全池扫描</button> <button type="button" class="gc-md-mini" data-open-view="viewBacktest">样本外回测</button> <button type="button" class="gc-md-mini" data-open-view="viewStress">压力推演</button></p>
 </div>
 </div>
 <div class="view-panel" id="viewNews">
@@ -794,6 +737,7 @@
 <script src="assets/decision_kernel.js"></script>
 <script src="assets/plan_cadence.js"></script>
 <script src="assets/market_desk.js"></script>
+<script src="assets/quant_lab.js"></script>
 <script src="assets/chart_pipeline.js"></script>
 <script src="assets/terminal_ui.js"></script>
 <script src="assets/account_risk_os.js"></script>

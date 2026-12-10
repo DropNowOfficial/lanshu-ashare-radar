@@ -1854,6 +1854,108 @@
    * 陷阱 = 命中下面任意一条，按命中条数、炸板率排前 3：
    *   炸板 ≥ 2 家且炸板率 ≥ 40%；板块涨 ≥ 1% 但主力净流出；近 60 日成交占比分位 > 90%。
    * 板块、涨停名单、拥挤度各自取不到时各自是「未核验」，不拿别的数顶替。 */
+  /* ---------- 量化因子三步向导：把严格统计翻成大白话和一盏灯。统计数字只来自 SwingQuantEngine ---------- */
+  var LAB = { WIN_GREEN: 55, WIN_RED: 50, SMALL_N: 15, HORIZON: 5, EMBARGO: 11, FRICTION: "0.30%" };
+  var LAB_PRESETS = {
+    box_dip_cmf: { title: "跌到箱底、有资金接", plain: "股价回到最近 20 天区间的下半段，收盘常收在当天高位（有人接），而且没有跌破 20 日均价太多。", demo: false },
+    alpha54_pinbar: { title: "探底被接住", plain: "当天盘中跌下去又被买回来，股价还在区间下半段，成交平稳、没有异常巨量。", demo: false },
+    oversold_er_revert: { title: "跌过头等反弹", plain: "涨跌力度已经很弱、股价贴着区间最底部，但不是一路直线下跌。", demo: false },
+    overfit_demo_warn: { title: "反面教材：条件堆太多", plain: "故意同时卡六个很窄的条件。历史上碰巧好看，其实样本太少，专门用来看红灯长什么样。", demo: true },
+  };
+  var FACTORS = {
+    RSV20: { label: "股价位置", what: "股价在最近 20 天最高和最低之间站在哪（0% 是最低，100% 是最高）。", unit: "share", read: function (v) { return "现在在 " + Math.round(v * 100) + "%，" + (v <= 0.35 ? "靠近区间下沿。" : v >= 0.78 ? "靠近区间上沿。" : "在区间中段。"); } },
+    RESI20: { label: "离趋势线", what: "把最近 20 天的走势拉成一条直线，看股价在这条线的上方还是下方。", unit: "pct", read: function (v) { return v < 0 ? "在趋势线下方 " + Math.abs(v * 100).toFixed(1) + "%。" : "在趋势线上方 " + (v * 100).toFixed(1) + "%" + (v > 0.05 ? "，短期涨得离线太远。" : "。"); } },
+    IMXD20: { label: "高低点先后", what: "最近 20 天里，最高点和最低点哪个离今天更近。", unit: "raw", read: function (v) { return v >= 0.15 ? "低点在前、高点在后：是涨上去之后的回踩。" : v < -0.2 ? "高点在前、低点在后：重心在往下走。" : "高点和低点挨得近，分不出先后。"; } },
+    ER20: { label: "走势直不直", what: "这 20 天是一路走过去，还是来回折腾（0 是来回折腾，1 是一路直走）。", unit: "raw", read: function (v) { return v > 0.5 ? "走得很直，是单边行情；如果方向向下，不接。" : "来回走，是箱体或者缓慢的趋势。"; } },
+    CORD20: { label: "涨时放不放量", what: "价格上涨的日子，成交量是不是也在放大。", unit: "raw", read: function (v) { return v >= 0.08 ? "涨的时候放量、跌的时候缩量。" : v < -0.15 ? "跌的时候反而放量：有人在卖。" : "量和价没有明显的同步关系。"; } },
+    WVMA20: { label: "成交稳不稳", what: "放量那几天的波动，比平时大多少（数越大越不稳）。", unit: "raw", read: function (v) { return v > 1.6 ? "有异常巨量的日子，不稳。" : v <= 1.3 ? "成交平稳。" : "成交略有起伏。"; } },
+    CMF20: { label: "资金进出", what: "这 20 天收盘更靠近当天最高还是最低，按成交量加权。", unit: "raw", read: function (v) { return v >= 0.03 ? "收盘多收在高位：有资金在接。" : v < -0.15 ? "收盘多收在低位：有资金在出。" : "进和出差不多。"; } },
+    ALPHA54: { label: "探底回收", what: "当天盘中跌下去之后，收盘有没有被买回来。", unit: "raw", read: function (v) { return v >= 0.5 ? "探底之后收了回来。" : v < 0.22 ? "收在当天最低附近：还没止跌。" : "收在当天中间位置。"; } },
+    RSI14: { label: "涨跌力度", what: "最近 14 天里，上涨的力气占多少（0 到 100）。", unit: "int", read: function (v) { return "现在是 " + Math.round(v) + "，" + (v <= 30 ? "已经跌过头。" : v >= 70 ? "已经涨过头。" : "不冷不热。"); } },
+    BIAS20: { label: "离 20 日均价", what: "股价离最近 20 天的平均价有多远。", unit: "pct", read: function (v) { return "在均价" + (v < 0 ? "下方 " : "上方 ") + Math.abs(v * 100).toFixed(1) + "%。"; } },
+  };
+  function labPreset(id) {
+    var p = LAB_PRESETS[String(id || "")];
+    return p ? deepFreeze({ id: String(id), title: p.title, plain: p.plain, demo: p.demo }) : null;
+  }
+  function factorPlain(id, value) {
+    var f = FACTORS[String(id || "")];
+    if (!f) return null;
+    var v = typeof value === "number" && isFinite(value) ? value : null;
+    return deepFreeze({ id: String(id), label: f.label, what: f.what, reading: v === null ? "未核验：这只股票的日线不够算这一项。" : f.read(v) });
+  }
+  function factorValue(id, v) {
+    var f = FACTORS[id];
+    var x = Number(v);
+    if (!f || !isFinite(x)) return "未核验";
+    if (f.unit === "share") return Math.round(x * 100) + "%";
+    if (f.unit === "pct") return (x < 0 ? "−" : "") + Math.abs(x * 100).toFixed(1) + "%";
+    if (f.unit === "int") return String(Math.round(x * 10) / 10);
+    return (x < 0 ? "−" : "") + Math.abs(x).toFixed(2);
+  }
+  function rulePlain(rule) {
+    var f = rule && FACTORS[rule.factor];
+    if (!f) return "";
+    if (rule.op === "between") return f.label + "在 " + factorValue(rule.factor, rule.min) + " ～ " + factorValue(rule.factor, rule.max) + " 之间";
+    return f.label + (rule.op === "<=" ? "不高于 " : "不低于 ") + factorValue(rule.factor, rule.val);
+  }
+  var LAB_GATES = { G_NEFF: "样本够不够（同一周扎堆出现的只算一次）", G_OOS: "后四成时间的效果有没有比前六成差很多", G_DOF: "条件是不是堆得太多" };
+  function labRead(input) {
+    input = input || {};
+    var c = input.combo || null;
+    var asOf = isDate(input.barsAsOf) ? input.barsAsOf : "";
+    var now = num(input.nowMs);
+    var res = { status: "UNVERIFIED", light: "GREY", lightLabel: "未核验", headline: "统计引擎没有给出结果，未核验。", why: "", next: "回到第 ① 步，换一个战法。", step: 1, math: [], gates: [], stats: null, worst: "", hits: 0, dataNote: asOf ? "日线数据截至 " + asOf + " 收盘" + (now !== null && beijing(now).date !== asOf ? "，不是今天的实时盘面；命中名单按这一天的收盘价算。" : "。") : "日线数据日期未核验。" };
+    if (!c || !c.horizonStats || !c.overfit) return deepFreeze(res);
+    var s = c.horizonStats[LAB.HORIZON] || {};
+    var n = Math.round(num(s.n) || 0);
+    var win = num(s.winRate),
+      med = num(s.medianRet);
+    var ov = String(c.overfit.overall || "").toLowerCase();
+    res.hits = Array.isArray(c.liveHits) ? c.liveHits.length : 0;
+    res.gates = (c.overfit.gates || []).map(function (g) {
+      var st = String(g.status || "").toLowerCase();
+      return { id: String(g.id), title: LAB_GATES[g.id] || "统计检验", verdict: st === "green" ? "通过" : st === "yellow" ? "勉强" : "不通过", status: st, detail: String(g.detail || "") };
+    });
+    res.math = [
+      "最近 " + LAB.EMBARGO + " 个交易日的信号不进统计：它们的结果还没走完，算进去等于偷看未来。",
+      "信号第二天开盘价买入，T+1 之后才能卖。",
+      "每一笔来回扣 " + LAB.FRICTION + " 的佣金、印花税和滑点。",
+      "多试几组条件总会碰对一组：用降偏夏普率（Bailey DSR）扣掉这部分水分，现在是 " + (num(c.overfit.dsrPct) === null ? "未核验" : c.overfit.dsrPct + "%") + "。",
+    ];
+    if (!n || win === null || med === null) {
+      res.headline = "历史上没有出现过这组条件，没法统计，未核验。";
+      res.next = "回到第 ① 步，换一个战法，或者删掉几个条件。";
+      return deepFreeze(res);
+    }
+    res.status = "OK";
+    res.stats = { n: n, winRate: win, meanRet: num(s.meanRet), medianRet: med, payoff: num(s.payoff) };
+    res.headline = "过去" + (n < LAB.SMALL_N ? "只出现过 " : "出现 ") + n + " 次：信号第二天开盘买、拿 " + LAB.HORIZON + " 个交易日、来回扣 " + LAB.FRICTION + " 费用后，赚钱的占 " + win.toFixed(1) + "%，中位数 " + pc2(med) + "。";
+    if (num(s.maeP10) !== null) res.worst = "十次里最差的那一次，持有期间最多跌到 " + pc1(s.maeP10) + (num(s.maeP50) !== null ? "（一般情况 " + pc1(s.maeP50) + "）" : "") + "。";
+    var failed = res.gates.filter(function (g) { return g.status === "red"; });
+    var weak = res.gates.filter(function (g) { return g.status === "yellow"; });
+    var lose = win < LAB.WIN_RED || med <= 0;
+    if (ov === "red" || lose) {
+      res.light = "RED";
+      res.lightLabel = "红灯";
+      res.why = ov === "red" ? "防过拟合没通过：" + (failed.length ? failed.map(function (g) { return g.title; }).join("；") : "综合判定不通过") + "。" : "扣费后不赚钱：净胜率 " + win.toFixed(1) + "%，中位数 " + pc2(med) + "。";
+      res.next = "不要用这组条件下单。回到第 ① 步换一个战法，或者删掉几个条件。";
+      res.step = 1;
+      return deepFreeze(res);
+    }
+    var green = ov === "green" && win >= LAB.WIN_GREEN;
+    res.light = green ? "GREEN" : "YELLOW";
+    res.lightLabel = green ? "绿灯" : "黄灯";
+    res.why = green ? "三道防过拟合检验都通过，扣费后净胜率不低于 " + LAB.WIN_GREEN + "%。" : weak.length ? "有检验只是勉强通过：" + weak.map(function (g) { return g.title; }).join("；") + "。" : "扣费后净胜率 " + win.toFixed(1) + "%，不到 " + LAB.WIN_GREEN + "%。";
+    if (!res.hits) {
+      res.step = 2;
+      res.next = (asOf ? "按 " + asOf + " 的收盘数据，" : "") + "没有股票同时满足这几条；今天不用这个战法开仓。";
+    } else {
+      res.step = 3;
+      res.next = green ? "第 ③ 步：点下面命中的股票进图表，按图上的底线设好止损再下单。" : "只能小仓试：点命中的股票进图表，仓位用风控页上限的一半，跌破图上的底线就走。";
+    }
+    return deepFreeze(res);
+  }
   var THEME = { MAIN: 5, TRAPS: 3, MIN_BOARDS: 5, ZB_MIN: 2, ZB_RATE: 0.4, RISE_PCT: 1, CROWD_PCT: 90 };
   function boardKey(name) {
     return String(name || "").replace(/(行业|板块|概念|开发|Ⅱ|Ⅲ)$/g, "");
@@ -2128,7 +2230,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, elderNote: elderNote, plainZh: plainZh, auctionClock: auctionClock, auctionRead: auctionRead, catalystTags: catalystTags, auctionPlaybook: auctionPlaybook, premiumMeter: premiumMeter, marketTemperature: marketTemperature, transmission: transmission, themeBoard: themeBoard, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
+  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, elderNote: elderNote, plainZh: plainZh, auctionClock: auctionClock, auctionRead: auctionRead, catalystTags: catalystTags, auctionPlaybook: auctionPlaybook, premiumMeter: premiumMeter, marketTemperature: marketTemperature, transmission: transmission, themeBoard: themeBoard, labPreset: labPreset, factorPlain: factorPlain, factorValue: factorValue, rulePlain: rulePlain, labRead: labRead, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */

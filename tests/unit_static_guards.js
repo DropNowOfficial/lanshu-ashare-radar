@@ -137,4 +137,21 @@ for (const f of shipped) {
   const themes = desk.slice(desk.indexOf("var th = "));
   ok(themes.length > 2000 && /core\.themeBoard\(/.test(themes) && !/\b[0368]\d{5}\b/.test(themes) && !/BK\d{4}/.test(themes), "the themes renderer draws Kernel output only: no stock code, no board code literal");
 }
+// U13 · 量化因子三步向导：旧的 v340 实验台、写死的“今日(12-09)”和预设名里的胜率都已删除
+{
+  const html = read("index.html");
+  const view = html.slice(html.indexOf('id="viewQuantLab"'), html.indexOf('id="viewNews"'));
+  ok(view.length > 400 && ["gcLabSteps", "gcLabPick", "gcLabLight", "gcLabHits", "gcLabFactors", "gcLabAnalogs", "gcLabFormula"].every((id) => view.indexOf('id="' + id + '"') > 0), "the lab skeleton has the step bar, three steps and three drawers");
+  ok((view.match(/data-lab-step=/g) || []).length === 3 && /① 选战法/.test(view) && /② 看灯/.test(view) && /③ 进图表定止损/.test(view), "the three-step human bar is in the static markup");
+  ok(!/v340Knn|selNewFactorName|data-factor-preset|RSV20|Alpha|Qlib|github/i.test(view), "no jargon, code names or GitHub links in the lab's static markup");
+  const v340 = read("assets/v340_controller.js");
+  ok(!/v340Knn|data-factor-preset|data-knn-|sessionTrials|renderQuantLabView|scanCustomFactorCombo|matchHistoricalAnalogs/.test(v340), "the v340 controller no longer renders the lab");
+  ok(!/今日\(12-09\)|12-09/.test(v340), "no frozen 'today (12-09)' label");
+  const sq = read("assets/swing_quant_engine.js");
+  const presets = sq.slice(sq.indexOf("var FACTOR_COMBO_PRESETS"), sq.indexOf("function evalFactorRule"));
+  ok(presets.length > 300 && !/实测|胜率|name:/.test(presets), "engine presets are ids and rules only: no baked-in win-rate claim");
+  const labJs = read("assets/quant_lab.js");
+  ok(/core\.labRead\(/.test(labJs) && /scanCustomFactorCombo\(/.test(labJs) && !/20\d\d-\d\d-\d\d/.test(labJs) && !/["'][0368]\d{5}["']/.test(labJs), "the lab renderer draws engine + Kernel output only: no date and no stock code literal");
+  ok(!/winRate\s*[<>]=?\s*\d/.test(labJs) && !/GREEN"\s*:\s*"YELLOW/.test(labJs.replace(/read\.light === "GREEN" \|\| read\.light === "YELLOW"/, "")), "the light is decided in the Kernel, not in the renderer");
+}
 console.log("=== STATIC GUARD SUITE PASSED: " + n + " assertions ===");

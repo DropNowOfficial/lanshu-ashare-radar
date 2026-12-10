@@ -2411,6 +2411,7 @@
       "viewNews" === s.activeView && E(e),
       "viewMacroAuction" === s.activeView && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.render(),
       "viewThemes" === s.activeView && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderThemes(),
+      "viewQuantLab" === s.activeView && window.GuanChaoQuantLab && window.GuanChaoQuantLab.ensure(),
       (function (e) {
         const tbody = document.getElementById("portfolioTableBody"),
           simBox = document.getElementById("simTradeDrawer"),
@@ -2998,7 +2999,8 @@
       "viewScreener" === e && C(x()),
       "viewChart" === e && requestAnimationFrame(() => B(x())),
       "viewMacroAuction" === e && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.render(),
-      "viewThemes" === e && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderThemes());
+      "viewThemes" === e && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderThemes(),
+      "viewQuantLab" === e && window.GuanChaoQuantLab && window.GuanChaoQuantLab.render());
   }
   function z(e) {
     (e && resetShock(),
