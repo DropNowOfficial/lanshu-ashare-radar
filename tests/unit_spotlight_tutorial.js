@@ -123,4 +123,14 @@ ok(T.isTypingTarget({ tagName: "DIV", isContentEditable: true }), "contenteditab
 ok(!T.isTypingTarget({ tagName: "BUTTON" }) && !T.isTypingTarget(null), "buttons are not typing targets");
 ok(T.MASK_COLOR === "rgba(10, 14, 20, 0.74)", "mask colour per spec");
 
+// 简洁布局会把部分控件收起：找高亮目标时先问外壳（它负责展开或给出替身），没有外壳就直接查 DOM
+{
+  const fakeDoc = { querySelector: (sel) => ({ via: "doc", sel }) };
+  ok(T.findTarget(fakeDoc, {}, "#a").via === "doc", "no shell → plain querySelector");
+  ok(T.findTarget(fakeDoc, { GuanChaoShell: { resolveTarget: (sel) => ({ via: "shell", sel }) } }, "#a").via === "shell", "shell resolver is asked first");
+  ok(T.findTarget(fakeDoc, { GuanChaoShell: { resolveTarget: () => null } }, "#a") === null, "shell may answer: nothing to show");
+  ok(T.findTarget(fakeDoc, { GuanChaoShell: { resolveTarget: () => { throw new Error("x"); } } }, "#a").via === "doc", "a throwing resolver falls back to the DOM");
+  ok(T.findTarget(null, {}, "#a") === null, "no document → null");
+}
+
 console.log("=== SPOTLIGHT TUTORIAL SUITE PASSED: " + n + " assertions ===");

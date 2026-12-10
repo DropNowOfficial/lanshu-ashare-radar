@@ -210,28 +210,63 @@
             : Math.round(e).toString(),
     m = (e) => (e > 1e-4 ? "up" : e < -1e-4 ? "down" : "muted");
   function getPortfolioApiEndpoints(acct) {
-    const q = `account=${encodeURIComponent(acct)}`,
-      fb = `https://lanshu-ashare-radar.alainakyol468.workers.dev/api/portfolio?${q}`;
-    if ("undefined" != typeof window && window.location && /^https?:$/.test(window.location.protocol)) {
-      const h = window.location.hostname || "";
-      if (h.endsWith(".pages.dev") || h.endsWith(".workers.dev") || h.includes("lanshu"))
-        return [`${window.location.origin}/api/portfolio?${q}`, fb];
-    }
-    return [fb];
+    return LG.portfolioEndpoints("undefined" != typeof window ? window.location : null, acct);
   }
   async function fetchPortfolioApi(acct, init) {
     const eps = getPortfolioApiEndpoints(acct);
-    let lastErr = null;
-    for (const url of eps) {
-      try {
-        const r = await fetch(url, init);
-        if (r.ok) return r;
-        lastErr = new Error("http_" + r.status);
-      } catch (err) {
-        lastErr = err;
-      }
+    let pin = "";
+    try {
+      pin = localStorage.getItem(PIN_KEY) || "";
+    } catch (_e) {}
+    // 备用域名只在主域名连不上（网络错误 / 5xx）时才试；云端明确拒绝（冲突、口令、防空覆盖、超限）原样抛出
+    return LG.fetchWithFailover(eps, LG.withWritePin(init, pin), (u, i) => fetch(u, i));
+  }
+  const PIN_KEY = "guanchao_admin_pin_v1",
+    CONFLICT_KEY = "guanchao_conflict_backup_v1";
+  function conflictDraft() {
+    try {
+      return LG.parseConflictBackup(localStorage.getItem(CONFLICT_KEY), s.accountKey);
+    } catch (_e) {
+      return null;
     }
-    throw lastErr || new Error("sync_failed");
+  }
+  function refreshConflictBtn() {
+    const b = document.getElementById("btnRestoreConflict");
+    if (!b) return;
+    const d = conflictDraft();
+    b.hidden = !d;
+    d && (b.title = LG.describeConflictBackup(d));
+  }
+  function snapshotAsDraft() {
+    return LG.buildConflictBackup({
+      account: s.accountKey,
+      holdings: s.holdings,
+      stars: Array.from(s.stars),
+      v10: window.GuanChaoV10 && window.GuanChaoV10.getState ? window.GuanChaoV10.getState() : null,
+    });
+  }
+  function restoreConflictDraft() {
+    const d = conflictDraft();
+    if (!d) return void refreshConflictBtn();
+    if (
+      !window.confirm(
+        "上次冲突时没传上去的草稿：" +
+          LG.describeConflictBackup(d) +
+          "。\n\n恢复后，当前账本会换成这份草稿并上传云端；现在的内容会先另存为新的草稿，可以再点一次换回来。\n\n确定恢复吗？",
+      )
+    )
+      return;
+    const cur = snapshotAsDraft();
+    ((s.holdings = d.holdings.map(LG.normalizeHoldingRecord).filter(Boolean)),
+      (s.stars = new Set(d.stars)),
+      d.v10 && window.GuanChaoV10 && window.GuanChaoV10.restoreDraft && window.GuanChaoV10.restoreDraft(d.v10));
+    let kept = !0;
+    try {
+      localStorage.setItem(CONFLICT_KEY, JSON.stringify(cur));
+    } catch (_e) {
+      kept = !1;
+    }
+    (refreshConflictBtn(), A(), u(!1), i(kept ? "已恢复冲突草稿并开始上传；恢复前的内容已另存，可再点一次换回。" : "已恢复冲突草稿并开始上传。本机存储已满，恢复前的内容没能另存。"));
   }
   async function uNow(e) {
     const t = document.getElementById("cloudSyncStatus"),
@@ -279,12 +314,42 @@
     } catch (n) {
       if ("http_412" === String((n && n.message) || "")) {
         // 版本冲突：本机这次改动另存为冲突备份，然后载入云端最新账本
+        let drafted = !0;
         try {
-          localStorage.setItem("guanchao_conflict_backup_v1", JSON.stringify({ at: new Date().toISOString(), account: s.accountKey, holdings: s.holdings, stars: Array.from(s.stars) }));
-        } catch (_e) {}
+          localStorage.setItem(CONFLICT_KEY, JSON.stringify(snapshotAsDraft()));
+        } catch (_e) {
+          drafted = !1;
+        }
         t && ((t.textContent = "● 云端已被其他设备更新 · 已重新载入"), t.classList.remove("syncing"));
-        i("这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突备份。");
-        return void (await p(!1));
+        i(
+          drafted
+            ? "这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突草稿（持仓页可恢复）。"
+            : "这个账本刚在另一台设备上更新过：已载入云端最新版本。本机这次的改动没有上传，而且本机存储已满，草稿也没能存下，需要重新录入。",
+        );
+        return void (await p(!1), refreshConflictBtn());
+      }
+      if ("http_401" === String((n && n.message) || "")) {
+        // 云端开启了写入口令：问一次，记在本机；取消就只保存在本机
+        t && ((t.textContent = "● 云端需要写入口令 · 仅保存在本机"), t.classList.remove("syncing"));
+        if (!e || !s.pinAsked) {
+          s.pinAsked = !0;
+          const pin = window.prompt("这个云端账本开启了写入口令。输入后本机会记住；点取消则这次改动只保存在本机。", "");
+          const np = LG.normalizePin(pin);
+          if (np) {
+            try {
+              localStorage.setItem(PIN_KEY, np);
+            } catch (_e) {}
+            return void (await uNow(e));
+          }
+          if (pin && pin.trim()) {
+            // 中文、空格之类放不进请求头：不保存，也不拿去试
+            try {
+              localStorage.removeItem(PIN_KEY);
+            } catch (_e) {}
+            return void i("口令只能用英文字母、数字和常见符号（不含空格），刚才输入的没有保存。这次改动只保存在本机，可点「同步」重新输入。");
+          }
+        }
+        return void (e || i("云端需要写入口令，这次改动只保存在本机。"));
       }
       const refused = /^http_(409|413)$/.test(String((n && n.message) || ""));
       (t && ((t.textContent = refused ? "● 云端未接受这次保存 · 仅保存在本机" : "● 本地自动记忆已保存"), t.classList.remove("syncing")),
@@ -324,6 +389,7 @@
       (o && ((o.textContent = "● 本地自动记忆生效中"), o.classList.remove("syncing")),
         e && i("当前使用本地持久记忆库（金螳螂 2,000股 + 许继电气 300股3笔明细 已就绪）。"));
     }
+    refreshConflictBtn();
   }
   function g(e, t) {
     for (let n = 0; n < e.length; n++) {
@@ -1051,12 +1117,17 @@
               o = mt ? mt.marketValueYuan : px * t.shares,
               costShow = mt && null !== mt.mwaCostYuan ? mt.mwaCostYuan : t.cost,
               beShow = mt && null !== mt.breakEvenYuan ? mt.breakEvenYuan : +(t.cost * 1.002).toFixed(2),
-              i = n ? Math.max(0.935 * n.px, 0.98 * n.simMa20) : +(0.935 * px).toFixed(2),
+              sqg = window.SwingQuantEngine && window.SwingQuantEngine.guardPriceFor,
+              adv = (window.LanShuRegimeAdvisor && window.LanShuRegimeAdvisor.STOCK_ADVISORY) || {},
+              gp = n && sqg ? sqg(n, s.data.stock_bars[t.code] || [], t, adv[t.code] || null) : null,
+              i = null != gp ? gp : n ? Math.max(0.935 * n.px, 0.98 * n.simMa20) : +(0.935 * px).toFixed(2),
               d = a >= 0,
               m =
-                n && n.allSix
-                  ? `趋势健康向上（已站稳5日与20日均线），安心持有；整笔卖出保本价为 ${l(beShow)} 元，若日后跌破保护价 ${l(i)} 元再减仓保护本金。`
-                  : `今日走势平稳修复中，现价高于安心保护价 ${l(i)} 元，整笔卖出保本价 ${l(beShow)} 元，不用急着频繁买卖，耐心持有观察。`;
+                px < i
+                  ? `现价已经低于安心保护价 ${l(i)} 元。按计划只看收盘：收盘仍在这条线下方，就减仓保护本金，不要硬扛。`
+                  : n && n.allSix
+                    ? `趋势健康向上（已站稳5日与20日均线），安心持有；整笔卖出保本价为 ${l(beShow)} 元，若日后跌破保护价 ${l(i)} 元再减仓保护本金。`
+                    : `今日走势平稳修复中，现价高于安心保护价 ${l(i)} 元，整笔卖出保本价 ${l(beShow)} 元，不用急着频繁买卖，耐心持有观察。`;
             return `<div class="elder-card">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n      </div>`;
           })
           .join("")));
@@ -2085,11 +2156,9 @@
             }
             const se = S ? M + I : w ? k + E : f + b;
             ((e.fillStyle = o.cMuted), (e.font = '10px "JetBrains Mono", Consolas, monospace'), (e.textAlign = "center"));
-            const ae = Math.min(5, i.length);
-            for (let t = 0; t < ae; t++) {
-              const s = 1 === ae ? 0 : Math.round((t / (ae - 1)) * (i.length - 1));
+            GCC.axisLabelIndexes(i.length, i.length > 1 ? J(i.length - 1) - J(0) : 0, 64).forEach((s) => {
               e.fillText(i[s].d.slice(2), J(s), n - 7);
-            }
+            });
             if (tac) {
               const t = GCC.splitByRange(tac.lines, D, j, a.px);
               GCC.runLayers(
@@ -2400,16 +2469,24 @@
       k(e),
       (function (e) {
         const t = [];
+        // 止损一律取交易计划里的那条线（与图上、卡片上一致）；K 线不够算计划时才退回旧规则
+        const barsAll = (s.data && s.data.stock_bars) || {},
+          sqg = window.SwingQuantEngine && window.SwingQuantEngine.guardPriceFor,
+          advAll = (window.LanShuRegimeAdvisor && window.LanShuRegimeAdvisor.STOCK_ADVISORY) || {},
+          planStop = (stk, hold) => {
+            const v = sqg ? sqg(stk, barsAll[stk.code] || [], hold || null, advAll[stk.code] || null) : null;
+            return null != v ? v : Math.max(0.935 * stk.px, 0.98 * stk.simMa20);
+          };
         s.holdings.forEach((n) => {
           const s = e.stocks.find((e) => e.code === n.code);
           if (!s) return;
-          const a = Math.max(0.935 * s.px, 0.98 * s.simMa20),
+          const a = planStop(s, n),
             o = +(s.px * n.shares).toFixed(2);
           t.push({
             type: s.allSix ? "buy" : s.px < a ? "trap" : "news",
             tag: "记忆持仓",
             code: s.code,
-            text: `${s.name}(${s.code}) 持${n.shares}股(市值¥${r(o, 0)}) · 现价${l(s.px)}(${c(s.ret1)}) · ${s.simLabel} · 止损${l(a)}`,
+            text: `${s.name}(${s.code}) 持${n.shares}股(市值¥${r(o, 0)}) · 现价${l(s.px)}(${c(s.ret1)}) · ${s.simLabel} · 止损${l(planStop(s, n))}`,
           });
         });
         const n = e.stocks.filter((e) => e.allSix && !s.holdings.some((t) => t.code === e.code)),
@@ -2420,7 +2497,7 @@
             type: "buy",
             tag: "6/6买点",
             code: e.code,
-            text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · RSI14 ${l(e.rsi14, 1)} · Q${e.qScore}分 · 止损 ${l(Math.max(0.935 * e.px, 0.98 * e.simMa20))}`,
+            text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · RSI14 ${l(e.rsi14, 1)} · Q${e.qScore}分 · 止损 ${l(planStop(e, null))}`,
           }),
         ),
           a.forEach((e) =>
@@ -3369,6 +3446,10 @@
               A(),
               i(s.feeConfig.waiveMin5 ? "已开启免5计价模式（按实际佣金比例计收）。" : "已切换为标准A股5元最低佣金计价模式。"));
           }),
+          (() => {
+            const rcb = document.getElementById("btnRestoreConflict");
+            (rcb && rcb.addEventListener("click", restoreConflictDraft), refreshConflictBtn());
+          })(),
           document.getElementById("btnSettleT1All").addEventListener("click", () => {
             if (!LG) return;
             ((s.holdings = s.holdings.map((h) => LG.settleHoldingT1(h))),

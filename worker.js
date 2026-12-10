@@ -2,7 +2,7 @@ const VERSION = "4.1.0";
 const CORS_HEADERS = {
 "Access-Control-Allow-Origin": "*",
 "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
-"Access-Control-Allow-Headers": "Content-Type, Accept, If-Match",
+"Access-Control-Allow-Headers": "Content-Type, Accept, If-Match, X-GuanChao-Pin",
 "Access-Control-Max-Age": "86400"
 };
 function jsonResponse(payload, status = 200, extraHeaders = {}) {
@@ -476,6 +476,25 @@ return jsonResponse(
 return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) }, 502);
 }
 }
+// 写入口令：只有在环境里配置了 ADMIN_PIN 才生效；没配就和以前一样开放写入。读取始终开放。
+function writeLockOn(env) {
+return Boolean(env && typeof env.ADMIN_PIN === "string" && env.ADMIN_PIN.length > 0);
+}
+function safeEqual(a, b) {
+a = String(a);
+b = String(b);
+let diff = a.length ^ b.length;
+const n = Math.max(a.length, b.length);
+for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+return diff === 0;
+}
+function checkWritePin(request, env) {
+if (!writeLockOn(env)) return null;
+const got = request.headers.get("X-GuanChao-Pin");
+if (!got) return jsonResponse({ ok: false, error: "pin_required", hint: "这个部署开启了写入口令，保存持仓需要带 X-GuanChao-Pin" }, 401);
+if (!safeEqual(got, env.ADMIN_PIN)) return jsonResponse({ ok: false, error: "pin_invalid" }, 401);
+return null;
+}
 async function handlePortfolioApi(request, url, env) {
 const acct = sanitizeAccountKey(url.searchParams.get("account"));
 const primaryKey = "acct:" + acct;
@@ -499,6 +518,8 @@ return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }
 }
 }
 if (request.method === "POST" || request.method === "PUT") {
+const denied = checkWritePin(request, env);
+if (denied) return denied;
 let body = null;
 try {
 body = await request.json();
@@ -954,18 +975,81 @@ if (isIsoDate(parts[0]) && Number.isFinite(amt) && amt > 0) out.set(parts[0], am
 });
 return out;
 }
+// 东方财富在边缘常被拒；这时用「行业 ETF 成交量 / 沪深两市成交量」做代理口径。
+// ETF 代码凭记忆写死是不可靠的：每次都核对行情返回的简称里含有期望的关键词，对不上就拒绝出数。
+const CROWD_PROXIES = [
+{ keys: ["半导体", "芯片", "集成电路"], sym: "sh512480", expect: "半导体" },
+{ keys: ["证券", "券商"], sym: "sh512880", expect: "证券" },
+{ keys: ["医药", "制药", "生物制品", "中药"], sym: "sh512010", expect: "医药" },
+{ keys: ["白酒", "酿酒", "酒类"], sym: "sh512690", expect: "酒" },
+{ keys: ["银行"], sym: "sh512800", expect: "银行" },
+{ keys: ["红利"], sym: "sh510880", expect: "红利" },
+{ keys: ["军工", "国防", "航天", "航空装备"], sym: "sh512660", expect: "军工" },
+{ keys: ["煤炭"], sym: "sh515220", expect: "煤炭" }
+];
+function crowdProxyFor(name) {
+const n = String(name || "");
+if (!n) return null;
+return CROWD_PROXIES.find((p) => p.keys.some((k) => n.indexOf(k) >= 0)) || null;
+}
+async function tencentDailyVolumes(sym, lmt) {
+const r = await fetchWithTimeout("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + sym + ",day,,," + lmt + ",", {}, 6000);
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+const j = await r.json();
+const node = j && j.data && j.data[sym];
+const rows = (node && (node.day || node.qfqday)) || [];
+const vols = new Map();
+parseTencentKlineRows(rows).forEach((b) => {
+if (isIsoDate(b.d) && Number.isFinite(b.v) && b.v > 0) vols.set(b.d, b.v);
+});
+if (!vols.size) throw new Error("empty_payload");
+const qt = node && node.qt && node.qt[sym];
+return { vols, name: Array.isArray(qt) && typeof qt[1] === "string" && qt[1] ? qt[1] : null };
+}
+async function crowdingViaEtf(boardName, proxy) {
+const [etf, sh, sz] = await Promise.all([tencentDailyVolumes(proxy.sym, 61), tencentDailyVolumes("sh000001", 61), tencentDailyVolumes("sz399001", 61)]);
+// 代码是写死的：行情没带简称就无法确认这只 ETF 还是不是想要的那只，一律不出数
+if (!etf.name) throw new Error("proxy_name_unverified");
+if (etf.name.indexOf(proxy.expect) < 0) throw new Error("proxy_name_mismatch");
+const dates = Array.from(etf.vols.keys()).filter((d) => sh.vols.has(d) && sz.vols.has(d)).sort();
+if (!dates.length) throw new Error("no_overlapping_dates");
+const shares = dates.map((d) => ({ d, share: etf.vols.get(d) / (sh.vols.get(d) + sz.vols.get(d)) }));
+const last = shares[shares.length - 1];
+return {
+ok: true, mode: "etf_proxy", name: boardName, asOf: new Date().toISOString(), lastDate: last.d,
+shareToday: last.share, shareHistory: shares.slice(0, -1).slice(-60).map((x) => x.share),
+basis: "volume", source: "tencent_fqkline",
+proxy: { symbol: proxy.sym, name: etf.name, nameVerified: true },
+note: "代理口径：用行业 ETF 的成交量占沪深两市成交量的比例近似板块热度，不是板块全部成份股的成交额占比。"
+};
+}
 async function handleBoardCrowding(url) {
 const code = String(url.searchParams.get("code") || "").toUpperCase();
-if (!/^BK\d{4}$/.test(code)) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+const name = String(url.searchParams.get("name") || "").slice(0, 24);
+const isBk = /^BK\d{4}$/.test(code);
+if (!isBk && !name) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+const fail = (err, status) => jsonResponse({ ok: false, code: code || null, name: name || null, shareToday: null, shareHistory: [], error: String(err && err.message ? err.message : err) }, status);
+let emErr = null;
+if (isBk) {
 try {
 const [board, sh, sz] = await Promise.all([emDailyAmounts("90." + code, 61), emDailyAmounts("1.000001", 61), emDailyAmounts("0.399001", 61)]);
 const dates = Array.from(board.keys()).filter((d) => sh.has(d) && sz.has(d)).sort();
 if (!dates.length) throw new Error("no_overlapping_dates");
 const shares = dates.map((d) => ({ d, share: board.get(d) / (sh.get(d) + sz.get(d)) }));
 const last = shares[shares.length - 1];
-return jsonResponse({ ok: true, code, asOf: new Date().toISOString(), lastDate: last.d, shareToday: last.share, shareHistory: shares.slice(0, -1).slice(-60).map((x) => x.share), source: "eastmoney_kline" }, 200, { "Cache-Control": "public, max-age=300" });
+return jsonResponse({ ok: true, code, mode: "board_amount", basis: "amount", asOf: new Date().toISOString(), lastDate: last.d, shareToday: last.share, shareHistory: shares.slice(0, -1).slice(-60).map((x) => x.share), source: "eastmoney_kline" }, 200, { "Cache-Control": "public, max-age=300" });
 } catch (e) {
-return jsonResponse({ ok: false, code, shareToday: null, shareHistory: [], error: String(e && e.message ? e.message : e) }, 502);
+emErr = e;
+}
+}
+const proxy = crowdProxyFor(name);
+if (!proxy) return emErr ? fail(emErr, 502) : fail("no_proxy_for_board", 404);
+try {
+const payload = await crowdingViaEtf(name, proxy);
+if (code) payload.code = code;
+return jsonResponse(payload, 200, { "Cache-Control": "public, max-age=600" });
+} catch (e) {
+return fail(e, 502);
 }
 }
 async function handleDeals(url) {
@@ -1066,6 +1150,7 @@ version: VERSION,
 refreshDefaultMs: 1000,
 defaultPollMs: 1000,
 kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
+writeLock: writeLockOn(env),
 assetsBound: Boolean(env && env.ASSETS),
 symbolResolver: GuanChaoSymbols.VERSION,
 podSchema: POD_SWING + "|" + POD_VALUE,

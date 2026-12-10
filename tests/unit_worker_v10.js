@@ -355,6 +355,96 @@ async function run() {
     const after = b.kv.get("eod:sh600176");
     ok(after && JSON.parse(after).lastBarDate === "2026-12-08", "after-close cron archives today's settled bar");
   }
+  // ---------- 9) 拥挤度的 ETF 代理口径：东方财富在边缘被拒时，用腾讯日线的行业 ETF 成交量占两市比例 ----------
+  {
+    const env = makeEnv().env;
+    let tencent = "ok";
+    let etfName = "半导体ETF";
+    const rows = (vs) => vs.map((v, i) => ["2026-12-0" + (i + 1), "1", "1", "1", "1", String(v)]);
+    global.fetch = async (u) => {
+      const s2 = String(u);
+      if (/eastmoney\.com/.test(s2)) return new Response("x", { status: 502 });
+      const m = s2.match(/fqkline\/get\?param=([a-z]{2}\d{6}),day,,,(\d+),/);
+      if (!/web\.ifzq\.gtimg\.cn/.test(s2) || !m) return new Response("{}", { status: 404 });
+      if (tencent === "down") return new Response("x", { status: 500 });
+      const sym = m[1];
+      const vs = sym === "sh512480" ? [10, 20, 30, 45] : sym === "sh000001" ? [60, 60, 60, 60] : sym === "sz399001" ? [40, 40, 40, 30] : null;
+      if (!vs) return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+      const node = { day: rows(vs) };
+      if (sym === "sh512480") { node.qt = {}; node.qt[sym] = ["1", etfName, "512480"]; }
+      // 指数多给一天，验证只取三条序列共有的日期
+      if (sym === "sh000001") node.day.push(["2026-12-05", "1", "1", "1", "1", "999"]);
+      const data = {}; data[sym] = node;
+      return new Response(JSON.stringify({ code: 0, data }), { status: 200 });
+    };
+    let r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
+    let j = await J(r);
+    ok(r.status === 200 && j.ok === true && j.mode === "etf_proxy" && j.source === "tencent_fqkline" && j.basis === "volume", "ETF proxy path answers with its own mode, source and basis");
+    eq(j.proxy, { symbol: "sh512480", name: "半导体ETF", nameVerified: true }, "proxy ETF is named and its name was checked against the quote");
+    ok(j.lastDate === "2026-12-04" && Math.abs(j.shareToday - 0.5) < 1e-9, "today's share = ETF volume / (SH + SZ volume) on the last common date");
+    eq(j.shareHistory.map((x) => +x.toFixed(2)), [0.1, 0.2, 0.3], "history excludes today");
+    ok(typeof j.note === "string" && /ETF/.test(j.note) && /代理/.test(j.note), "response says plainly that this is an ETF proxy, not the board's own turnover");
+    r = await handler.fetch(req("/api/boards/crowding?code=new_bdt&name=" + encodeURIComponent("半导体及元件")), env);
+    ok((await J(r)).proxy.symbol === "sh512480", "board names are matched by keyword; a non-BK code is fine when a name is given");
+    r = await handler.fetch(req("/api/boards/crowding?code=BK1036&name=" + encodeURIComponent("半导体")), env);
+    j = await J(r);
+    ok(j.ok === true && j.mode === "etf_proxy", "BK code: Eastmoney refused → falls back to the ETF proxy when the board name maps to one");
+    r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("酒店餐饮")), env);
+    j = await J(r);
+    ok(r.status === 404 && j.ok === false && j.error === "no_proxy_for_board" && j.shareToday === null, "a hotel board is not mapped to the liquor ETF; unmapped boards get 404 and nulls");
+    etfName = "某某债券ETF";
+    r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
+    j = await J(r);
+    ok(r.status === 502 && j.ok === false && j.error === "proxy_name_mismatch" && j.shareToday === null && j.shareHistory.length === 0, "quote name does not match the expected ETF → refuse instead of serving a mislabeled series");
+    // 行情里没带简称：没法确认这只 ETF 就是想要的那只，同样不出数
+    etfName = "";
+    r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
+    j = await J(r);
+    ok(r.status === 502 && j.ok === false && j.error === "proxy_name_unverified" && j.shareToday === null, "no name in the quote → refuse (got " + r.status + " " + j.error + ")");
+    // 「食品饮料」不等于白酒：不拿酒 ETF 去代表
+    r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("食品饮料")), env);
+    j = await J(r);
+    ok(r.status === 404 && j.error === "no_proxy_for_board", "食品饮料 has no proxy (got " + r.status + ")");
+    etfName = "半导体ETF";
+    tencent = "down";
+    r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
+    j = await J(r);
+    ok(r.status === 502 && j.ok === false && j.shareToday === null && j.shareHistory.length === 0, "Tencent down → 502 with nulls, nothing made up");
+    r = await handler.fetch(req("/api/boards/crowding"), env);
+    ok(r.status === 400, "neither code nor name → 400");
+  }
+  // ---------- 10) 写入口令：设置了 ADMIN_PIN 才生效；读取始终开放 ----------
+  {
+    const open = makeEnv();
+    let h = await J(await handler.fetch(req("/api/health"), open.env));
+    ok(h.writeLock === false, "no ADMIN_PIN → health reports the write lock as off");
+    const locked = makeEnv();
+    locked.env.ADMIN_PIN = "tide-7391-pin";
+    h = await J(await handler.fetch(req("/api/health"), locked.env));
+    ok(h.writeLock === true && JSON.stringify(h).indexOf("tide-7391-pin") < 0, "ADMIN_PIN set → health says locked and never echoes the PIN");
+    const body = { holdings: [{ code: "600176", name: "中国巨石", shares: 100, cost: 12.3 }], confirmEmpty: false };
+    const withPin = (pin, method) => req("/api/portfolio?account=pin-test", { method: method || "POST", headers: Object.assign({ "content-type": "application/json" }, pin == null ? {} : { "X-GuanChao-Pin": pin }), body: JSON.stringify(body) });
+    let r = await handler.fetch(withPin(null), locked.env);
+    let j = await J(r);
+    ok(r.status === 401 && j.ok === false && j.error === "pin_required", "locked: POST without the header → 401 pin_required");
+    r = await handler.fetch(withPin("wrong"), locked.env);
+    ok(r.status === 401 && (await J(r)).error === "pin_invalid", "locked: wrong PIN → 401 pin_invalid");
+    r = await handler.fetch(withPin("tide-7391-pin1"), locked.env);
+    ok(r.status === 401, "locked: a longer string that starts with the PIN is still wrong");
+    r = await handler.fetch(withPin("wrong", "PUT"), locked.env);
+    ok(r.status === 401, "locked: PUT is guarded too");
+    ok(!locked.kv.has("acct:pin-test"), "rejected writes leave KV untouched");
+    r = await handler.fetch(req("/api/portfolio?account=lanshu-master"), locked.env);
+    j = await J(r);
+    ok(r.status === 200 && Array.isArray(j.holdings), "locked: reading stays open without a PIN");
+    r = await handler.fetch(withPin("tide-7391-pin"), locked.env);
+    j = await J(r);
+    ok(r.status === 200 && j.ok !== false && JSON.parse(locked.kv.get("acct:pin-test")).holdings.length === 1, "locked: correct PIN → saved");
+    r = await handler.fetch(req("/api/portfolio?account=pin-test", { method: "OPTIONS" }), locked.env);
+    ok(/X-GuanChao-Pin/i.test(r.headers.get("Access-Control-Allow-Headers") || ""), "CORS preflight allows the PIN header (the backup domain is cross-origin)");
+    r = await handler.fetch(withPin(null), open.env);
+    ok(r.status === 200, "unlocked deployments keep accepting writes without a PIN");
+  }
   global.fetch = origFetch;
   console.log(`=== WORKER V10 SUITE PASSED: ${passed} assertions ===`);
 }

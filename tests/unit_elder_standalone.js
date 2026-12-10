@@ -338,7 +338,7 @@ async function run() {
   const RA = engineCtx.window.LanShuRegimeAdvisor;
   snap.holdings.forEach((h, i) => {
     const bars = ds.stock_bars[h.code];
-    const plan = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === h.code), bars, { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost }, RA.STOCK_ADVISORY[h.code]);
+    const plan = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === h.code), bars, { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost }, RA.STOCK_ADVISORY[h.code], { mode: "SWING" });
     const wantUp = plan.state === "ROLLOVER_DEFENSE" ? plan.reboundTrimLow : plan.t1TrimLow;
     ok(h.plan && h.plan.stop === plan.hardStop, `${h.code} embeds the engine hardStop ${plan.hardStop}`);
     eq(h.plan.t1TrimLow, plan.t1TrimLow, `${h.code} embeds the engine t1TrimLow`);
@@ -349,8 +349,8 @@ async function run() {
     ok(/^\d{4}-\d{2}-\d{2}$/.test(h.plan.asOf), `${h.code} as-of date is an ISO date`);
     ok(html.indexOf('id="h' + i + '-stale"') > 0, `${h.code} has a slot to say the reminder went stale`);
   });
-  eq(snap.holdings[0].plan.stop, 4.39, "金螳螂 stop level matches the v4.0 tactical line (4.39)");
-  eq(snap.holdings[1].plan.stop, 25.37, "许继电气 stop level matches the v4.0 tactical line (25.37)");
+  eq(snap.holdings[0].plan.stop, 4.17, "金螳螂 stop follows the swing cadence: 7% below the 4.48 cost");
+  eq(snap.holdings[1].plan.stop, 24.45, "许继电气 stop follows the swing cadence: 7% below the 26.29 cost");
   eq(snap.holdings[0].chips.length + snap.holdings[1].chips.length, 0, "neither real position carries a regulatory chip");
   ok(!/<li class="chip /.test(html), "default build renders no risk chip");
 
@@ -578,7 +578,7 @@ async function run() {
   eq(env.text("h0-mv"), "8,840.00 元", "金螳螂 market value = 2,000 × 4.42");
   eq(env.text("h0-pnl"), "亏 120.00 元（-1.34%）", "金螳螂 P&L = 2,000 × (4.42 − 4.48) exactly");
   ok(/\bdown\b/.test(env.el("h0-pnl").className), "a loss is green");
-  eq(env.text("h0-say"), "今天跌得比较多，没有到需要处理的价格。", "金螳螂 plain-language status (4.42 is above the 4.39 stop)");
+  eq(env.text("h0-say"), "今天跌得比较多，没有到需要处理的价格。", "金螳螂 plain-language status (4.42 is above the 4.17 stop)");
 
   eq(env.text("h1-px"), "26.25", "许继电气 price");
   eq(env.text("h1-chg"), "今天涨 0.08 元（+0.31%）", "许继电气 change in 元 and %");
@@ -786,10 +786,10 @@ async function run() {
 
   // 触发提醒价
   const envStop = makeEnv(html, { now: T_CLOSE });
-  envStop.deliver({ sz002081: LINE_JTL.replace("~4.42~", "~4.38~"), sz000400: LINE_XJ.replace("~26.25~", "~26.55~"), sh000001: LINE_SSE });
-  eq(envStop.text("h0-say"), "今天跌得比较多，已经跌到 4.39 元以下了，请告诉家里人。", "price under the stop level asks to tell the family");
+  envStop.deliver({ sz002081: LINE_JTL.replace("~4.42~", "~4.15~"), sz000400: LINE_XJ.replace("~26.25~", "~29.20~"), sh000001: LINE_SSE });
+  eq(envStop.text("h0-say"), "今天跌停了，已经跌到 4.17 元以下了，请告诉家里人。", "price under the stop level asks to tell the family");
   ok(/\bdanger\b/.test(envStop.el("h0-say").className), "…with the danger tone");
-  eq(envStop.text("h1-say"), "今天小涨，已经涨到 26.51 元以上了，可以告诉家里人。", "price over the upper level says so");
+  eq(envStop.text("h1-say"), "今天涨停了，已经涨到 29.11 元以上了，可以告诉家里人。", "price over the upper level says so");
   ok(/\bwarn\b/.test(envStop.el("h1-say").className), "…with the amber tone");
   ok(envStop.el("h0-stale").hidden === true, "fresh reminder: no staleness note");
   // 跌停 / 涨停
@@ -1177,6 +1177,8 @@ async function playwrightSmoke(tmp, mod, files) {
       eq(await on.page.textContent("#h0-pnl"), "亏 120.00 元（-1.78%）", `${tag} live: edit recomputes P&L in a real browser`);
       const stored = await on.page.evaluate(() => { try { return localStorage.getItem("guanchao_elder_holdings_v1"); } catch (e) { return "ERR " + e.message; } });
       ok(stored && JSON.parse(stored).edits["002081"].shares === 1500, `${tag} live: edit is in localStorage on file://`);
+      // file:// 下 localStorage 落盘是异步的，保存后立刻重载偶尔会读到旧值；真人不会在毫秒内重载
+      await on.page.waitForTimeout(400);
       await on.page.reload();
       eq(await on.page.textContent("#h0-shares"), "1,500 股", `${tag} live: edit survives a real reload`);
       await on.page.click("#gc-reset");

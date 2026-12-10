@@ -64,6 +64,33 @@
     const pct = Math.round((le / xs.length) * 100);
     return { pct, warn: pct > 90, sample: xs.length, text: "近 " + xs.length + " 日成交占比分位 " + pct + "%" + (pct > 90 ? " · 高于 90%，拥挤" : "") };
   }
+  /* 拥挤度单元格文案：代理口径必须写明用的是哪只 ETF */
+  function crowdingLabel(resp) {
+    const r = resp || {};
+    const out = crowdingPercentile(r.shareHistory, r.shareToday);
+    if (r.mode === "etf_proxy") {
+      const p = r.proxy || {};
+      const code = String(p.symbol || "").replace(/^[a-z]{2}/, "");
+      out.proxy = p;
+      out.text += "（ETF 口径：" + (p.nameVerified && p.name ? p.name + " " : "") + code + (p.nameVerified ? "" : "，名称未核对") + "）";
+    }
+    return out;
+  }
+  function crowdingError(err) {
+    const e = String(err && err.message ? err.message : err || "");
+    const why = e === "no_proxy_for_board" ? "没有对应的行业 ETF 可代理" : e === "proxy_name_mismatch" ? "ETF 名称对不上，未出数" : e === "proxy_name_unverified" ? "行情没带 ETF 简称，无法核对，未出数" : "取数失败";
+    return { pct: null, warn: null, text: "拥挤度 " + DASH + "（" + why + "）" };
+  }
+  /* 冲突草稿恢复：只换会上云的三样（档案、价值契约、底盘登记），本地手填项不动 */
+  function restoreDraft(st, draft) {
+    const out = Object.assign({}, st);
+    const d = draft && typeof draft === "object" ? draft : null;
+    if (!d) return out;
+    if (d.profile && typeof d.profile === "object") out.profile = OS.normalizeProfile(Object.assign({}, st.profile, d.profile));
+    if (Array.isArray(d.valueContracts)) out.valueContracts = d.valueContracts.slice();
+    if (Array.isArray(d.floorHoldings)) out.floorHoldings = d.floorHoldings.slice();
+    return out;
+  }
   function liveQuote(q) {
     return q && !q.isSeed && num(q.px) !== null && num(q.pct) !== null ? q : null;
   }
@@ -135,7 +162,14 @@
     if (st.profile && st.profile.accountId === accountId) return st.profile;
     return OS.createDefaultProfile(accountId);
   }
-  const core = { STATE_KEY, classifyFreshness, buildPositions, crowdingPercentile, buildCrisisInput, defaultState, loadState, saveState, mergeCloud, cloudExtras, profileFor };
+  // 交易计划按风险定仓位：单笔风险额度取剩余风险预算的 1/4（连续止损 4 次才会用完预算），单票上限取试仓上限。
+  function sizingFromBudget(budget) {
+    // null = 不知道（没有账户档案），0 = 知道且为零（预算用完 / 上限为零）。两者在计划里的处理不同。
+    const rem = budget && Number.isFinite(budget.remainingCents) ? Math.max(0, budget.remainingCents) : null;
+    const cap = budget && Number.isFinite(budget.suggestedTrialMaxCents) ? Math.max(0, budget.suggestedTrialMaxCents) : null;
+    return { riskPerTradeYuan: rem === null ? null : Math.floor(rem / 4 / 100), maxPositionYuan: cap === null ? null : Math.floor(cap / 100) };
+  }
+  const core = { sizingFromBudget, STATE_KEY, classifyFreshness, buildPositions, crowdingPercentile, buildCrisisInput, defaultState, loadState, saveState, mergeCloud, cloudExtras, profileFor, crowdingLabel, crowdingError, restoreDraft };
   const api = { VERSION: "4.1.0", core };
 
   // ------------------------------------------------------------------ 浏览器渲染
@@ -197,6 +231,20 @@
     return classifyFreshness(s && s.feedOnline ? s.lastQuoteAtMs : null, Date.now(), { closed });
   }
 
+  function pushSizing(budget) {
+    if (!root.GuanChaoCadence || !root.GuanChaoCadence.setSizing) return;
+    try {
+      let b = budget;
+      if (!b) {
+        const s = appState();
+        const p = profileFor(accountId(), st);
+        const realized = num(st.manual.realizedPnlYuan);
+        b = OS.computeRiskBudget(p, Object.assign({ positions: buildPositions(s ? s.holdings : [], plansByCode()) }, realized === null ? {} : { realizedPnlCents: Math.round(realized * 100) }));
+      }
+      const z = sizingFromBudget(b);
+      root.GuanChaoCadence.setSizing(z.riskPerTradeYuan, z.maxPositionYuan);
+    } catch (e) {}
+  }
   // ---- 1. 账户主权与风险预算 ----
   function renderAccount() {
     const box = $("v10AccountBox");
@@ -209,6 +257,7 @@
     const positions = buildPositions(s ? s.holdings : [], plans);
     const realized = num(st.manual.realizedPnlYuan);
     const budget = OS.computeRiskBudget(p, Object.assign({ positions }, realized === null ? {} : { realizedPnlCents: Math.round(realized * 100) }));
+    pushSizing(budget);
     const floor = OS.computeFloorPlan(p, {});
     const perms = OS.listBoardPermissions(p);
     const presets = OS.listFeePresets();
@@ -451,15 +500,17 @@
   async function loadCrowding(code) {
     const base = apiBase();
     if (!base) return;
+    const item = ui.boards && Array.isArray(ui.boards.items) ? ui.boards.items.find((x) => String(x.code) === String(code)) : null;
     ui.crowd[code] = { text: "计算中…" };
     renderBoards();
     try {
-      const r = await fetch(base + "/api/boards/crowding?code=" + encodeURIComponent(code));
+      // 东方财富板块代码走板块自身成交额；取不到或不是 BK 代码时，接口按板块名找行业 ETF 做代理
+      const r = await fetch(base + "/api/boards/crowding?code=" + encodeURIComponent(code) + "&name=" + encodeURIComponent((item && item.name) || ""));
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "http_" + r.status);
-      ui.crowd[code] = crowdingPercentile(j.shareHistory, j.shareToday);
+      ui.crowd[code] = crowdingLabel(j);
     } catch (e) {
-      ui.crowd[code] = { pct: null, warn: null, text: "拥挤度 " + DASH + "（取数失败）" };
+      ui.crowd[code] = crowdingError(e);
     }
     renderBoards();
   }
@@ -476,7 +527,7 @@
         ? '<div class="v10-scroll tall"><table class="v10-table"><thead><tr><th>板块</th><th>涨跌幅</th><th>' + esc((b && b.flowLabel) || "主力净流入") + '(亿)</th><th>成交额(亿)</th><th>60 日拥挤度</th></tr></thead><tbody>' +
           b.items.slice(0, 40).map((x) => {
             const c = ui.crowd[x.code];
-            return "<tr><td>" + esc(x.name) + '</td><td class="num">' + (num(x.pct) === null ? DASH : (x.pct > 0 ? "+" : "") + x.pct.toFixed(2) + "%") + '</td><td class="num">' + yi(num(x.netInflow) !== null ? x.netInflow : x.mainNetInflow) + '</td><td class="num">' + yi(x.amount) + "</td><td>" + (c ? '<span class="' + (c.warn ? "v10-warn-inline" : "") + '">' + esc(c.text) + "</span>" : !/^BK\d{4}$/.test(String(x.code)) ? '<span class="v10-muted" title="拥挤度需要东方财富板块代码，当前数据源不提供">' + DASH + "</span>" : '<button type="button" class="v10-chip" data-v10-crowd="' + esc(x.code) + '">计算</button>') + "</td></tr>";
+            return "<tr><td>" + esc(x.name) + '</td><td class="num">' + (num(x.pct) === null ? DASH : (x.pct > 0 ? "+" : "") + x.pct.toFixed(2) + "%") + '</td><td class="num">' + yi(num(x.netInflow) !== null ? x.netInflow : x.mainNetInflow) + '</td><td class="num">' + yi(x.amount) + "</td><td>" + (c ? '<span class="' + (c.warn ? "v10-warn-inline" : "") + '">' + esc(c.text) + "</span>" : '<button type="button" class="v10-chip" data-v10-crowd="' + esc(x.code) + '" title="优先用板块自身成交额占比；取不到时用行业 ETF 成交量占比代理，并注明是哪只 ETF">计算</button>') + "</td></tr>";
           }).join("") + "</tbody></table></div>" + '<p class="v10-muted">来源：' + esc(b.source === "sina_moneyflow" ? "新浪财经板块资金流" : "东方财富板块行情") + '（经边缘接口转发）' + (b.stale ? '；实时上游暂不可用，这是 ' + esc(String(b.asOf || "").replace("T", " ").slice(0, 16)) + ' UTC 的最后一次真实快照' : '') + '。拥挤度 = 该板块成交额占两市成交额的比例，在近 60 个交易日里的分位；高于 90% 提示拥挤。</p>'
         : ui.boardsErr ? "" : '<p class="v10-note">点「刷新」拉取真实板块资金流。</p>');
   }
@@ -628,6 +679,8 @@
     };
     if (typeof MutationObserver === "function") new MutationObserver(onVis).observe(view, { attributes: true, attributeFilter: ["class"] });
     onVis();
+    // 行情与持仓就绪后把仓位口径推给交易计划（不依赖账户页是否打开）
+    setTimeout(() => pushSizing(), 1200);
     // 轻量刷新：只动时钟、时效徽标与倒计时，不重排表单，避免打断输入
     setInterval(() => {
       if (!visible()) return;
@@ -654,6 +707,13 @@
     st = mergeCloud(st, cloud);
     st.profile = profileFor(accountId(), st);
     saveState(storage, st);
+    pushSizing();
+    if (visible()) renderAll();
+  };
+  api.restoreDraft = (draft) => {
+    st = restoreDraft(st, draft);
+    saveState(storage, st);
+    pushSizing();
     if (visible()) renderAll();
   };
   api.render = renderAll;

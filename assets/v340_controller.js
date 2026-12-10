@@ -124,7 +124,7 @@
   function g(t, e) {
     var a = [],
       n = "ROLLOVER_DEFENSE" === t.state,
-      o = t.hasHolding && t.trimLots > 0 ? "减" + t.trimLots + "股" : "减3~4成",
+      o = t.hasHolding ? (t.trimLots > 0 ? "减" + t.trimLots + "股" : "一手不拆") : t.cadence && "SWING" === t.cadence.mode ? "减一半" : "减3~4成",
       r = t.addLots > 0 ? "补" + t.addLots + "股" : "低吸区";
     (n
       ? a.push({
@@ -254,13 +254,13 @@
                 "~" +
                 n.reboundTrimHigh.toFixed(2) +
                 "</strong>" +
-                (n.hasHolding ? " (减" + n.trimLots + "股)" : "")
+                (n.hasHolding && n.trimLots > 0 ? " (减" + n.trimLots + "股)" : "")
               : "获利减仓 <strong>¥" +
                 n.t1TrimLow.toFixed(2) +
                 "~" +
                 n.t1TrimHigh.toFixed(2) +
                 "</strong>" +
-                (n.hasHolding ? " (减" + n.trimLots + "股)" : ""),
+                (n.hasHolding && n.trimLots > 0 ? " (减" + n.trimLots + "股)" : ""),
           l =
             "VETO_TRAP" === n.state
               ? "低吸位 <strong>风控禁入</strong>"
@@ -277,7 +277,24 @@
               ? '<span class="gc-tac-kv">持仓 <strong>' + n.totalShares + "股 @ ¥" + n.costYuan.toFixed(2) + "</strong></span>"
               : "",
           c = r ? "kline" : "minute",
-          u = r ? "切回日K看箱体" : "切到实时分时盯点位";
+          u = r ? "切回日K看箱体" : "切到实时分时盯点位",
+          cad = n.cadence || {},
+          sw = "SWING" === cad.mode,
+          pctTxt = function (v) {
+            return null === v || void 0 === v ? "--" : (v > 0 ? "+" : "") + Number(v).toFixed(1) + "%";
+          };
+        sw &&
+          ((i = "减仓 <strong>¥" + n.t1TrimLow.toFixed(2) + "</strong> <em>" + pctTxt(cad.t1Pct) + "</em>" + (n.hasHolding ? (n.trimLots > 0 ? " (卖" + n.trimLots + "股)" : " (一手不拆)") : "")),
+          "VETO_TRAP" !== n.state &&
+            (l = "买入区 <strong>¥" + n.buyLow.toFixed(2) + "~" + n.buyHigh.toFixed(2) + "</strong>" + (n.addLots > 0 ? " (最多" + n.addLots + "股)" : "")));
+        var stopKv =
+            (sw ? "止损 <strong>¥" : "破位割肉 <strong>¥") + n.hardStop.toFixed(2) + "</strong>" + (sw ? " <em>" + pctTxt(cad.stopPct) + " · 只看收盘</em>" : ""),
+          modeSeg =
+            '<span class="gc-cad-seg" title="波段：止损约 2.2 倍日均波幅、第一减仓位至少 +8%，区间内持有不动。短线：v4.0 的 20 日箱体口径，区间窄、动作多，只适合试仓。"><button type="button" data-cadence="SWING" class="' +
+            (sw ? "on" : "") +
+            '">波段</button><button type="button" data-cadence="TACTICAL" class="' +
+            (sw ? "" : "on") +
+            '">短线</button></span>';
         e.innerHTML =
           '<div class="gc-tactical-strip"><span class="gc-tac-tag ' +
           o(n.badgeTone) +
@@ -289,9 +306,11 @@
           l +
           '</span><span class="gc-tac-kv ochre">' +
           i +
-          '</span><span class="gc-tac-kv cinnabar">破位割肉 <strong>¥' +
-          n.hardStop.toFixed(2) +
-          '</strong></span><button type="button" class="gc-tac-switch" data-switch-cmode="' +
+          '</span><span class="gc-tac-kv cinnabar">' +
+          stopKv +
+          "</span>" +
+          modeSeg +
+          '<button type="button" class="gc-tac-switch" data-switch-cmode="' +
           c +
           '">' +
           u +
@@ -318,7 +337,7 @@
         var t = s();
         if (t && !t.elderMode && "viewChart" === t.activeView) {
           var e = p(),
-            n = (e ? e.plan.code + "|" + e.plan.state + "|" + e.plan.px : "idx") + "|" + t.chartMode + "|" + t.activeCode;
+            n = (e ? e.plan.code + "|" + e.plan.state + "|" + e.plan.px + "|" + (e.plan.cadence ? e.plan.cadence.mode + e.plan.addLots : "") : "idx") + "|" + t.chartMode + "|" + t.activeCode;
           n !== a && ((a = n), m(e));
         }
       });
@@ -978,7 +997,7 @@
               (c ||
                 (((c = document.createElement("div")).className = "v340-elder-plan-note"),
                 (c.style.cssText =
-                  "margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--panel-alt);border-left:4px solid var(--indigo);font-size:0.92em;line-height:1.6;"),
+                  "margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--panel-alt);color:var(--ink);border-left:4px solid var(--indigo);font-size:0.92em;line-height:1.6;"),
                 s.appendChild(c)),
                 (c.innerHTML =
                   "<strong>观潮波段整手提醒（" +
@@ -1536,6 +1555,8 @@
         t.target && "inpBoardSearch" === t.target.id && ((a.boardQuery = t.target.value || ""), w());
       }),
       document.addEventListener("click", function (n) {
+        var cadBtn = n.target.closest("[data-cadence]");
+        if (cadBtn) return void (t.GuanChaoCadence && t.GuanChaoCadence.setMode(cadBtn.getAttribute("data-cadence")));
         var o = n.target.closest("[data-switch-cmode]");
         if (o) {
           var r = o.getAttribute("data-switch-cmode"),

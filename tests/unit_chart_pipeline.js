@@ -222,4 +222,16 @@ eq(m2[1].text, "12.76 (+1.15%)", "distance to trim");
 eq(m2[2].text, "12.29 (-3.30%)", "distance to stop");
 eq(C.buildHudRow2({ mode: "minute", vwapDevPct: 0.2 })[1].text, "--", "no plan → distances are --");
 
+// 横轴日期：标签数随绘图区宽度收缩，窄屏不再叠字
+eq(C.axisLabelIndexes(75, 570, 64).join(","), "0,19,37,56,74", "wide plot keeps 5 evenly spaced labels");
+eq(C.axisLabelIndexes(75, 235, 64).join(","), "0,25,49,74", "phone-width plot drops to 4");
+eq(C.axisLabelIndexes(75, 120, 64).join(","), "0,74", "very narrow keeps first and last");
+eq(C.axisLabelIndexes(3, 570, 64).join(","), "0,1,2", "never more labels than bars");
+eq(C.axisLabelIndexes(1, 570, 64).join(","), "0", "single bar");
+eq(C.axisLabelIndexes(0, 570, 64).join(","), "", "no bars, no labels");
+{
+  const idx = C.axisLabelIndexes(75, 235, 64), step = 235 / 74;
+  ok(idx.every((v, i) => !i || (v - idx[i - 1]) * step >= 64), "adjacent labels are at least one label-width apart");
+}
+
 console.log("=== CHART PIPELINE SUITE PASSED:", passed, "assertions ===");

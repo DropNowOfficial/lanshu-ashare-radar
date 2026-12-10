@@ -607,6 +607,17 @@
   function toneOf(v) {
     return !isNum(v) || v === 0 ? "" : v > 0 ? "up" : "down";
   }
+  /* 横轴日期标签取哪几根：最多 5 个，且相邻两个至少隔一个标签宽，窄屏自动减少 */
+  function axisLabelIndexes(count, plotWidth, labelWidth) {
+    count = Math.max(0, Math.floor(count) || 0);
+    if (!count) return [];
+    var fit = Math.floor((Number(plotWidth) || 0) / (Number(labelWidth) || 64)) + 1;
+    var n = Math.min(5, count, Math.max(2, fit));
+    if (n === 1) return [0];
+    var out = [];
+    for (var t = 0; t < n; t++) out.push(Math.round((t / (n - 1)) * (count - 1)));
+    return out;
+  }
   function buildHudRow2(o) {
     var d = o || {};
     if (d.mode === "minute") {
@@ -879,6 +890,7 @@
     buildIndexLines: buildIndexLines,
     classifyIndexRegime: classifyIndexRegime,
     buildHudRow2: buildHudRow2,
+    axisLabelIndexes: axisLabelIndexes,
     setTacticalProvider: setTacticalProvider,
     getTactical: getTactical,
     onRendered: onRendered,

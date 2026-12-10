@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="paper" data-polarity="cn">
+<html lang="zh-CN" data-theme="paper" data-polarity="cn" class="gc-simple">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>观潮 · A股波段雷达 v4.1（日线/分时买卖点图层 · 持仓与排雷独立分台 · 东财级24细分板块 · 开源量化实验室）</title>
 <link rel="stylesheet" href="assets/terminal.css">
 <link rel="stylesheet" href="assets/guanchao_v400.css">
+<link rel="stylesheet" href="assets/simple_shell.css">
 </head>
 <body>
 <div class="app-shell" id="proShell">
@@ -189,6 +190,7 @@
 <button type="button" class="seg-btn" data-basis="mwa">买入均价(MWA)</button>
 </div>
 <span class="sync-pill num" id="cloudSyncStatus">● 云端已同步</span>
+<button type="button" class="ctrl-btn" id="btnRestoreConflict" hidden>查看/恢复上次冲突草稿</button>
 <button type="button" class="ctrl-btn" id="btnSettleT1All" title="模拟日终交收，将今日新买锁仓股转为可卖老仓">T+1日终解冻</button>
 <button type="button" class="ctrl-btn" id="btnToggleSyncDrawer">费率与云同步</button>
 </div>
@@ -807,6 +809,7 @@
 <script src="assets/macro_auction_engine.js"></script>
 <script src="assets/regime_advisor.js"></script>
 <script src="assets/swing_quant_engine.js"></script>
+<script src="assets/plan_cadence.js"></script>
 <script src="assets/guanchao_boards_risk.js"></script>
 <script src="assets/chart_pipeline.js"></script>
 <script src="assets/terminal_ui.js"></script>
@@ -820,5 +823,6 @@
 <script src="assets/spotlight_tutorial.js"></script>
 <script src="assets/v330_controller.js"></script>
 <script src="assets/v340_controller.js"></script>
+<script src="assets/simple_shell.js"></script>
 </body>
 </html>
