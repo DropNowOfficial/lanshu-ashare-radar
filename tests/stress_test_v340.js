@@ -142,15 +142,8 @@ async function run() {
   ok(hm && hm.members.find((x) => x.code === "688111").verdictTier === "buy" && hm.members.find((x) => x.code === "603232").verdictTier === "trap", "Harmony/Windows replacement distinguishes 688111 dip-buy from 603232 +55% bias trap");
   ok(cl && cl.members.find((x) => x.code === "603366").verdictTier === "trap" && cl.members.find((x) => x.code === "002078").verdictTier !== "trap", "Clan theme distinguishes regulatory-warned 603366 from fundamental 002078");
 
-  // Round 5: Transparent Official CN Sentiment + US Famous Big-3 Sentiment
-  const cnSent = SQ.computeOfficialCnSentiment();
-  ok(cnSent.score >= 0 && cnSent.score <= 100 && cnSent.pillars.length === 4, "Official CN 4-pillar sentiment valid");
-  const weightSum = cnSent.pillars.reduce((acc, p) => acc + parseInt(p.weight, 10), 0);
-  ok(weightSum === 100, `CN sentiment pillar weights sum to 100%, got ${weightSum}%`);
-  const us = SQ.US_FAMOUS_SENTIMENT;
-  ok(us.cnnFearGreed.score === 31 && us.cnnFearGreed.url.startsWith("https://www.cnn.com/"), "CNN Fear & Greed verified 31/100");
-  ok(Math.abs(us.aaiiSurvey.bullishPct + us.aaiiSurvey.neutralPct + us.aaiiSurvey.bearishPct - 100) < 0.15, "AAII Bull+Neutral+Bear sums to 100%");
-  ok(us.cboePcrAndNaaim.totalPcr === 0.92 && us.cboePcrAndNaaim.equityPcr === 0.61 && us.cboePcrAndNaaim.naaimLatest === 48.6, "Cboe PCR & NAAIM verified");
+  // Round 5: 写死的 2026-12-08/09 情绪存档已删除；全站唯一的盘面温度由内核实时算（unit_auction_desk.js / unit_market_page.js）。
+  ok(!SQ.computeOfficialCnSentiment && !SQ.US_FAMOUS_SENTIMENT && !SQ.OFFICIAL_CN_EXCHANGE_INPUTS, "frozen sentiment archives are gone from the quant engine");
 
   // Round 6: GitHub 8 Open-Source Factors + K-NN Historical Matcher + Anti-Overfitting Gates
   ok(SQ.GITHUB_FACTOR_DEFS.length === 8, "8 orthogonal GitHub open-source factors registered");
@@ -181,7 +174,7 @@ async function run() {
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   ok(!css.includes("var(--surface") && !css.includes("var(--border") && !css.includes("var(--muted"), "Zero undefined --surface/--border/--muted CSS variables remain");
   ok(css.includes(".v330-wrap, .v340-scroll-pane") && css.includes("overflow-y: auto") && css.includes("min-height: 0"), "Center view panels have flex:1; min-height:0; overflow-y:auto for 100% zoom scrolling");
-  ["resizerLeft", "resizerRight", "resizerDock", "viewThemes", "viewQuantLab", "v340SentimentSection", "rUnifiedSwingPlanBox"].forEach((id) => {
+  ["resizerLeft", "resizerRight", "resizerDock", "viewThemes", "viewQuantLab", "gcTempCard", "rUnifiedSwingPlanBox"].forEach((id) => {
     ok(html.includes(`id="${id}"`), `index.html contains required v3.4 DOM mount #${id}`);
   });
 

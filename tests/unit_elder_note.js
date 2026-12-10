@@ -100,6 +100,8 @@ const runner = (holding) => core.decide({ code: "688203", name: "海正生材", 
 {
   ok(core.plainZh("收盘跌破 MA10 20.50（昨收 + 2 倍 ATR）") === "收盘跌破 十日均线 20.50（昨收 + 2 倍 日均波幅）", "MA10 / ATR are spelled out");
   ok(core.plainZh("MA5 MA20 MA60") === "五日均线 二十日均线 六十日均线", "MA5 / MA20 / MA60 are spelled out");
+  ok(core.plainZh("费城半导体 SOX −2.4%、SK 海力士 −3.1%、韩国 KOSPI −1.5%、纳斯达克 100 NDX、VIX 24.5") === "美国芯片指数 −2.4%、韩国海力士 −3.1%、韩国股市 −1.5%、纳斯达克 100、美股恐慌指数 24.5", "overseas tickers are spelled out for the elder page");
+  ok(!/[A-Za-z]/.test(core.plainZh("费城半导体 SOX + 韩国芯片未核验（费城半导体 SOX：没有行情时间；SK 海力士：没有行情时间；韩国 KOSPI：没有行情时间）")), "an unverified overseas chain reads with zero Latin letters");
 }
 console.log("[PASS] unit_elder_note: " + n + " assertions");
 if (process.argv.includes("--print")) {

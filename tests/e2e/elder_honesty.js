@@ -57,9 +57,10 @@ const FROZEN = ["重磅政策研报", "海关总署", "量子概念", "1.56万�
   const leadCard = await A.text('#elderNewsList [data-elder-src="lead"]');
   ok(leadCard && /未核验/.test(leadCard) && !/[+−-]\d+(\.\d+)?%/.test(leadCard), "overseas lead: the real v4.1.0 payload has no quote times → the card says unverified and prints no percentage");
   const strip = await A.text("#elderAntiTrapPanel");
-  ok(strip && /KOSPI\s*--/.test(strip.replace(/\n/g, " ")) && /海力士\s*--/.test(strip.replace(/\n/g, " ")), "overseas strip: unverified legs print -- instead of an archived number");
-  ok(strip && /VIX\s*[\d.]+\s*（[^）]*(存档|未核验)/.test(strip.replace(/\n/g, " ")), "overseas strip: a VIX figure without a quote time is marked unverified (or dated as an archive value)");
-  ok(strip && /两融[^。]*存档|存档[^。]*两融/.test(strip.replace(/\n/g, " ")), "retail-heat card dates its archived inputs");
+  const stripA = (strip || "").replace(/\n/g, " ");
+  ok(/未核验/.test(stripA) && !/[+−-]\d+(\.\d+)?%/.test(stripA), "live strip: with nothing verified every card says 未核验 and prints no percentage");
+  ok(!/存档|\d{4}-\d{2}-\d{2}|巴菲特/.test(stripA), "live strip carries no archived figure or frozen date");
+  ok(!/[A-Za-z]/.test(stripA), "live strip is plain Chinese — zero Latin letters: " + (stripA.match(/[A-Za-z]+/g) || []).join(","));
   // 持仓卡 = 内核剧本
   const cmp = await A.p.evaluate(() => {
     const st = LanShuApp.getState();
@@ -103,8 +104,8 @@ const FROZEN = ["重磅政策研报", "海关总署", "量子概念", "1.56万�
   });
   ok(leadC.status === "OK" && leadC.text.includes(leadC.label), "with timestamped overseas data the lead card prints the kernel's verdict (" + leadC.label + ")");
   const stripC = ((await C.text("#elderAntiTrapPanel")) || "").replace(/\n/g, " ");
-  ok(/KOSPI\s*[−-]1\.50?%/.test(stripC), "overseas strip shows the verified KOSPI move");
-  ok(/VIX\s*[\d.]+\s*（[^）]*存档，不是今天/.test(stripC), "no VIX in the feed → the archive value is shown with its date and 'not today'");
+  ok(/韩国股市\s*[−-]1\.50?%/.test(stripC) && /美国芯片指数\s*[−-]2\.40?%/.test(stripC), "live strip shows the verified overseas moves in plain Chinese");
+  ok(!/存档/.test(stripC) && !/[A-Za-z]/.test(stripC), "no archive fallback and no Latin letters when the feed is verified");
   ok(C.errs.length === 0, "no page errors (C): " + C.errs.join(" | "));
   await C.ctx.close();
 

@@ -22,7 +22,6 @@
         VERSION: "4.1.0",
         state: a,
         buildTacticalLines: g,
-        renderOfficialSentimentPanels: S,
         renderRightRailSwingPlan: L,
         renderPortfolioWorkspaceCards: x,
         renderRiskCenterView: y,
@@ -788,97 +787,6 @@
         }).join("")));
     }
   }
-  function S() {
-    var t = document.getElementById("v340SentimentSection");
-    if (t) {
-      var a = e.computeOfficialCnSentiment(),
-        n = e.US_FAMOUS_SENTIMENT,
-        r = a.pillars
-          .map(function (t) {
-            var e = t.subScore >= 65 ? "var(--cinnabar)" : t.subScore <= 35 ? "var(--celadon)" : "var(--indigo)";
-            return (
-              '<div class="v340-pillar-row"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;"><strong>' +
-              o(t.name) +
-              ' <span class="muted num">(' +
-              o(t.weight) +
-              '权重)</span></strong><span class="num"><strong>' +
-              o(t.rawText) +
-              "</strong> → 子分 <strong>" +
-              t.subScore +
-              '</strong>/100</span></div><div class="v340-mini-bar"><span style="width:' +
-              t.subScore +
-              "%;background:" +
-              e +
-              ';"></span></div><div class="v330-sub-txt" style="font-size:12px;">口径：' +
-              o(t.normRule) +
-              "（" +
-              o(t.date) +
-              "）</div></div>"
-            );
-          })
-          .join(""),
-        i = a.sources
-          .map(function (t) {
-            return '<a href="' + o(t.url) + '" target="_blank" rel="noopener" class="v340-src-link">' + o(t.label) + " ↗</a>";
-          })
-          .join(" · "),
-        s = n.cnnFearGreed,
-        l = n.aaiiSurvey,
-        d = n.cboePcrAndNaaim;
-      t.innerHTML =
-        '<div class="v340-sent-grid"><div class="v330-card"><div class="v330-card-hd"><span>A股四维交易所官方透明情绪合成指数（公开公式 · 零黑箱）</span><span class="v330-badge indigo num">' +
-        a.score +
-        " / 100 · " +
-        o(a.zone.split("（")[0]) +
-        '</span></div><div class="v330-sub-txt" style="margin-bottom:8px;"><strong>合成公式：</strong><code>' +
-        o(a.formulaText) +
-        '</code></div><div style="display:flex;flex-direction:column;gap:8px;">' +
-        r +
-        '</div><div class="v330-sub-txt" style="margin-top:8px;"><strong>波段含义：</strong>' +
-        o(a.zone) +
-        '</div><div class="v330-sub-txt" style="margin-top:4px;"><strong>官方数据源：</strong>' +
-        i +
-        '</div></div><div class="v330-card"><div class="v330-card-hd"><span>美股三大经典情绪指标（CNN Fear &amp; Greed · AAII · Cboe PCR &amp; NAAIM）</span><span class="v330-badge warn">海外风险偏好风向标</span></div><div class="v340-us-trio"><div class="v340-us-box"><div style="display:flex;justify-content:space-between;align-items:center;"><strong>① CNN 恐惧与贪婪</strong><a href="' +
-        o(s.url) +
-        '" target="_blank" rel="noopener" class="v340-src-link">CNN ↗</a></div><div class="v330-big-num num cinnabar" style="font-size:20px;margin:3px 0;">' +
-        s.score +
-        ' <small style="font-size:12px;">/ 100 (' +
-        o(s.rating) +
-        ')</small></div><div class="v330-sub-txt">' +
-        o(s.aShareImplication) +
-        "（" +
-        o(s.asOf) +
-        '）</div></div><div class="v340-us-box"><div style="display:flex;justify-content:space-between;align-items:center;"><strong>② AAII 散户多空调查</strong><a href="' +
-        o(l.url) +
-        '" target="_blank" rel="noopener" class="v340-src-link">AAII ↗</a></div><div class="num" style="font-size:13px;font-weight:700;margin:4px 0;"><span class="up">看多 ' +
-        l.bullishPct +
-        '%</span> · <span class="muted">中性 ' +
-        l.neutralPct +
-        '%</span> · <span class="down">看空 ' +
-        l.bearishPct +
-        '%</span></div><div class="v330-sub-txt">牛熊差 <strong>+' +
-        l.bullBearSpread +
-        "%</strong>。" +
-        o(l.aShareImplication) +
-        "（" +
-        o(l.asOf) +
-        '）</div></div><div class="v340-us-box"><div style="display:flex;justify-content:space-between;align-items:center;"><strong>③ Cboe 期权 PCR &amp; NAAIM</strong><span><a href="' +
-        o(d.cboeUrl) +
-        '" target="_blank" rel="noopener" class="v340-src-link">Cboe ↗</a> · <a href="' +
-        o(d.naaimUrl) +
-        '" target="_blank" rel="noopener" class="v340-src-link">NAAIM ↗</a></span></div><div class="num" style="font-size:12.5px;font-weight:700;margin:4px 0;">总PCR <strong>' +
-        d.totalPcr.toFixed(2) +
-        "</strong> (个股 " +
-        d.equityPcr.toFixed(2) +
-        " / 指数 " +
-        d.indexPcr.toFixed(2) +
-        ") · NAAIM仓位 <strong>" +
-        d.naaimLatest +
-        '%</strong></div><div class="v330-sub-txt">' +
-        o(d.aShareImplication) +
-        "</div></div></div></div></div>";
-    }
-  }
   function k() {
     var t = s(),
       a = l(),
@@ -1461,7 +1369,7 @@
       if (
         ((t.LanShuApp.switchView = function (e) {
           (n(e),
-            "viewThemes" === e ? w() : "viewQuantLab" === e ? A() : "viewMacroAuction" === e ? S() : "viewPortfolio" === e ? x() : "viewRisk" === e && y(),
+            "viewThemes" === e ? w() : "viewQuantLab" === e ? A() : "viewPortfolio" === e ? x() : "viewRisk" === e && y(),
             t.GuanChaoCoach && t.GuanChaoCoach.refreshPageContext && t.GuanChaoCoach.refreshPageContext());
         }),
         t.LanShuApp.setElderMode)
@@ -1475,8 +1383,7 @@
     }
     // 启动时只画当前打开的分区；其余分区在切过去时由上面的 switchView 画
     var bootView = (s() || {}).activeView;
-    ("viewMacroAuction" === bootView && S(),
-      L(),
+    (L(),
       "viewPortfolio" === bootView && x(),
       "viewRisk" === bootView && y(),
       "viewThemes" === bootView && w(),
@@ -1555,7 +1462,7 @@
                       var B = n.target.closest("#centerTabs .c-tab");
                       if (B) {
                         var I = B.getAttribute("data-view");
-                        "viewThemes" === I ? w() : "viewQuantLab" === I ? A() : "viewMacroAuction" === I ? S() : "viewPortfolio" === I ? x() : "viewRisk" === I && y();
+                        "viewThemes" === I ? w() : "viewQuantLab" === I ? A() : "viewPortfolio" === I ? x() : "viewRisk" === I && y();
                       }
                     } else {
                       var _ = document.getElementById("selNewFactorName"),
@@ -1589,7 +1496,7 @@
       setInterval(function () {
         L();
         var t = s();
-        (t && "viewMacroAuction" === t.activeView && S(), t && "viewThemes" === t.activeView && w(), t && "viewPortfolio" === t.activeView && x(), t && "viewRisk" === t.activeView && y());
+        (t && "viewThemes" === t.activeView && w(), t && "viewPortfolio" === t.activeView && x(), t && "viewRisk" === t.activeView && y());
       }, 3e3));
   }
 })("undefined" != typeof window ? window : globalThis);

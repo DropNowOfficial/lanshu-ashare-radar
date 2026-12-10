@@ -761,18 +761,13 @@
     const t = e.news.items,
       n = document.getElementById("jin10LiveBadge"),
       a = document.getElementById("jin10HeadlineBtn"),
-      o = document.getElementById("jin10TempBadge"),
       i = document.getElementById("newsTabCount");
-    if (!t.length) return ((a.textContent = "当前无匹配快讯样本（中性留白）"), void (o.textContent = "情绪 50° · 中性留白"));
+    window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.badge();
+    if (!t.length) return void (a.textContent = "当前没有匹配的快讯");
     const l = t[s.tickerIdx % t.length];
     ((n.textContent = s.newsOnline ? "金十·实时直连" : "金十·7×24电报"),
       (n.className = "tele-badge num" + (l.important ? " imp" : "")),
-      (a.textContent = `[${l.time}] ${l.content}  — (${l.gateTag})`));
-    const r = e.news.summary.tempScore,
-      c = r >= 62 ? "偏多观察" : r <= 40 ? "谨慎防守" : "中性均衡";
-    ((o.textContent = `情绪 ${r}° · ${c}`),
-      (o.style.background = r >= 62 ? "var(--celadon-bg)" : r <= 40 ? "var(--cinnabar-bg)" : "var(--ochre-bg)"),
-      (o.style.color = r >= 62 ? "var(--celadon)" : r <= 40 ? "var(--cinnabar)" : "var(--ochre)"),
+      (a.textContent = `[${l.time}] ${l.content}  — (${l.gateTag})`),
       i && (i.textContent = String(t.length)));
   }
   function b(e) {
@@ -996,7 +991,7 @@
     const a = e.news.summary,
       o = a.tempScore >= 62 ? "var(--celadon)" : a.tempScore <= 40 ? "var(--cinnabar)" : "var(--ochre)";
     ((document.getElementById("newsThermoBox").innerHTML =
-      `\n      <div class="sec-title"><span>A股本土快讯情绪温度（零旧样本混入）</span><strong class="num" style="color:${o};">${a.tempScore}° / 100°</strong></div>\n      <div class="qscore-track" style="height:8px;margin-bottom:7px;"><div class="qscore-fill" style="width:${a.tempScore}%;background:${o};"></div></div>\n      <div class="num" style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;flex-wrap:wrap;gap:4px;">\n        <span class="up">本土偏多 ${a.bullCount}</span>\n        <span class="indigo">宏观 ${a.macroCount}</span>\n        <span class="down">风险排雷 ${a.bearCount}</span>\n        <span class="muted">外盘已隔离 ${a.isolatedCount || 0}</span>\n      </div>\n      <div style="font-size:12px;color:var(--ink-2);">\n        <strong>本土申万行业线索热度：</strong>\n        ${a.topSectors.map((e) => `<span class="fp-chip clean" style="margin-right:4px;">${e.name} (${e.score > 0 ? "+" : ""}${e.score})</span>`).join("") || "当前无显著单行业倾斜"}\n      </div>\n    `),
+      `\n      <div class="sec-title"><span>快讯多空比（只数快讯条数，不是盘面温度）</span><strong class="num" style="color:${o};">${a.tempScore} / 100</strong></div>\n      <div class="qscore-track" style="height:8px;margin-bottom:7px;"><div class="qscore-fill" style="width:${a.tempScore}%;background:${o};"></div></div>\n      <div class="num" style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;flex-wrap:wrap;gap:4px;">\n        <span class="up">本土偏多 ${a.bullCount}</span>\n        <span class="indigo">宏观 ${a.macroCount}</span>\n        <span class="down">风险排雷 ${a.bearCount}</span>\n        <span class="muted">外盘已隔离 ${a.isolatedCount || 0}</span>\n      </div>\n      <div style="font-size:12px;color:var(--ink-2);">\n        <strong>本土申万行业线索热度：</strong>\n        ${a.topSectors.map((e) => `<span class="fp-chip clean" style="margin-right:4px;">${e.name} (${e.score > 0 ? "+" : ""}${e.score})</span>`).join("") || "当前无显著单行业倾斜"}\n      </div>\n    `),
       (document.getElementById("newsResonanceBox").innerHTML =
         `\n      <div class="sec-title"><span>多头达标 + 资讯核验池（严分实锤与线索）</span><span class="num celadon">${a.resonanceStocks.length} 只</span></div>\n      <div style="display:flex;flex-direction:column;gap:5px;font-size:12px;">\n        ${a.resonanceStocks.map((e) => `\n          <div class="sn-item" data-jump="${e.stock.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong>[${e.tierBadge}] ${e.stock.name} (${e.stock.code})</strong>\n              <span class="num ${m(e.stock.ret1)}">${l(e.stock.px)} (${c(e.stock.ret1)})</span>\n            </div>\n            <div class="muted" style="font-size:12px;">${e.stock.simLabel} · RSI14 ${l(e.stock.rsi14, 1)} | [${e.flashTime}] ${e.headline}</div>\n          </div>\n        `).join("") || '<div class="muted">当前无满足“公司直达或6/6全绿”的高置信共振标的（普通行业线索不强充共振）。</div>'}\n      </div>\n    `));
     const i = e.stocks.filter((e) => e.simRuleC || e.pe < 0).slice(0, 5);
@@ -1131,7 +1126,7 @@
       const newsHtml = elderNewsHtml();
       const box = document.getElementById("elderNewsList");
       box.__gcSig !== newsHtml && ((box.innerHTML = newsHtml), (box.__gcSig = newsHtml));
-      window.LanShuV330 && window.LanShuV330.renderElderAntiTrapStrip && window.LanShuV330.renderElderAntiTrapStrip();
+      window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderElder();
     }
     if (!liveTickOnly || !document.getElementById("elderPortfolioCards").children.length)
       (
@@ -2414,7 +2409,7 @@
       })(e),
       (!liveTickOnly || "viewChart" === s.activeView) && B(e),
       "viewNews" === s.activeView && E(e),
-      "viewMacroAuction" === s.activeView && window.LanShuV330 && window.LanShuV330.renderMacroAuction(!1),
+      "viewMacroAuction" === s.activeView && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.render(),
       (function (e) {
         const tbody = document.getElementById("portfolioTableBody"),
           simBox = document.getElementById("simTradeDrawer"),
@@ -2653,7 +2648,7 @@
           }
         }
       });
-      ((s.liveQuotes = nextMap), (window.__LANSHU_LIVE_QUOTES__ = nextMap), (s.feedOnline = !0), (s.feedProvider = n.provider), (s.lastRttMs = n.rttMs || (meta && meta.elapsedMs) || 0));
+      ((s.liveQuotes = nextMap), (window.__LANSHU_LIVE_QUOTES__ = nextMap), window.GuanChaoKernel && window.GuanChaoKernel.noteQuotes && window.GuanChaoKernel.noteQuotes(nextMap), (s.feedOnline = !0), (s.feedProvider = n.provider), (s.lastRttMs = n.rttMs || (meta && meta.elapsedMs) || 0));
       const nowD = new Date();
       ((s.lastQuoteAtMs = Date.now()),
         (s.lastSyncStr = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour12: !1, hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(nowD)),
@@ -2832,6 +2827,11 @@
         j(h.code, null, { silent: !0 }).finally(() => hydratingCodes.delete(h.code));
       }
     }
+    Array.from(s.stars || [])
+      .slice(0, 24)
+      .forEach((code) => {
+        /^\d{6}$/.test(String(code)) && !s.data.watchlist.some((w) => w.code === code) && !hydratingCodes.has(code) && (hydratingCodes.add(code), j(code, null, { silent: !0 }).finally(() => hydratingCodes.delete(code)));
+      });
   }
   async function resolveInputWithRemoteFallback(raw) {
     const q = String(raw || "").trim();
@@ -2996,7 +2996,7 @@
       "viewNews" === e && E(x()),
       "viewScreener" === e && C(x()),
       "viewChart" === e && requestAnimationFrame(() => B(x())),
-      "viewMacroAuction" === e && window.LanShuV330 && window.LanShuV330.renderMacroAuction(!0));
+      "viewMacroAuction" === e && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.render());
   }
   function z(e) {
     (e && resetShock(),
@@ -3900,6 +3900,36 @@
         ((s.tickerIdx = (s.tickerIdx + 1) % Math.max(1, s.rawFlashes.length)), S(x()));
       }, 5500)));
   }
+  function bindChartControls() {
+    document.addEventListener("click", (ev) => {
+      const jump = ev.target.closest("[data-jump-code]");
+      if (jump && !jump.hasAttribute("data-jump-chart-mode")) return void H(jump.getAttribute("data-jump-code"));
+      const open = ev.target.closest("[data-open-view]");
+      if (open) return void q(open.getAttribute("data-open-view"));
+      const per = ev.target.closest("[data-period]"),
+        adj = ev.target.closest("[data-adj]");
+      if (per || adj) {
+        const hit = per || adj,
+          attr = per ? "data-period" : "data-adj";
+        document.querySelectorAll("[" + attr + "]").forEach((b) => b.classList.toggle("active", b === hit));
+        return void window.__LANSHU_ON_PERIOD_CHANGE__(per ? per.getAttribute(attr) : s.kPeriod, adj ? adj.getAttribute(attr) : s.kAdj);
+      }
+      const zoom = ev.target.closest("[data-zoom]");
+      zoom && window.__LANSHU_ZOOM_CHART__(zoom.getAttribute("data-zoom"));
+    });
+    const canvas = document.getElementById("mainCanvas");
+    canvas &&
+      canvas.addEventListener(
+        "wheel",
+        (ev) => {
+          (ev.preventDefault(), window.__LANSHU_ZOOM_CHART__(ev.deltaY < 0 ? "in" : "out", ev.clientX));
+        },
+        { passive: !1 },
+      );
+  }
+  function bootAll() {
+    (Q(), bindChartControls(), window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderElder());
+  }
   ((window.LanShuApp = {
     calcWilderRsi: calcWilderRsi,
     buildOrderBookLevels: buildOrderBookLevels,
@@ -3908,6 +3938,7 @@
     switchView: q,
     jumpTo: H,
     resolveAndOpen: (qStr) => j(qStr, null, { silent: !1 }),
+    addSilently: (qStr) => j(qStr, null, { silent: !0 }),
     saveAndSync: (e) => u(!1 !== e),
     rerender: () => A(),
     setElderMode: z,
@@ -3923,5 +3954,5 @@
       "function" == typeof e && G.push(e);
     },
   }),
-    "loading" === document.readyState ? document.addEventListener("DOMContentLoaded", Q) : Q());
+    "loading" === document.readyState ? document.addEventListener("DOMContentLoaded", bootAll) : bootAll());
 })();

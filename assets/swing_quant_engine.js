@@ -102,144 +102,7 @@
     return cnt > 0 ? sum / cnt : (bars[idx].h - bars[idx].l);
   }
 
-  // ==================== 一、中美官方与权威透明情绪引擎 ====================
-  var OFFICIAL_CN_EXCHANGE_INPUTS = {
-    asOfClose: '2026-12-09 15:00 BJT',
-    asOfMargin: '2026-12-08（交易所T+1早间官方披露）',
-    asOfOptionPcr: '2026-12-04（上交所期权每日统计公开表）',
-    totalTurnoverYi: 14218.22,
-    sseTurnoverYi: 6859.17,
-    szseTurnoverYi: 7359.05,
-    totalMarginBalanceYi: 22260.24,   // 沪深京两融总余额
-    shszMarginBalanceYi: 21879.61,    // 沪深两市两融余额
-    marginNetChgYi: 77.80,
-    marginBuyYi: 1563.01,             // 纯融资买入额
-    marginBuyRatioPct: 9.96,          // 融资买入占A股总成交额比(%)
-    marginTradeRatioPct: 10.01,       // 两融总交易额占A股成交比(%)
-    advancingCount: 1024,
-    decliningCount: 4463,
-    limitUpCount: 55,
-    limitDownCount: 12,
-    brokenBoardCount: 24,
-    sealRatePct: 69.62,
-    sse50OptionVolPcrPct: 94.20,
-    csi300OptionVolPcrPct: 84.55,
-    sources: [
-      { label: '证券时报·两融余额与融资买入统计', url: 'https://www.stcn.com/article/detail/4372790.html' },
-      { label: '东方财富·12-09两市成交与涨跌家数', url: 'https://finance.eastmoney.com/a/202612093951090039.html' },
-      { label: '上海证券交易所·期权每日统计', url: 'https://www.sse.com.cn/assortment/options/date/' }
-    ]
-  };
 
-  function computeOfficialCnSentiment(inp) {
-    var m = inp || OFFICIAL_CN_EXCHANGE_INPUTS;
-    // 1. 融资买入占比分 (6.0%=0分冰点, 9.0%=50分中枢, 12.0%=100分过热)，权重 35%
-    var sMargin = Math.round(clip(((m.marginBuyRatioPct - 6.0) / 6.0) * 100, 0, 100));
-    // 2. 涨跌家数广度分 (上涨占比 / 0.85)，权重 25%
-    var breadthRatio = m.advancingCount / Math.max(1, m.advancingCount + m.decliningCount);
-    var sBreadth = Math.round(clip((breadthRatio / 0.85) * 100, 0, 100));
-    // 3. 涨停封板热度分 (0.55 * 涨停家数/110 + 0.45 * 封板率)，权重 20%
-    var sLimit = Math.round(clip(0.55 * (m.limitUpCount / 110) * 100 + 0.45 * m.sealRatePct, 0, 100));
-    // 4. 期权认沽认购比反向风险偏好分 (均值PCR 0.60=100分贪婪, 1.25=0分避险)，权重 20%
-    var avgPcr = 0.5 * (m.sse50OptionVolPcrPct + m.csi300OptionVolPcrPct) / 100;
-    var sOption = Math.round(clip(((1.25 - avgPcr) / 0.65) * 100, 0, 100));
-
-    var composite = Math.round(0.35 * sMargin + 0.25 * sBreadth + 0.20 * sLimit + 0.20 * sOption);
-    var zone = '中性均衡（按箱体下沿低吸纪律执行）';
-    var tone = 'neutral';
-    if (composite >= 75) { zone = '杠杆与接力过热（严防高位追涨与炸板回撤）'; tone = 'hot'; }
-    else if (composite >= 58) { zone = '偏暖活跃（优选低位放量启动，高标分批止盈）'; tone = 'warm'; }
-    else if (composite < 35) { zone = '冰点超跌（恐慌宣泄后留意核心资产下沿企稳）'; tone = 'cool'; }
-    else { zone = '结构分化偏谨慎（杠杆尚温但个股跌多涨少，只低吸不追高）'; tone = 'neutral'; }
-
-    return {
-      score: composite,
-      zone: zone,
-      tone: tone,
-      formulaText: '总分 = 0.35×融资占比分 + 0.25×涨跌广度分 + 0.20×涨停封板分 + 0.20×期权PCR风险偏好分',
-      pillars: [
-        {
-          id: 'margin',
-          name: '融资买入占A股成交比',
-          weight: '35%',
-          rawText: m.marginBuyRatioPct.toFixed(2) + '%（融资买入 ' + m.marginBuyYi.toFixed(0) + '亿 / 两融余额 ' + m.totalMarginBalanceYi.toFixed(0) + '亿）',
-          normRule: 'clip((占比 - 6.0%) / 6.0%, 0, 100) [常态 7.5%~9.5%，>11.5%过热]',
-          subScore: sMargin,
-          date: m.asOfMargin
-        },
-        {
-          id: 'breadth',
-          name: '全市场涨跌家数广度',
-          weight: '25%',
-          rawText: '涨 ' + m.advancingCount + ' / 跌 ' + m.decliningCount + '（上涨占比 ' + (breadthRatio * 100).toFixed(1) + '%）',
-          normRule: 'clip((上涨家数 / 涨跌总家数) / 0.85, 0, 100)',
-          subScore: sBreadth,
-          date: m.asOfClose
-        },
-        {
-          id: 'limit',
-          name: '涨跌停与封板率热度',
-          weight: '20%',
-          rawText: '涨停 ' + m.limitUpCount + ' / 跌停 ' + m.limitDownCount + ' · 封板率 ' + m.sealRatePct.toFixed(1) + '%（炸板' + m.brokenBoardCount + '家）',
-          normRule: '0.55×(涨停数/110) + 0.45×封板率',
-          subScore: sLimit,
-          date: m.asOfClose
-        },
-        {
-          id: 'pcr',
-          name: '上交所50/300ETF期权PCR',
-          weight: '20%',
-          rawText: '50ETF PCR ' + m.sse50OptionVolPcrPct.toFixed(1) + '% · 300ETF PCR ' + m.csi300OptionVolPcrPct.toFixed(1) + '%',
-          normRule: 'clip((1.25 - 均值PCR) / 0.65, 0, 100) [PCR>1.0代表看跌保护浓厚]',
-          subScore: sOption,
-          date: m.asOfOptionPcr
-        }
-      ],
-      sources: m.sources
-    };
-  }
-
-  var US_FAMOUS_SENTIMENT = {
-    cnnFearGreed: {
-      name: 'CNN Fear & Greed Index（恐惧与贪婪指数）',
-      score: 31,
-      rating: 'Fear（恐惧区间）',
-      prevClose: 31,
-      weekAgo: 32,
-      monthAgo: 24,
-      asOf: '2026-12-08 16:09 ET',
-      thresholds: '0-24 极度恐惧 · 25-44 恐惧 · 45-55 中性 · 56-75 贪婪 · 76-100 极度贪婪',
-      components7: '7项官方等权子指标：①标普500与125日均线动量 ②纽交所52周新高新低净差 ③麦克连成交量宽度 ④Cboe 5日认沽认购比 ⑤VIX及50日均线 ⑥股债20日避险收益差 ⑦高收益垃圾债信用利差',
-      aShareImplication: '美股虽处估值高位但情绪回落至31恐惧区，短期外盘并非狂热吹泡顶，重点防范局部科技股回撤对A股高估值硬件的情绪拖累。',
-      url: 'https://www.cnn.com/markets/fear-and-greed'
-    },
-    aaiiSurvey: {
-      name: 'AAII 美国个人投资者散户多空调查',
-      bullishPct: 42.7,
-      neutralPct: 22.6,
-      bearishPct: 34.7,
-      bullBearSpread: 8.1,
-      histAvg: '看多 37.5% / 中性 31.0% / 看空 31.5%',
-      asOf: '截至 2026-12-02 当周（12-03 官方发布）',
-      aShareImplication: '美股散户看多比例(42.7%)高于37.5%历史均值，尚未进入看多>55%的极端拥挤反转红线，亦非底部极度恐慌买点。',
-      url: 'https://www.aaii.com/sentimentsurvey'
-    },
-    cboePcrAndNaaim: {
-      name: 'Cboe 期权认沽/认购比 (PCR) & NAAIM 机构仓位',
-      totalPcr: 0.92,
-      equityPcr: 0.61,
-      indexPcr: 1.11,
-      totalVolumeContracts: '11,994,790 张（认购 623.8万 / 认沽 575.7万）',
-      pcrAsOf: '2026-12-08 美股收盘',
-      naaimLatest: 48.6,
-      naaimPrev: 54.5,
-      naaimAsOf: '截至 2026-12-02 周度（官网自2026-08起免费表延迟3个月展示08-26值102.66）',
-      thresholds: '总PCR >1.0 避险浓厚 / <0.70 投机过热；NAAIM >90 机构满仓拥挤 / <50 机构显著减仓防守',
-      aShareImplication: '美股个股PCR(0.61)平稳但指数PCR高达1.11，叠加NAAIM机构仓位降至48.6防守位，表明海外机构正加挂指数保护伞，A股波段总仓宜控制在≤50%。',
-      cboeUrl: 'https://www.cboe.com/markets/us/options/market-statistics/daily/',
-      naaimUrl: 'https://naaim.org/programs/naaim-exposure-index/'
-    }
-  };
 
   // ==================== 二、GitHub 开源低共线性 8 因子引擎 ====================
   var GITHUB_FACTOR_DEFS = [
@@ -1439,12 +1302,9 @@
 
   global.SwingQuantEngine = {
     VERSION: '3.4.0',
-    OFFICIAL_CN_EXCHANGE_INPUTS: OFFICIAL_CN_EXCHANGE_INPUTS,
-    US_FAMOUS_SENTIMENT: US_FAMOUS_SENTIMENT,
     GITHUB_FACTOR_DEFS: GITHUB_FACTOR_DEFS,
     THEME_DEFINITIONS: THEME_DEFINITIONS,
     FACTOR_COMBO_PRESETS: FACTOR_COMBO_PRESETS,
-    computeOfficialCnSentiment: computeOfficialCnSentiment,
     computeStockFactors: computeStockFactors,
     computeFactorsAt: computeFactorsAt,
     computeUnifiedSwingPlan: computeUnifiedSwingPlan,

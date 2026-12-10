@@ -105,12 +105,20 @@ for (const f of shipped) {
 // ---- 适老页不许把写死的旧稿当“今天” ----
 {
   const frozen = ["两市成交超1.55万亿", "今天沪深两市成交额达到", "重磅政策研报", "今日稳步收涨+0.65%", "今日放量大涨+5.23%", "百分之71.38", "恐慌指数21.83", "下跌百分之1.31", "总仓位控制在五成以内", "安心拿着即可", "耐心持有观察"];
-  for (const f of ["assets/terminal_ui.js", "assets/v330_controller.js", "assets/v340_controller.js", "index.html"]) {
+  for (const f of ["assets/terminal_ui.js", "assets/market_desk.js", "assets/v340_controller.js", "index.html"]) {
     const src = read(f);
     const hit = frozen.filter((t) => src.includes(t));
     ok(hit.length === 0, f + " carries no frozen 'today' copy on the elder page (found " + hit.join(" / ") + ")");
   }
-  const strip = read("assets/v330_controller.js");
-  ok(!/\|\|\s*base\.crossMarketBaseline\[/.test(strip.slice(strip.indexOf("function renderElderAntiTrapStrip"), strip.indexOf("// 绑定事件与图表滚轮缩放"))), "elder overseas strip never falls back to archived cross-market numbers");
+  ok(!fs.existsSync(path.join(root, "assets/v330_controller.js")), "the v330 controller (hardcoded ticker bar, archived macro baseline) is gone");
+  for (const f of ["assets/market_desk.js", "assets/macro_auction_engine.js"]) {
+    const src = read(f);
+    ok(!/20\d\d-\d\d-\d\d/.test(src), f + " carries no hardcoded calendar date");
+    ok(!/MACRO_BASELINE|CAUSAL_RULES|crossMarketBaseline|688008/.test(src), f + " carries no archived baseline or single-ticker causal text");
+    ok(!/data-focus-code="\d{6}"|data-jump-code="\d{6}"/.test(src), f + " hardcodes no ticker buttons");
+  }
+  const desk = read("assets/market_desk.js");
+  ok(/temperatureNow\(\)/.test(desk) && !/tempScore/.test(desk), "the top-bar badge and the desk read the one Kernel temperature");
+  ok(!/tempScore/.test(read("assets/terminal_ui.js").slice(read("assets/terminal_ui.js").indexOf("function S(e)"), read("assets/terminal_ui.js").indexOf("function b(e)"))), "the top-bar badge no longer shows the news-count score as a temperature");
 }
 console.log("=== STATIC GUARD SUITE PASSED: " + n + " assertions ===");

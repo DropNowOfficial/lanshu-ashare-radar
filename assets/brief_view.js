@@ -73,7 +73,7 @@
     var lead =
       '<section class="gb-sec" id="gbLead"><h2 class="gb-h2">隔夜传导</h2><p class="gb-title ' + leadCls(L) + '">' + e(L.label) + '</p><ul class="gb-legs">' + legs + "</ul>" +
       (L.script.length ? '<ol class="gb-ifs">' + L.script.map(ifRow).join("") + "</ol>" : '<p class="gb-note">' + (L.status === "UNVERIFIED" ? "能核验的外盘线不够，今晚不给方向。每条线缺什么写在它下面。" : e(L.detail)) + "</p>") +
-      '<p class="gb-more"><button type="button" class="gb-link" data-gb-view="viewMacroAuction">全部外盘与情绪 →</button></p></section>';
+      '<p class="gb-more"><button type="button" class="gb-link" data-gb-view="viewMacroAuction">集合竞价实战台 · 外盘与情绪 →</button></p></section>';
 
     /* —— 行业 ETF 收敛雷达 —— */
     var SQ_TEXT = { SQUEEZE: "收敛 · 四项齐", SETUP: "差一项", NONE: "不是收敛形态", UNVERIFIED: "未核验" };

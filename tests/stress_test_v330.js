@@ -45,64 +45,8 @@ async function runAll() {
   const E = sandbox.MacroAuctionEngine;
   ok(E && verAtLeast(E.VERSION, "3.3.0"), "MacroAuctionEngine v3.3.0 loaded");
 
-  ok(Math.abs(E.MACRO_BASELINE.buffettCN.value - 71.38) < 0.01, "China Buffett Indicator = 71.38%");
-  ok(E.MACRO_BASELINE.buffettUS.valueExEtf === 228.0, "US Buffett Indicator (ex-ETF) = 228%");
-  ok(E.MACRO_BASELINE.fearIndex.vix === 21.83, "Cboe VIX = 21.83");
-  ok(E.MACRO_BASELINE.fearIndex.cnIvixNote.includes("2018年停更"), "SSE iVIX discontinuation honestly disclosed");
-  ok(E.MACRO_BASELINE.retailAntiTrap.disclosure.includes("无官方公开实时"), "Douyin index zero-hallucination disclosure present");
-
-  for (let m = 12000; m <= 26000; m += 1000) {
-    for (let lu = 10; lu <= 160; lu += 30) {
-      const h = E.computeRetailOverheatScore({
-        marginYi: m,
-        limitUpCount: lu,
-        brokenRatePct: 20,
-        promotionRatePct: 35
-      });
-      ok(h.score >= 0 && h.score <= 100 && typeof h.label === "string", `Overheat score bounded for margin=${m}, lu=${lu}`);
-    }
-  }
-  ok(E.MACRO_BASELINE.retailAntiTrap.douyinRules.length === 4, "4 Douyin anti-trap rules present");
-
-  const alerts = E.evaluateCausalAlerts(E.MACRO_BASELINE.crossMarketBaseline);
-  const semiAlert = alerts.find((a) => a.trigger === "KOSPI_SEMI_DROP");
-  ok(Boolean(semiAlert), "KOSPI -1.31% triggers KOSPI_SEMI_DROP");
-  ok(semiAlert.affectedCodes.includes("688008") && semiAlert.affectedCodes.includes("688981"), "688008 & 688981 mapped");
-  ["600036", "601158", "601668", "600900", "002081"].forEach((safeCode) => {
-    ok(!semiAlert.affectedCodes.includes(safeCode), `Domestic stock ${safeCode} NOT falsely mapped to Korea semiconductor drop`);
-  });
-
-  // Round 4: 24-Hour Auction State Machine & 09:19:50 Fake-Pump Detector
-  const phaseCases = [
-    ["2026-12-09T08:05:00+08:00", "PRE_MARKET_1H", false, false],
-    ["2026-12-09T09:15:05+08:00", "OPEN_AUCTION_CANCELABLE", true, true],
-    ["2026-12-09T09:19:55+08:00", "OPEN_AUCTION_CANCELABLE", true, true],
-    ["2026-12-09T09:20:01+08:00", "OPEN_AUCTION_LOCKED", true, false],
-    ["2026-12-09T09:24:59+08:00", "OPEN_AUCTION_LOCKED", true, false],
-    ["2026-12-09T09:27:00+08:00", "OPEN_AUCTION_SETTLED", true, false],
-    ["2026-12-09T10:15:00+08:00", "CONTINUOUS", false, true],
-    ["2026-12-09T12:00:00+08:00", "LUNCH_BREAK", false, false],
-    ["2026-12-09T14:58:30+08:00", "CLOSE_AUCTION", true, false],
-    ["2026-12-09T15:15:00+08:00", "AFTER_HOURS_FIXED", true, true],
-    ["2026-12-09T16:00:00+08:00", "CLOSED", false, false],
-    ["2026-12-12T10:00:00+08:00", "WEEKEND", false, false]
-  ];
-  phaseCases.forEach(([iso, expPhase, expAuc, expCancel]) => {
-    const res = E.getAuctionPhase(iso);
-    ok(res.phase === expPhase && res.isAuction === expAuc && res.canCancel === expCancel, `Phase ${iso} -> ${res.phase}`);
-  });
-
-  const emptyAuc = E.analyzeAuctionSnapshot("688008", null, "2026-12-09T09:18:00+08:00");
-  ok(emptyAuc.available === false && emptyAuc.gapPct === null, "Missing quote strictly blanks auction fields");
-
-  const qPeak = { price: 148.0, prevClose: 144.6, vol: 5000, bids: [{ p: 148.0, v: 2400 }], asks: [{ p: 148.0, v: 500 }] };
-  const qDrop = { price: 142.0, prevClose: 144.6, vol: 2000, bids: [{ p: 142.0, v: 400 }], asks: [{ p: 142.0, v: 1800 }] };
-  E.analyzeAuctionSnapshot("688008", qPeak, "2026-12-09T09:19:30+08:00");
-  const dropRes = E.analyzeAuctionSnapshot("688008", qDrop, "2026-12-09T09:19:52+08:00");
-  ok(dropRes.fakePumpAlert === true && dropRes.gapPct === -1.8, "09:19:50 fake-pump cancel alert & -1.80% gap exact");
-  ok(dropRes.isStarOrChinext === true, "688008 supports 15:05-15:30 fixed-price trading");
-  const mainBoardAuc = E.analyzeAuctionSnapshot("000400", { price: 26.2, prevClose: 26.17, vol: 300, bids: [], asks: [] }, "2026-12-09T15:10:00+08:00");
-  ok(mainBoardAuc.isStarOrChinext === false, "000400 main-board after-hours distinction exact");
+  // 宏观存档基准、因果规则、旧竞价状态机已删除：对应能力由决策内核实现，见 unit_auction_desk.js / unit_market_page.js。
+  ok(!E.MACRO_BASELINE && !E.CAUSAL_RULES && !E.analyzeAuctionSnapshot && !E.getAuctionPhase && !E.evaluateCausalAlerts, "archived macro baseline and the old auction state machine are gone from the engine");
 
   // Round 5: 4-Tier Order Flow & Hand-Count Exactness (Zero Hallucination on Empty)
   const emptyFlow = E.classifyOrderFlow([]);

@@ -963,6 +963,11 @@
     [/T\+1/g, "当天买的第二天才能卖"],
     [/ETF/g, "指数基金"],
     [/K\s?线/g, "走势图"],
+    [/费城半导体\s?SOX|费城半导体/g, "美国芯片指数"],
+    [/SK\s?海力士/g, "韩国海力士"],
+    [/韩国\s?KOSPI/g, "韩国股市"],
+    [/\s?NDX/g, ""],
+    [/VIX(\s?恐慌指数)?/g, "美股恐慌指数"],
   ];
   var NOTE_FLASH_WINDOW_MS = 96 * 3600 * 1000;
   function plainZh(text) {
@@ -2288,6 +2293,143 @@
     });
     return overnightLead({ items: radar.global ? radar.global.items : null, nowMs: now, etfQuotes: quotes });
   }
+  /* ---------------- 盘面页面状态：竞价轨迹、全市场脉搏、行业板块 ----------------
+   * 纯计算都在上面的 core 里；这里只管取数、留样本，取不到就是 null（上面的函数会回「未核验」）。 */
+  var INDEX6 = [
+    ["sh000001", "上证指数"],
+    ["sz399001", "深证成指"],
+    ["sz399006", "创业板指"],
+    ["sh000688", "科创50"],
+    ["bj899050", "北证50"],
+    ["sh000300", "沪深300"],
+  ];
+  var trails = {};
+  function noteQuotes(map) {
+    Object.keys(map || {}).forEach(function (code) {
+      var q = map[code];
+      if (!q || q.isSeed || !/^\d{6}$/.test(code)) return;
+      var ms = quoteMs(q);
+      if (ms === null) return;
+      var c = auctionClock(ms);
+      var t = trails[code];
+      if (!t || t.date !== c.date) t = trails[code] = { date: c.date, list: [] };
+      var last = t.list[t.list.length - 1];
+      if (last && ms <= last.ms) return;
+      var b = Array.isArray(q.bids) ? q.bids : [];
+      var a = Array.isArray(q.asks) ? q.asks : [];
+      if (c.phase === "OPEN_CANCEL" || c.phase === "OPEN_LOCKED" || c.phase === "CLOSE_CALL") {
+        var b1 = b[0] ? num(b[0].px) : null;
+        var a1 = a[0] ? num(a[0].px) : null;
+        if (b1 === null || a1 === null || b1 <= 0 || Math.abs(b1 - a1) > 1e-9) return;
+        t.list.push({ ms: ms, px: b1, matched: num(b[0].vol) || 0, ub: b[1] ? num(b[1].vol) || 0 : 0, us: a[1] ? num(a[1].vol) || 0 : 0 });
+      } else if (c.phase === "PM") {
+        var px = num(q.price);
+        if (px === null || px <= 0 || (last && last.continuous && ms - last.ms < 20000)) return;
+        t.list.push({ ms: ms, px: px, continuous: true });
+      } else return;
+      if (t.list.length > 400) t.list.splice(0, t.list.length - 400);
+    });
+  }
+  function auctionFor(code) {
+    code = String(code || "");
+    var st = pageState();
+    var q = st && st.liveQuotes ? st.liveQuotes[code] : null;
+    return auctionRead({ quote: q && !q.isSeed ? q : null, trail: trails[code] ? trails[code].list : [], nowMs: Date.now() });
+  }
+  var market = { pulse: null, pulseAt: 0, pulseBusy: false, pulseErr: "", boards: null, boardsAt: 0, boardsBusy: false, boardsErr: "" };
+  function marketTtl() {
+    var c = auctionClock(Date.now());
+    if (c.isAuction) return 15000;
+    return c.phase === "PRE" || c.phase === "CLOSED" || c.phase === "LUNCH" ? 300000 : 45000;
+  }
+  function marketDone() {
+    try {
+      var a = pageApp();
+      a && a.rerender && a.rerender();
+    } catch (e) {}
+  }
+  function loadOne(path, slot) {
+    var base = typeof root.fetch === "function" ? apiBase() : null;
+    if (!base) {
+      market[slot + "Err"] = "这个页面没有本站行情接口（离线文件或静态镜像）。";
+      return false;
+    }
+    if (market[slot + "Busy"]) return false;
+    market[slot + "Busy"] = true;
+    market[slot + "At"] = Date.now();
+    root
+      .fetch(base + path)
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (j) {
+        market[slot + "Busy"] = false;
+        if (j && j.ok) {
+          market[slot] = j;
+          market[slot + "Err"] = "";
+        } else market[slot + "Err"] = "上游没有返回数据（" + String((j && j.error) || "unknown") + "）。";
+        marketDone();
+      })
+      .catch(function () {
+        market[slot + "Busy"] = false;
+        market[slot + "Err"] = "本站接口没有连上。";
+        marketDone();
+      });
+    return true;
+  }
+  function loadMarket(force) {
+    var now = Date.now();
+    var ttl = marketTtl();
+    var a = (force || now - market.pulseAt >= ttl) && loadOne("/api/market-pulse", "pulse");
+    var b = (force || now - market.boardsAt >= Math.max(ttl, 60000)) && loadOne("/api/boards", "boards");
+    return !!(a || b);
+  }
+  function marketNow() {
+    return { pulse: market.pulse, pulseErr: market.pulseErr, pulseBusy: market.pulseBusy, boards: market.boards, boardsErr: market.boardsErr, boardsBusy: market.boardsBusy, global: radar.global };
+  }
+  function temperatureNow() {
+    var st = pageState();
+    var lq = (st && st.liveQuotes) || {};
+    var indices = INDEX6.map(function (p) {
+      var q = lq[p[0]];
+      if (!q || q.isSeed) return null;
+      return { sym: p[0], name: p[1], price: q.price, high: q.high, low: q.low, pct: q.pct, prevClose: q.prevClose, asOf: bjStamp(q.timeRaw || q.exchangeTs) };
+    }).filter(Boolean);
+    var p = market.pulse;
+    var sess = p && p.session;
+    var pulse = sess && !sess.empty && num(sess.ztCount) !== null ? { ztCount: sess.ztCount, zbCount: sess.zbCount, asOf: p.asOf, source: sess.source, date: sess.date } : null;
+    return marketTemperature({ indices: indices, pulse: pulse, margin: p ? p.margin : null, nowMs: Date.now() });
+  }
+  function transmissionNow() {
+    var st = pageState();
+    var q = st && st.liveQuotes ? st.liveQuotes.sh000300 : null;
+    var b = market.boards && Array.isArray(market.boards.items) ? market.boards.items : null;
+    return transmission({ items: radar.global ? radar.global.items : null, boards: b, csi300Pct: q && !q.isSeed ? q.pct : null, nowMs: Date.now() });
+  }
+  function premiumNow() {
+    var p = market.pulse;
+    var prev = p && p.prev;
+    if (!prev) return premiumMeter({});
+    return premiumMeter({ cohortDate: prev.date, ztCohort: prev.zt, zbCohort: prev.zb, quotes: prev.quotes, asOf: p.asOf, source: prev.source });
+  }
+  function auctionPlaybookFor(stock, holding) {
+    var code = String((stock && stock.code) || (holding && holding.code) || "");
+    var cat = catalystsFor(code);
+    var list = cat && !cat.pending && !cat.failed ? (cat.catalysts || []).concat(cat.notices || []) : null;
+    var d = stock ? decisionFor(stock, holding || null) : null;
+    var st = pageState();
+    var q = st && st.liveQuotes ? st.liveQuotes[code] : null;
+    return auctionPlaybook({
+      code: code,
+      name: (stock && stock.name) || (q && q.name) || code,
+      lifeState: d && d.lifecycle ? d.lifecycle.state : null,
+      shares: holding ? holding.shares : 0,
+      availableShares: holding ? holding.availableShares : 0,
+      prevClose: q && !q.isSeed ? q.prevClose : null,
+      tags: list ? catalystTags(list) : null,
+      nowMs: Date.now(),
+    });
+  }
   api.loadRadar = loadRadar;
   api.squeezeBoard = squeezeBoard;
   api.leadFor = leadFor;
@@ -2305,5 +2447,13 @@
   api.stopFor = stopFor;
   api.fmtStop = fmtStop;
   api.pageStore = pageStore;
+  api.noteQuotes = noteQuotes;
+  api.auctionFor = auctionFor;
+  api.loadMarket = loadMarket;
+  api.marketNow = marketNow;
+  api.temperatureNow = temperatureNow;
+  api.transmissionNow = transmissionNow;
+  api.premiumNow = premiumNow;
+  api.auctionPlaybookFor = auctionPlaybookFor;
   return api;
 });
