@@ -135,7 +135,13 @@
     if (st.profile && st.profile.accountId === accountId) return st.profile;
     return OS.createDefaultProfile(accountId);
   }
-  const core = { STATE_KEY, classifyFreshness, buildPositions, crowdingPercentile, buildCrisisInput, defaultState, loadState, saveState, mergeCloud, cloudExtras, profileFor };
+  // 交易计划按风险定仓位：单笔风险额度取剩余风险预算的 1/4（连续止损 4 次才会用完预算），单票上限取试仓上限。
+  function sizingFromBudget(budget) {
+    const rem = budget && Number.isFinite(budget.remainingCents) ? Math.max(0, budget.remainingCents) : 0;
+    const cap = budget && Number.isFinite(budget.suggestedTrialMaxCents) ? Math.max(0, budget.suggestedTrialMaxCents) : 0;
+    return { riskPerTradeYuan: Math.floor(rem / 4 / 100), maxPositionYuan: Math.floor(cap / 100) };
+  }
+  const core = { sizingFromBudget, STATE_KEY, classifyFreshness, buildPositions, crowdingPercentile, buildCrisisInput, defaultState, loadState, saveState, mergeCloud, cloudExtras, profileFor };
   const api = { VERSION: "4.1.0", core };
 
   // ------------------------------------------------------------------ 浏览器渲染
@@ -197,6 +203,20 @@
     return classifyFreshness(s && s.feedOnline ? s.lastQuoteAtMs : null, Date.now(), { closed });
   }
 
+  function pushSizing(budget) {
+    if (!root.GuanChaoCadence || !root.GuanChaoCadence.setSizing) return;
+    try {
+      let b = budget;
+      if (!b) {
+        const s = appState();
+        const p = profileFor(accountId(), st);
+        const realized = num(st.manual.realizedPnlYuan);
+        b = OS.computeRiskBudget(p, Object.assign({ positions: buildPositions(s ? s.holdings : [], plansByCode()) }, realized === null ? {} : { realizedPnlCents: Math.round(realized * 100) }));
+      }
+      const z = sizingFromBudget(b);
+      root.GuanChaoCadence.setSizing(z.riskPerTradeYuan, z.maxPositionYuan);
+    } catch (e) {}
+  }
   // ---- 1. 账户主权与风险预算 ----
   function renderAccount() {
     const box = $("v10AccountBox");
@@ -209,6 +229,7 @@
     const positions = buildPositions(s ? s.holdings : [], plans);
     const realized = num(st.manual.realizedPnlYuan);
     const budget = OS.computeRiskBudget(p, Object.assign({ positions }, realized === null ? {} : { realizedPnlCents: Math.round(realized * 100) }));
+    pushSizing(budget);
     const floor = OS.computeFloorPlan(p, {});
     const perms = OS.listBoardPermissions(p);
     const presets = OS.listFeePresets();
@@ -628,6 +649,8 @@
     };
     if (typeof MutationObserver === "function") new MutationObserver(onVis).observe(view, { attributes: true, attributeFilter: ["class"] });
     onVis();
+    // 行情与持仓就绪后把仓位口径推给交易计划（不依赖账户页是否打开）
+    setTimeout(() => pushSizing(), 1200);
     // 轻量刷新：只动时钟、时效徽标与倒计时，不重排表单，避免打断输入
     setInterval(() => {
       if (!visible()) return;
@@ -654,6 +677,7 @@
     st = mergeCloud(st, cloud);
     st.profile = profileFor(accountId(), st);
     saveState(storage, st);
+    pushSizing();
     if (visible()) renderAll();
   };
   api.render = renderAll;

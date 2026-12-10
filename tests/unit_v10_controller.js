@@ -96,6 +96,10 @@ ok(merged.profile.permissions.STAR === true, "cloud profile adopted");
 ok(merged.valueContracts.length === 1, "an empty cloud list does not wipe local contracts");
 const merged2 = C.mergeCloud(s1, { valueContracts: [{ id: "c9" }, { id: "c8" }] });
 eq(merged2.valueContracts.map((c) => c.id), ["c9", "c8"], "non-empty cloud contracts adopted");
+// 交易计划的仓位口径：单笔风险额度 = 剩余风险预算的 1/4，单票上限 = 账户页的试仓上限
+eq(C.sizingFromBudget({ remainingCents: 1554400, suggestedTrialMaxCents: 8000000 }), { riskPerTradeYuan: 3886, maxPositionYuan: 80000 }, "sizing from budget");
+eq(C.sizingFromBudget({ remainingCents: -500, suggestedTrialMaxCents: null }), { riskPerTradeYuan: 0, maxPositionYuan: 0 }, "exhausted budget → no new risk");
+eq(C.sizingFromBudget(null), { riskPerTradeYuan: 0, maxPositionYuan: 0 }, "no budget tolerated");
 // 换账本：另一个账本的云端记录原样采用，空列表也采用，契约不跨账本串户
 const sA = Object.assign({}, s1, { cloudAccount: "lanshu-master" });
 const sw = C.mergeCloud(sA, { account: "family-elder", valueContracts: [], floorHoldings: [] });

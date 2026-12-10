@@ -194,7 +194,8 @@ function planFor(h, engines) {
     stock,
     rawBars,
     { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost },
-    (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null
+    (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null,
+    { mode: "SWING" } // 与主站默认的「波段」节奏一致：止损更宽，只看收盘
   );
   if (!plan || !(Number(plan.hardStop) > 0)) return null;
   const upper = plan.state === "ROLLOVER_DEFENSE" ? plan.reboundTrimLow : plan.t1TrimLow;
