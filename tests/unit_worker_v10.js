@@ -301,7 +301,7 @@ async function run() {
     let r = await handler.fetch(req("/api/boards"), a.env);
     let j = await J(r);
     ok(r.status === 200 && j.ok === true && j.source === "sina_moneyflow" && typeof j.flowLabel === "string" && j.flowLabel.length > 0, "eastmoney refused at the edge → sina money flow");
-    ok(j.items[0].name === "农业" && Math.abs(j.items[0].pct - 1.23) < 1e-9 && j.items[0].netInflow === -56700000 && j.items[0].mainNetInflow === null, "sina row mapped (fraction → %, net inflow kept apart from main-force inflow)");
+    ok(j.items[0].name === "农业" && Math.abs(j.items[0].pct - 1.23) < 1e-9 && j.items[0].netInflow === -56700000 && j.items[0].mainNetInflow === null && j.items[0].amount === null, "sina row mapped (fraction → %, net inflow kept apart from main-force inflow)");
     ok(j.items[1].pct === null && j.items[1].netInflow === null && j.items[1].amount === null, "implausible or blank sina fields become null");
     ok(Array.isArray(j.tried) && j.tried.some((t) => /eastmoney/.test(t)), "response names the upstreams that failed");
     const firstAsOf = j.asOf;
