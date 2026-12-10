@@ -27,9 +27,9 @@ desktop-light #19 unlockRight → UNLOCKED family-elder [688981] viewMacroAuctio
 desktop-light #20 switchUser → UNLOCKED lanshu-master [600036,600900,300750] viewMacroAuction
 desktop-light #21 toggleDrawer → UNLOCKED lanshu-master [600036,600900,300750] viewMacroAuction
 desktop-light #22 switchUser → UNLOCKED family-elder [688981] viewMacroAuction
-desktop-light #23 reload → OPEN family-elder [688981] viewChart
-desktop-light #24 clockJump → OPEN family-elder [688981] viewChart
-desktop-light #25 rapidSwitch → OPEN lanshu-master [600036,600900,300750] viewChart
+desktop-light #23 reload → UNLOCKED family-elder [688981] viewChart
+desktop-light #24 clockJump → UNLOCKED family-elder [688981] viewChart
+desktop-light #25 rapidSwitch → UNLOCKED lanshu-master [600036,600900,300750] viewChart
 desktop-light #26 searchJump → UNLOCKED lanshu-master [600036,600900,300750] viewChart
 desktop-light #27 labPlay → UNLOCKED lanshu-master [600036,600900,300750] viewQuantLab
 desktop-light #28 tapeRemove → UNLOCKED lanshu-master [600036,600900,300750] viewMacroAuction

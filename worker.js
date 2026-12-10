@@ -1183,6 +1183,8 @@ if (!r.ok) throw new Error("http_" + r.status);
 const j = await r.json();
 const pool = j && j.data && Array.isArray(j.data.pool) ? j.data.pool : null;
 if (!pool) return null;
+const answeredFor = String(j.data.qdate || "");
+if (/^\d{8}$/.test(answeredFor) && answeredFor !== dateStr.replace(/-/g, "")) return [];
 return pool.filter((x) => x && x.c && x.n).map((x) => ({
 code: String(x.c), name: String(x.n),
 pct: numOrNull(x.zdp) === null ? null : Math.round(x.zdp * 100) / 100,
@@ -1192,6 +1194,7 @@ breakCount: numOrNull(x.zbc), streak: numOrNull(x.lbc),
 industry: x.hybk ? String(x.hybk) : null, sealAmount: numOrNull(x.fund)
 }));
 }
+const poolPrint = (rows) => rows.map((x) => [x.code, x.price, x.firstSealTime, x.lastSealTime].join("|")).sort().join(",");
 function boardBand(code, name) {
 const six = String(code || "").replace(/\D/g, "").slice(-6);
 if (/^(688|689|300|301|302)/.test(six)) return 0.2;
@@ -1319,6 +1322,10 @@ try {
 const zt = await emLimitPool("ZT", d);
 if (zt && zt.length) {
 const zb = (await emLimitPool("ZB", d)) || [];
+if (session && !session.degraded && !session.empty && poolPrint(session.zt) === poolPrint(zt)) {
+session = { date: bj.date, source: "eastmoney_zt_pool", degraded: false, note: "", empty: true, zt: [], zb: [], ztCount: null, zbCount: null };
+sessionNote = "今天的涨停池还没出来：东财返回的仍是 " + d + " 的名单（未开盘或休市），没有当作今天的数据。";
+}
 prev = { date: d, source: "eastmoney_zt_pool", zt: zt.map((x) => ({ code: x.code, name: x.name })), zb: zb.map((x) => ({ code: x.code, name: x.name })) };
 }
 continue;

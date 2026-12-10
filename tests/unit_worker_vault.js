@@ -94,6 +94,20 @@ const send = (method, p, body, pin) =>
     ok(r.status === 412 && j.error === "rev_conflict" && j.currentRev === rev0 + 2, "a stale registry rev is refused");
     ok(JSON.parse(kv.get("acct:__registry")).users.find((u) => u.key === "lanshu-master").label === DEMO.masterRecord().label, "a refused update writes nothing");
 
+    // 收起 / 放回：只改用户目录里的标记，账本一个字节都不动
+    {
+      const before = JSON.parse(kv.get("acct:__registry"));
+      r = await handler.fetch(send("POST", "/api/users", { op: "update", key: "family-elder", archived: true, baseRev: before.rev }), env);
+      j = await J(r);
+      const hid = j.users.find((u) => u.key === "family-elder");
+      ok(r.status === 200 && hid.archived === true && hid.label === "外婆" && hid.capitalYuan === 120000, "archiving a user only sets the flag; its profile stays");
+      ok(kv.get("acct:family-elder") === elder, "archiving a user leaves its ledger byte-for-byte intact");
+      r = await handler.fetch(new Request("https://edge.test/api/portfolio?account=family-elder"), env);
+      ok(r.status === 200 && JSON.stringify((await J(r)).holdings) === JSON.stringify(JSON.parse(elder).holdings), "an archived user's ledger can still be read");
+      r = await handler.fetch(send("POST", "/api/users", { op: "update", key: "family-elder", archived: false, baseRev: j.rev }), env);
+      j = await J(r);
+      ok(r.status === 200 && j.users.find((u) => u.key === "family-elder").archived === false && j.users.length === before.users.length, "putting it back clears the flag and loses nobody");
+    }
     r = await handler.fetch(send("POST", "/api/users", { op: "update", key: "nobody", label: "x" }), env);
     ok(r.status === 404 && (await J(r)).error === "unknown_user", "updating an unknown user is refused");
     r = await handler.fetch(send("POST", "/api/users", { op: "create", label: "   " }), env);

@@ -53,6 +53,7 @@
       '<div class="gc-user-sep"></div>' +
       '<button type="button" class="gc-user-act" data-vault="new">＋ 新建用户</button>' +
       '<button type="button" class="gc-user-act" data-vault="edit">修改当前用户</button>' +
+      (V.users().length > 2 || V.users().some((u) => u.archived) ? '<button type="button" class="gc-user-act" data-vault="tidy">整理用户列表</button>' : "") +
       lockLine() +
       "</div>"
     );
@@ -162,6 +163,46 @@
         '<div class="gc-modal-row"><button type="button" class="gc-user-act" data-vault="modal-cancel">取消</button><button type="submit" class="gc-modal-go">保存</button></div></form>',
     );
   }
+  let tidyNote = "";
+  function openTidy() {
+    const cur = V.account();
+    editing = { mode: "tidy", key: cur };
+    modal(
+      '<h3 class="gc-modal-h">整理用户列表</h3>' +
+        '<p class="gc-modal-p">收起只是不在切换列表里显示。账本和持仓原样留在云端，随时可以放回来。</p>' +
+        '<div class="gc-tidy">' +
+        V.users()
+          .map(
+            (u) =>
+              '<div class="gc-tidy-row" data-vault-tidy="' +
+              esc(u.key) +
+              '"><span class="gc-tidy-name"><b>' +
+              esc(u.label) +
+              "</b><small>" +
+              esc(u.key) +
+              "</small></span>" +
+              (u.key === cur
+                ? '<span class="gc-tidy-tag">正在使用</span>'
+                : u.archived
+                  ? '<button type="button" class="gc-user-act" data-vault="show-user">放回列表</button>'
+                  : '<button type="button" class="gc-user-act" data-vault="hide-user">收起</button>') +
+              "</div>",
+          )
+          .join("") +
+        "</div>" +
+        '<p class="gc-modal-err" id="gcTidyErr" role="alert">' +
+        esc(tidyNote) +
+        "</p>" +
+        '<div class="gc-modal-row"><button type="button" class="gc-modal-go" data-vault="modal-cancel">好了</button></div>',
+    );
+  }
+  async function setArchived(key, archived) {
+    const res = await V.updateUser(key, { archived });
+    if (!res.ok && res.error === "rev_conflict") await V.listUsers({ interactive: false });
+    tidyNote = res.ok ? "" : res.locked ? "账本已上锁，先解锁再整理。" : res.error === "rev_conflict" ? "用户目录刚在别处改过，已刷新，请再点一次。" : "没连上服务器，稍后再试。";
+    if (editing && editing.mode === "tidy") openTidy();
+    render();
+  }
   async function submitUser() {
     if (!editing) return;
     const label = ($("gcUserLabel").value || "").trim();
@@ -204,6 +245,11 @@
       render();
       if (openMount && !V.users().length) V.listUsers({ interactive: false });
     } else if (act === "new" || act === "edit") ((openMount = ""), render(), openEditor(act));
+    else if (act === "tidy") ((openMount = ""), (tidyNote = ""), render(), openTidy());
+    else if (act === "hide-user" || act === "show-user") {
+      const row = t.closest("[data-vault-tidy]");
+      row && setArchived(row.getAttribute("data-vault-tidy"), act === "hide-user");
+    }
     else if (act === "lock") ((openMount = ""), lockNow());
     else if (act === "unlock") ((openMount = ""), render(), unlockFromMenu());
     else if (act === "pin-cancel") settlePin(false);

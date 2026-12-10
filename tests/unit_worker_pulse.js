@@ -55,6 +55,7 @@ const SINA_ROWS = [
   let tencent = "ok";
   let margin = "ok";
   let holiday = null; // 这一天东财没有数据（节假日）
+  let echo = null; // 线上实测（2026-12-11 02:26 北京）：开盘前按今天的日期去要，东财把上一交易日的名单原样返回
   const seen = [];
   global.fetch = async (u) => {
     const s = String(u);
@@ -63,6 +64,10 @@ const SINA_ROWS = [
     if (pool) {
       if (em === "down") return new Response("x", { status: 502 });
       const date = Number((/[?&]date=(\d{8})/.exec(s) || [])[1]);
+      if (echo && date === echo.ask) {
+        const stale = POOLS[pool[1].toLowerCase()][echo.gives];
+        return new Response(JSON.stringify({ rc: 0, data: { tc: stale.length, qdate: echo.qdate, pool: stale } }), { status: 200 });
+      }
       const rows = date === holiday ? null : (POOLS[pool[1].toLowerCase()][date] || null);
       return new Response(JSON.stringify({ rc: 0, data: rows ? { tc: rows.length, qdate: date, pool: rows } : null }), { status: 200 });
     }
@@ -188,6 +193,52 @@ const SINA_ROWS = [
     const r = await handler.fetch(new Request("https://edge.test/api/market-pulse"), env);
     const j = await r.json();
     ok(r.status === 200 && j.session.ztCount === 5, "works without a KV binding");
+  }
+  // 开盘前：东财按今天的日期返回的是上一交易日的名单。不许把它标成今天的涨停池。
+  for (const mode of [
+    { name: "upstream says which day it answered for", qdate: 20261210 },
+    { name: "upstream echoes the requested day, the rows are still yesterday's", qdate: 20261211 },
+    { name: "upstream gives no day at all", qdate: undefined },
+  ]) {
+    setNow("2026-12-11T02:26:00");
+    echo = { ask: 20261211, gives: 20261210, qdate: mode.qdate };
+    const kv = memKv();
+    const { status, j } = await call(kv);
+    ok(status === 200 && j.today === "2026-12-11", "pre-open (" + mode.name + "): still answers");
+    ok(j.session && j.session.empty === true && j.session.ztCount === null && j.session.zbCount === null && j.session.zt.length === 0 && j.session.zb.length === 0, "pre-open (" + mode.name + "): yesterday's list is not served as today's session");
+    ok(/还没/.test(j.sessionNote) && j.sectors.length === 0, "pre-open (" + mode.name + "): the note says today's pool is not out yet, and no sector tally is built from it");
+    ok(j.prev && j.prev.date === "2026-12-10" && j.prev.zt.length === 4 && j.prev.zb.length === 2, "pre-open (" + mode.name + "): the previous session keeps its own date and list");
+    ok(kv.puts.length === 0, "pre-open (" + mode.name + "): nothing is archived");
+    echo = null;
+  }
+  // 节假日的工作日 15:05 之后：回声名单不许按今天的日期存进 KV（否则下一个交易日的“昨涨停”就是错的）
+  {
+    setNow("2026-12-11T15:10:00");
+    echo = { ask: 20261211, gives: 20261210, qdate: 20261211 };
+    const kv = memKv();
+    const { j } = await call(kv);
+    ok(j.session.empty === true && kv.puts.filter((k) => /pulse:cohort/.test(k)).length === 0, "an echoed list is never archived under today's date");
+    echo = null;
+  }
+  // 往回找上一交易日时碰到休市日：东财用更早一天的名单作答并写明是哪天的 → 日期必须跟着名单走
+  {
+    setNow("2026-12-11T10:00:00");
+    echo = { ask: 20261210, gives: 20261209, qdate: 20261209 };
+    const { j } = await call(memKv());
+    ok(j.prev && j.prev.date === "2026-12-09" && j.prev.zt.length === 1 && j.prev.zt[0].code === "600021", "a list answered for another day is not filed under the day that was asked for");
+    ok(j.session.empty === false && j.session.ztCount === 5, "today's own session is untouched by that");
+    echo = null;
+  }
+  // 不能矫枉过正：今天和昨天恰好是同一批票、但封板时间不同，是真数据
+  {
+    setNow("2026-12-11T10:00:00");
+    const keepZt = POOLS.zt[20261211], keepZb = POOLS.zb[20261211];
+    POOLS.zt[20261211] = POOLS.zt[20261210].map((x) => Object.assign({}, x, { fbt: 93100, lbt: 93100, p: x.p + 1000 }));
+    POOLS.zb[20261211] = POOLS.zb[20261210].map((x) => Object.assign({}, x, { fbt: 100000, p: x.p + 500 }));
+    const { j } = await call(memKv());
+    ok(j.session.empty === false && j.session.ztCount === 4 && j.session.zbCount === 2, "the same names sealing again today at different times are today's real session");
+    POOLS.zt[20261211] = keepZt;
+    POOLS.zb[20261211] = keepZb;
   }
   Date.now = realNow;
   console.log("[PASS] unit_worker_pulse: " + n + " assertions");
