@@ -215,11 +215,11 @@ const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/g, " ");
   ok(run.pxNote === "" && !/存档价/.test(text(liveArt)) && / 浮动 /.test(text(liveArt)), "a live quote carries no archive label");
 
   // ---- 8c. 账本里名字就是代码的持仓（早先按代码接入的池外票）：卡片用行情带回来的简称，不改账本 ----
-  const nm = mkPage({ holdings: [holding("000034", "000034", 200, 27.05, [lot("2026-12-03 10:15", "ANCHOR", 200, 2705)])], pool: [{ code: "000034", name: "000034", px: Q("sz000034").price, ret1: Q("sz000034").pct }] });
+  const nm = mkPage({ holdings: [holding("000034", "000034", 600, 25.2, [lot("2026-12-03 10:15", "ANCHOR", 600, 2520)])], pool: [{ code: "000034", name: "000034", px: Q("sz000034").price, ret1: Q("sz000034").pct }] });
   const nmc = nm.B.build().holdings[0];
   ok(Q("sz000034").name === "神州数码" && nmc.name === "神州数码" && nm.state.holdings[0].name === "000034", "a holding stored under its code shows the quote's name on the card (got " + nmc.name + "); the ledger record is untouched");
   ok(/神州数码/.test(articleOf(nm.html(), "000034")), "…and the article prints that name");
-  const nmOff = mkPage({ holdings: [holding("000034", "000034", 200, 27.05, [lot("2026-12-03 10:15", "ANCHOR", 200, 2705)])], quotes: { "000034": null } });
+  const nmOff = mkPage({ holdings: [holding("000034", "000034", 600, 25.2, [lot("2026-12-03 10:15", "ANCHOR", 600, 2520)])], quotes: { "000034": null } });
   ok(nmOff.B.build().holdings[0].name === "000034", "no quote → the card keeps the code rather than guessing a name");
 
   // ---- 8d. 隔夜传导的标题带正负号，颜色跟行情走（涨红跌绿），不能和旁边每条腿的涨跌色反着来 ----
