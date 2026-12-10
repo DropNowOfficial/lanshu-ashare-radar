@@ -180,7 +180,10 @@ async function run() {
     ok(j.ok === true && j.symbol === "sh600176" && j.source === "kv_eod" && j.bars.length === 3 && j.asOf === "2026-12-10T07:35:00.000Z", "/api/eod serves stored bars with asOf");
     ok(calls.length === 0, "…without touching upstream");
     // 任意代码按需现取并入库，之后的定时任务会带上它
+    const realNowEod = Date.now;
+    Date.now = () => Date.parse("2026-12-10T08:00:00Z"); // 收盘后取数，当天那根已定型
     j = await J(await handler.fetch(req("/api/eod?code=601012"), env));
+    Date.now = realNowEod;
     ok(j.ok === true && j.symbol === "sh601012" && j.source === "on_demand" && j.bars.length === 3 && typeof j.asOf === "string", "unknown code fetched on demand");
     ok(kv.has("eod:sh601012"), "on-demand result stored");
     ok(JSON.parse(kv.get("eod:watch")).includes("sh601012"), "on-demand code joins the EOD watch list");
@@ -227,7 +230,7 @@ async function run() {
     let r = await handler.fetch(req("/api/boards"), env);
     let j = await J(r);
     ok(j.ok === true && j.source === "eastmoney_clist" && typeof j.asOf === "string", "/api/boards ok with source and asOf");
-    eq(j.items[0], { code: "BK1036", name: "半导体", pct: 1.23, mainNetInflow: 1234500000, amount: 98700000000, turnover: 2.1 }, "board row mapped");
+    eq(j.items[0], { code: "BK1036", name: "半导体", pct: 1.23, mainNetInflow: 1234500000, netInflow: 1234500000, amount: 98700000000, turnover: 2.1 }, "board row mapped");
     ok(j.items[2].pct === null && j.items[2].mainNetInflow === null && j.items[2].amount === null, "missing upstream fields become null, not zero");
     // 拥挤度原料：板块成交额占两市成交额的逐日比例
     const prevFetch = global.fetch;
@@ -249,9 +252,9 @@ async function run() {
     j = await J(r);
     ok(r.status === 502 && j.ok === false && j.shareToday === null && j.shareHistory.length === 0, "crowding upstream failure → 502, nulls");
     global.fetch = prevFetch;
-    r = await handler.fetch(req("/api/boards"), env);
+    r = await handler.fetch(req("/api/boards"), makeEnv().env);
     j = await J(r);
-    ok(r.status === 502 && j.ok === false && j.items.length === 0, "upstream failure → 502, empty list");
+    ok(r.status === 502 && j.ok === false && j.items.length === 0, "upstream failure with no saved snapshot → 502, empty list");
   }
 
   // ================= 4. health =================
@@ -280,6 +283,77 @@ async function run() {
     ok(r4.status === 413 && j4.error === "extras_too_large", "oversize valueContracts rejected, not silently emptied");
     const r5 = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", { accountProfile: null }), b.env));
     ok(r5.ok && r5.accountProfile && r5.accountProfile.principalCents === 51000000 && r5.valueContracts.length === 1, "null accountProfile keeps the stored profile");
+  }
+  // ================= 6. 板块上游换源与真实兜底 =================
+  {
+    const handler = await loadWorker();
+    const a = makeEnv();
+    let emDown = true, sinaDown = false;
+    global.fetch = async (u) => {
+      const s = String(u);
+      if (/eastmoney\.com/.test(s)) return emDown ? new Response("blocked", { status: 502 }) : new Response("{}", { status: 404 });
+      if (/MoneyFlow\.ssl_bkzj_bk/.test(s)) {
+        if (sinaDown) return new Response("x", { status: 503 });
+        return new Response('[{category:"hangye_ZA01",name:"农业",avg_price:"9.1",avg_changeratio:"0.0123",turnover:"1234500000",netamount:"-56700000"},{category:"hangye_ZB01",name:"怪行",avg_changeratio:"12.3",turnover:"-",netamount:""}]', { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    };
+    let r = await handler.fetch(req("/api/boards"), a.env);
+    let j = await J(r);
+    ok(r.status === 200 && j.ok === true && j.source === "sina_moneyflow" && typeof j.flowLabel === "string" && j.flowLabel.length > 0, "eastmoney refused at the edge → sina money flow");
+    ok(j.items[0].name === "农业" && Math.abs(j.items[0].pct - 1.23) < 1e-9 && j.items[0].netInflow === -56700000 && j.items[0].mainNetInflow === null, "sina row mapped (fraction → %, net inflow kept apart from main-force inflow)");
+    ok(j.items[1].pct === null && j.items[1].netInflow === null && j.items[1].amount === null, "implausible or blank sina fields become null");
+    ok(Array.isArray(j.tried) && j.tried.some((t) => /eastmoney/.test(t)), "response names the upstreams that failed");
+    const firstAsOf = j.asOf;
+    sinaDown = true;
+    r = await handler.fetch(req("/api/boards"), a.env);
+    j = await J(r);
+    ok(r.status === 200 && j.ok === true && j.stale === true && j.asOf === firstAsOf && j.items[0].name === "农业", "all upstreams down → last real snapshot from KV, marked stale with its original asOf");
+    r = await handler.fetch(req("/api/boards?kind=concept"), a.env);
+    ok(r.status === 502, "a snapshot of one board kind is never served for another");
+  }
+
+  // ================= 7. 多设备版本冲突（防旧标签页覆盖新成交） =================
+  {
+    const handler = await loadWorker();
+    const a = makeEnv();
+    a.kv.set("acct:lanshu-master", JSON.stringify(Object.assign({}, LEGACY, { rev: 5 })));
+    const r1 = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", { stars: ["600519"], baseRev: 5 }), a.env));
+    ok(r1.ok === true && r1.rev === 6, "save on the current rev succeeds and bumps rev");
+    const r2 = await handler.fetch(post("/api/portfolio?account=lanshu-master", { holdings: [{ code: "002081", name: "金螳螂", shares: 100, cost: 4.4 }], baseRev: 5 }), a.env);
+    const j2 = await J(r2);
+    ok(r2.status === 412 && j2.error === "rev_conflict" && j2.currentRev === 6, "stale tab (baseRev 5 < 6) is refused with 412");
+    ok(JSON.parse(a.kv.get("acct:lanshu-master")).holdings.find((h) => h.code === "002081").shares === 2000, "refused save leaves the stored holdings untouched");
+    const r3 = await J(await handler.fetch(post("/api/portfolio?account=lanshu-master", { stars: ["600519", "002081"] }), a.env));
+    ok(r3.ok === true && r3.rev === 7, "clients that send no baseRev still save (old builds)");
+  }
+
+  // ================= 8. 未收盘的当日 K 线不进归档 =================
+  {
+    const handler = await loadWorker();
+    const a = makeEnv();
+    const realNow = Date.now;
+    global.fetch = async (u) => {
+      const m = String(u).match(/fqkline\/get\?param=([a-z]{2}\d{6}),day,,,(\d+),(\w*)/);
+      if (!m) return new Response("{}", { status: 404 });
+      const rows = [["2026-12-04", "10.00", "10.10", "10.20", "9.90", "1000"], ["2026-12-07", "10.10", "10.05", "10.15", "10.00", "900"], ["2026-12-08", "10.05", "10.40", "10.45", "10.02", "300"]];
+      return new Response(JSON.stringify({ data: { [m[1]]: { [m[3] ? m[3] + "day" : "day"]: rows } } }), { status: 200 });
+    };
+    Date.now = () => Date.parse("2026-12-08T03:00:00Z"); // 北京时间周二 11:00，盘中
+    let j = await J(await handler.fetch(req("/api/eod?code=600176"), a.env));
+    Date.now = realNow;
+    ok(j.ok === true && j.lastBarDate === "2026-12-07" && j.bars[j.bars.length - 1].d === "2026-12-07" && j.pendingToday === true, "intraday on-demand fetch leaves today's unfinished bar out");
+    const stored = JSON.parse(a.kv.get("eod:sh600176"));
+    ok(stored.lastBarDate === "2026-12-07" && !stored.bars.some((b) => b.d === "2026-12-08"), "the unfinished bar never reaches the KV archive");
+    // 旧版本已经存进去的盘中半根：读的时候按它的 asOf 识别并剔除
+    a.kv.set("eod:sh600519", JSON.stringify({ symbol: "sh600519", kind: "stock", adj: "qfq", asOf: "2026-12-08T03:00:00.000Z", lastBarDate: "2026-12-08", bars: [{ d: "2026-12-07", o: 1, c: 1, h: 1, l: 1, v: 1 }, { d: "2026-12-08", o: 1, c: 2, h: 2, l: 1, v: 1 }] }));
+    j = await J(await handler.fetch(req("/api/eod?code=600519"), a.env));
+    ok(j.ok === true && j.source === "kv_eod" && j.lastBarDate === "2026-12-07" && j.bars.length === 1, "a partial bar saved by an older build is dropped on read");
+    // 收盘后（15:35 定时任务）当天那根照常归档
+    const b = makeEnv();
+    await handler.scheduled({ cron: "35 7 * * 1-5", scheduledTime: Date.parse("2026-12-08T07:35:00Z") }, b.env, { waitUntil: () => {} });
+    const after = b.kv.get("eod:sh600176");
+    ok(after && JSON.parse(after).lastBarDate === "2026-12-08", "after-close cron archives today's settled bar");
   }
   global.fetch = origFetch;
   console.log(`=== WORKER V10 SUITE PASSED: ${passed} assertions ===`);

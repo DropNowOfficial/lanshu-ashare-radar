@@ -473,11 +473,11 @@
       '<div class="v10-head"><b>板块主力资金流与拥挤度</b><span class="v10-badge ' + fr.tone + '">' + esc(fr.label) + '</span><button type="button" class="v10-btn" id="v10LoadBoards">刷新</button></div>' +
       (ui.boardsErr ? '<p class="v10-warn">' + esc(ui.boardsErr) + "</p>" : "") +
       (b && b.items && b.items.length
-        ? '<div class="v10-scroll tall"><table class="v10-table"><thead><tr><th>板块</th><th>涨跌幅</th><th>主力净流入(亿)</th><th>成交额(亿)</th><th>60 日拥挤度</th></tr></thead><tbody>' +
+        ? '<div class="v10-scroll tall"><table class="v10-table"><thead><tr><th>板块</th><th>涨跌幅</th><th>' + esc((b && b.flowLabel) || "主力净流入") + '(亿)</th><th>成交额(亿)</th><th>60 日拥挤度</th></tr></thead><tbody>' +
           b.items.slice(0, 40).map((x) => {
             const c = ui.crowd[x.code];
-            return "<tr><td>" + esc(x.name) + '</td><td class="num">' + (num(x.pct) === null ? DASH : (x.pct > 0 ? "+" : "") + x.pct.toFixed(2) + "%") + '</td><td class="num">' + yi(x.mainNetInflow) + '</td><td class="num">' + yi(x.amount) + "</td><td>" + (c ? '<span class="' + (c.warn ? "v10-warn-inline" : "") + '">' + esc(c.text) + "</span>" : '<button type="button" class="v10-chip" data-v10-crowd="' + esc(x.code) + '">计算</button>') + "</td></tr>";
-          }).join("") + "</tbody></table></div>" + '<p class="v10-muted">来源：东方财富板块行情（经边缘接口转发）。拥挤度 = 该板块成交额占两市成交额的比例，在近 60 个交易日里的分位；高于 90% 提示拥挤。</p>'
+            return "<tr><td>" + esc(x.name) + '</td><td class="num">' + (num(x.pct) === null ? DASH : (x.pct > 0 ? "+" : "") + x.pct.toFixed(2) + "%") + '</td><td class="num">' + yi(num(x.netInflow) !== null ? x.netInflow : x.mainNetInflow) + '</td><td class="num">' + yi(x.amount) + "</td><td>" + (c ? '<span class="' + (c.warn ? "v10-warn-inline" : "") + '">' + esc(c.text) + "</span>" : !/^BK\d{4}$/.test(String(x.code)) ? '<span class="v10-muted" title="拥挤度需要东方财富板块代码，当前数据源不提供">' + DASH + "</span>" : '<button type="button" class="v10-chip" data-v10-crowd="' + esc(x.code) + '">计算</button>') + "</td></tr>";
+          }).join("") + "</tbody></table></div>" + '<p class="v10-muted">来源：' + esc(b.source === "sina_moneyflow" ? "新浪财经板块资金流" : "东方财富板块行情") + '（经边缘接口转发）' + (b.stale ? '；实时上游暂不可用，这是 ' + esc(String(b.asOf || "").replace("T", " ").slice(0, 16)) + ' UTC 的最后一次真实快照' : '') + '。拥挤度 = 该板块成交额占两市成交额的比例，在近 60 个交易日里的分位；高于 90% 提示拥挤。</p>'
         : ui.boardsErr ? "" : '<p class="v10-note">点「刷新」拉取真实板块资金流。</p>');
   }
 
