@@ -483,13 +483,8 @@
             const e = i.data || window.RAW_DATASET || {},
               o = (e.stock_bars && e.stock_bars[n.code]) || [],
               a = (i.holdings || []).find((e) => e.code === n.code) || null,
-              c =
-                (window.LanShuRegimeAdvisor &&
-                  window.LanShuRegimeAdvisor.STOCK_ADVISORY &&
-                  window.LanShuRegimeAdvisor.STOCK_ADVISORY[n.code]) ||
-                null,
-              d = window.GuanChaoKernel.planFor(n, a, c),
-              r = window.GuanChaoKernel.riskFor(n, c),
+              d = window.GuanChaoKernel.planFor(n, a),
+              r = window.GuanChaoKernel.riskFor(n),
               l = "danger" === d.badgeTone || "warn" === d.badgeTone ? "warn" : "smile",
               s = r ? ` 排雷：${r.levelLabel}。` : "";
             if (d.unverified) return { badge: `诊股 · ${n.name}(${n.code})`, mood: "warn", title: "日线未就绪 · 价位未核验", body: d.actionHeadline + s };

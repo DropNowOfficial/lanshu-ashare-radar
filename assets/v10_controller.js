@@ -216,12 +216,11 @@
     } catch (e) {
       return out;
     }
-    const adv = (root.LanShuRegimeAdvisor && root.LanShuRegimeAdvisor.STOCK_ADVISORY) || {};
     (s.holdings || []).forEach((h) => {
       const stock = sim && sim.stocks && sim.stocks.find((x) => x.code === h.code);
       if (!stock || !root.GuanChaoKernel) return;
       try {
-        const plan = root.GuanChaoKernel.planFor(stock, h, adv[h.code] || null);
+        const plan = root.GuanChaoKernel.planFor(stock, h);
         if (!plan.unverified) out[h.code] = plan; // 价位未核验的不进账户页：那里只展示有数的
       } catch (e) {}
     });

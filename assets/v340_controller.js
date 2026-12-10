@@ -49,7 +49,7 @@
     return (e && e.data) || t.RAW_DATASET || { watchlist: [], stock_bars: {} };
   }
   function c() {
-    return (t.LanShuRegimeAdvisor && t.LanShuRegimeAdvisor.STOCK_ADVISORY) || {};
+    return (t.LanShuFeed && t.LanShuFeed.GUIDANCE_LEDGER) || {};
   }
   function u() {
     var t = s(),

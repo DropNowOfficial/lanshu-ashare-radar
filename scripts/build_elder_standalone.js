@@ -45,7 +45,6 @@ const ENGINE_FILES = [
   "assets/symbol_resolver.js",
   "assets/feed_engine.js",
   "assets/ashare_ledger.js",
-  "assets/regime_advisor.js",
   "assets/swing_quant_engine.js",
   "assets/decision_kernel.js"
 ];
@@ -80,7 +79,6 @@ function loadEngines(root) {
     feed: w.LanShuFeed,
     ledger: w.LanShuLedger,
     symbols: w.GuanChaoSymbols,
-    advisor: w.LanShuRegimeAdvisor,
     swing: w.SwingQuantEngine,
     kernel: w.GuanChaoKernel
   };
@@ -202,7 +200,7 @@ function planFor(h, engines) {
       nowMs: Date.parse(last.d + "T16:00:00+08:00"),
       quote: { px: refPx, pct: Number(stock.ret1_1207_pct) || 0 },
       holding: { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost },
-      advisory: (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null,
+      advisory: (engines.feed.GUIDANCE_LEDGER && engines.feed.GUIDANCE_LEDGER[h.code]) || null,
       flags: { unlockFreeze: Boolean(stock.unlock_freeze) }
     },
     { engine: engines.swing }
@@ -231,7 +229,7 @@ function chipsFor(h, engines) {
   const ds = engines.dataset;
   const stock = (ds.watchlist || []).find((w) => w.code === h.code);
   if (stock) {
-    const audit = engines.kernel.riskFor(stock, (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null);
+    const audit = engines.kernel.riskFor(stock, (engines.feed.GUIDANCE_LEDGER && engines.feed.GUIDANCE_LEDGER[h.code]) || null);
     const check = audit && Array.isArray(audit.checks) ? audit.checks.find((c) => c && /监管/.test(String(c.dim))) : null;
     if (check && (check.status === "danger" || check.status === "warn")) {
       const wording = ELDER_RISK_WORDING[check.badge] || { badge: String(check.badge), plain: String(check.detail) };

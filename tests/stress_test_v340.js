@@ -64,7 +64,7 @@ async function run() {
     "data/radar_v340_b.js",
     "data/radar_v340_c.js",
     "assets/macro_auction_engine.js",
-    "assets/regime_advisor.js",
+    "assets/symbol_resolver.js", "assets/feed_engine.js",
     "assets/swing_quant_engine.js"
   ].forEach((rel) => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx);
@@ -72,11 +72,11 @@ async function run() {
 
   const ds = ctx.window.RAW_DATASET;
   const SQ = ctx.window.SwingQuantEngine;
-  const RA = ctx.window.LanShuRegimeAdvisor;
+  const RA = { STOCK_ADVISORY: (ctx.window.LanShuFeed || {}).GUIDANCE_LEDGER };
   const MAE = ctx.window.MacroAuctionEngine;
 
   ok(SQ && verAtLeast(SQ.VERSION, "3.4.0"), "SwingQuantEngine v3.4.0 loaded");
-  ok(RA && verAtLeast(RA.version, "3.4.0"), "LanShuRegimeAdvisor v3.4.0 loaded");
+  ok(!fs.existsSync(path.join(ROOT, "assets/regime_advisor.js")) && RA.STOCK_ADVISORY && Object.keys(RA.STOCK_ADVISORY).length >= 1, "the frozen regime advisor is gone; the sourced guidance ledger feeds the plan engine");
   ok(MAE && verAtLeast(MAE.VERSION, "3.4.0"), "MacroAuctionEngine v3.4.0 loaded");
   ok(ds.watchlist.length === 57, `Expanded watchlist has 57 stocks (51 + 6 theme leaders), got ${ds.watchlist.length}`);
   ok(ds.sse_latest.date === "2026-12-09" && ds.sse_latest.close === 3635.07, "SSE baseline updated to 2026-12-09 3635.07");

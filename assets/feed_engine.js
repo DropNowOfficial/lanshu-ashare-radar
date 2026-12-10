@@ -1199,8 +1199,31 @@
     }
   }
 
+  /* 基本面记录：只收有出处、有日期的事实（监管函、减持期、业绩指引），不收当日技术点评和买卖口令。
+   * 内核把它当作带日期的证据读（排雷的「经营指引」「解禁与减持」两项），实时公告 / 快讯优先于它。 */
+  const GUIDANCE_LEDGER = {
+    "603366": {
+      level: "danger",
+      asOf: "2026-11-12",
+      reason: "上交所已下发《关于有关股价波动事项的监管工作函》，公司同时提示部分董事、高管处于减持计划实施期。",
+      regulatory: { regLevel: "danger", regBadge: "交易所监管函", summary: "上交所 2026-11-12 下发《关于有关股价波动事项的监管工作函》。" },
+      unlock: { level: "danger", badge: "董事高管减持期", summary: "公司提示部分董事、高管处于减持计划实施期。" },
+      sources: [{ label: "中新经纬·上交所监管工作函", url: "https://wap.eastmoney.com/a/202611123929896074.html" }]
+    },
+    "688981": {
+      level: "warn",
+      asOf: "2026-11-14",
+      reason: "公司给出的四季度毛利率指引为 26%~28%，低于三季度的 29.9%；折旧同比增约三成。",
+      sources: [
+        { label: "新浪财经·Q4毛利率指引解读", url: "https://cj.sina.cn/articles/view/9035032523/21a87a7cb07201pmq2" },
+        { label: "中国闪存市场·业绩会纪要", url: "https://www.chinaflashmarket.com/a/184416" }
+      ]
+    }
+  };
+
   const exported = {
     REGULATORY_LEDGER,
+    GUIDANCE_LEDGER,
     CODE_DISAMBIGUATION,
     LEGACY_CODE_REDIRECTS,
     toTxSym,

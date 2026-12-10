@@ -55,7 +55,7 @@ if (privatePaths.length) {
     (j.holdings || []).forEach((h) => h && h.code && holdings.push(h));
   });
   ok(holdings.length > 0, "strict mode read at least one private holding");
-  const MARKET_MAPS = new Set(["assets/news_engine.js", "assets/regime_advisor.js", "assets/swing_quant_engine.js", "assets/value_anchor_engine.js", "assets/feed_engine.js"]);
+  const MARKET_MAPS = new Set(["assets/news_engine.js", "assets/feed_engine.js", "assets/swing_quant_engine.js", "assets/value_anchor_engine.js", "assets/feed_engine.js"]);
   const textFiles = tracked.filter((f) => !/^data\//.test(f) && /\.(js|json|html|md|tsv|txt|css|yml|yaml|toml)$/.test(f) && f !== "tests/unit_no_personal_data.js");
   const numForms = (n) => {
     const v = Number(n);

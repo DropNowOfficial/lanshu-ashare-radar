@@ -154,4 +154,33 @@ for (const f of shipped) {
   ok(/core\.labRead\(/.test(labJs) && /scanCustomFactorCombo\(/.test(labJs) && !/20\d\d-\d\d-\d\d/.test(labJs) && !/["'][0368]\d{5}["']/.test(labJs), "the lab renderer draws engine + Kernel output only: no date and no stock code literal");
   ok(!/winRate\s*[<>]=?\s*\d/.test(labJs) && !/GREEN"\s*:\s*"YELLOW/.test(labJs.replace(/read\.light === "GREEN" \|\| read\.light === "YELLOW"/, "")), "the light is decided in the Kernel, not in the renderer");
 }
+// U14 · 冻结的「12-09 收盘终审」研判板、个股技术点评和写死的优先股票按钮都已删除；
+//       只留两条有出处、有日期的基本面记录，和监管档案放在一起，由内核当作带日期的证据读
+{
+  const fsx = require("fs");
+  const pathx = require("path");
+  ok(!fsx.existsSync(pathx.join(__dirname, "../assets/regime_advisor.js")), "assets/regime_advisor.js is deleted");
+  const html = read("index.html");
+  ok(!/regime_advisor|regimeDecisionDeck|rStockRegimeBox/.test(html), "index.html carries no regime deck, no per-stock regime box, no script tag for them");
+  const assets = fsx.readdirSync(pathx.join(__dirname, "../assets")).filter((f) => /\.(js|css)$/.test(f));
+  const still = assets.filter((f) => /LanShuRegimeAdvisor|STOCK_ADVISORY|regime-deck|stock-regime-card|regimeDecisionDeck|rStockRegimeBox/.test(read("assets/" + f)));
+  ok(still.length === 0, "no asset still refers to the regime advisor or its markup: " + still.join(","));
+  ok(!/regime_advisor/.test(read("scripts/build_elder_standalone.js")), "the standalone build no longer bundles it");
+  const vm = require("vm");
+  const win = {};
+  const ctx = vm.createContext({ window: win, console, setTimeout, clearTimeout, Date, Math, JSON });
+  win.window = win;
+  vm.runInContext(read("assets/symbol_resolver.js"), ctx);
+  vm.runInContext(read("assets/feed_engine.js"), ctx);
+  const G = win.LanShuFeed && win.LanShuFeed.GUIDANCE_LEDGER;
+  const codes = Object.keys(G || {});
+  ok(codes.length >= 1 && codes.length <= 4, "the guidance ledger is a short list of sourced records (" + codes.length + ")");
+  codes.forEach((c) => {
+    const e = G[c];
+    ok(/^(danger|warn)$/.test(e.level) && typeof e.reason === "string" && e.reason.length > 8, c + ": a level and a factual reason");
+    ok(/^20\d\d-\d\d-\d\d$/.test(e.asOf) && Array.isArray(e.sources) && e.sources.length >= 1 && e.sources.every((x) => /^https:\/\//.test(x.url) && x.label), c + ": its own date and at least one linked source");
+    const text = JSON.stringify(e);
+    ok(!/techNote|action|12-0\d|报\d|MA20|箱体|上沿|下沿|追高|抄底|拉黑/.test(text), c + ": no frozen price level, no day-of technical comment, no trading order");
+  });
+}
 console.log("=== STATIC GUARD SUITE PASSED: " + n + " assertions ===");

@@ -2281,7 +2281,7 @@
     return null;
   }
   function advisoryFor(code) {
-    var adv = root.LanShuRegimeAdvisor && root.LanShuRegimeAdvisor.STOCK_ADVISORY;
+    var adv = root.LanShuFeed && root.LanShuFeed.GUIDANCE_LEDGER;
     return (adv && adv[code]) || null;
   }
   /* stock：页面上的行情对象 {code,name,px,ret1,…}；holding 不传 = 按账本，传 null = 按空仓 */

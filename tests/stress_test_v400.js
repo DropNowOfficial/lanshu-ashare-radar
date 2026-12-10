@@ -65,7 +65,7 @@ async function run() {
     "data/radar_v340_c.js",
     "assets/guanchao_art.js",
     "assets/macro_auction_engine.js",
-    "assets/regime_advisor.js",
+    "assets/symbol_resolver.js", "assets/feed_engine.js",
     "assets/swing_quant_engine.js",
     "assets/decision_kernel.js",
     "assets/coach_daxiao.js",
@@ -82,7 +82,7 @@ async function run() {
 
   const SQ = ctx.window.SwingQuantEngine;
   const ds = ctx.window.RAW_DATASET;
-  const RA = ctx.window.LanShuRegimeAdvisor;
+  const RA = { STOCK_ADVISORY: (ctx.window.LanShuFeed || {}).GUIDANCE_LEDGER };
   ok(SQ.VERSION === "4.1.0", "SwingQuantEngine VERSION is 4.1.0");
   ok(!SQ.computeThemeRotationMatrix && !SQ.scanAllStocksRisk && !SQ.computeStockRiskAudit, "static board matrix and the duplicate risk scanner are gone from the quant engine");
   ok(!fs.existsSync(path.join(ROOT, "assets/guanchao_boards_risk.js")), "guanchao_boards_risk.js is deleted");
@@ -101,6 +101,14 @@ async function run() {
   const rSafe = allRisks.find((r) => r.code === "601088");
   ok(rSt.level === "DANGER" && rReg.level === "DANGER", "ST / regulatory-letter names are DANGER — from the name and the curated record, not from code literals");
   ok(rReg.checks.find((c) => c.dim === "监管与退市红线").evidence.some((e) => /监管工作函/.test(e.text)), "603366's regulatory verdict quotes the supervisory letter");
+  // U14：基本面记录带自己的日期当证据；删掉的「12-09 技术点评」不再让任何股票在「经营指引」一项上不通过
+  const guide = (code) => allRisks.find((r) => r.code === code).checks.find((c) => c.dim === "经营指引" || /指引/.test(c.dim));
+  ok(guide("603366") && guide("603366").status !== "ok" && guide("603366").evidence.some((e) => /2026-11-12/.test(JSON.stringify(e))), "603366's guidance verdict cites the record with its own date (2026-11-12), not the dataset's");
+  ok(guide("688981") && guide("688981").evidence.some((e) => /2026-11-14/.test(JSON.stringify(e))), "688981's guidance verdict cites the dated margin-guidance record");
+  ["300308", "002261", "002242", "603232"].forEach((c) => {
+    const g = allRisks.find((r) => r.code === c) && guide(c);
+    ok(!g || g.status === "unverified", c + ": with no live notices, guidance is UNVERIFIED — the frozen technical opinion no longer fails it");
+  });
   // 旧断言要求 601088 在没有任何实时行情与公告的情况下是 SAFE——那正是「空真绿灯」。V10 起：没有证据 = 未核验。
   ok(rSafe.level === "UNVERIFIED" && rSafe.safetyScore === null && /未核验/.test(rSafe.levelLabel), "a blue chip with no live evidence is UNVERIFIED, never a default green light");
 

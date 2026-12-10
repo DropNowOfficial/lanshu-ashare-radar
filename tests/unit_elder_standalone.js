@@ -348,12 +348,12 @@ async function run() {
   engineCtx.globalThis = engineCtx.window;
   engineCtx.window.document = engineCtx.document;
   vm.createContext(engineCtx);
-  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/regime_advisor.js", "assets/swing_quant_engine.js", "assets/decision_kernel.js"].forEach((rel) => {
+  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/symbol_resolver.js", "assets/feed_engine.js", "assets/swing_quant_engine.js", "assets/decision_kernel.js"].forEach((rel) => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), engineCtx);
   });
   const SQ = engineCtx.window.SwingQuantEngine;
   const ds = engineCtx.window.RAW_DATASET;
-  const RA = engineCtx.window.LanShuRegimeAdvisor;
+  const RA = { STOCK_ADVISORY: (engineCtx.window.LanShuFeed || {}).GUIDANCE_LEDGER };
   snap.holdings.forEach((h, i) => {
     const bars = ds.stock_bars[h.code];
     const plan = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === h.code), bars, { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost }, RA.STOCK_ADVISORY[h.code], { mode: "SWING" });

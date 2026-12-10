@@ -357,11 +357,11 @@ function run() {
     "data/radar_meta_a.js", "data/radar_meta_b.js",
     "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js",
     "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js",
-    "assets/regime_advisor.js", "assets/swing_quant_engine.js"
+    "assets/symbol_resolver.js", "assets/feed_engine.js", "assets/swing_quant_engine.js"
   ].forEach((rel) => vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx));
   const SQ = ctx.window.SwingQuantEngine;
   const ds = ctx.window.RAW_DATASET;
-  const RA = ctx.window.LanShuRegimeAdvisor;
+  const RA = { STOCK_ADVISORY: (ctx.window.LanShuFeed || {}).GUIDANCE_LEDGER };
   ok(SQ && typeof SQ.computeUnifiedSwingPlan === "function" && ds && Array.isArray(ds.watchlist), "static dataset and swing engine load in a vm context");
 
   eq(L.createDefaultHoldings().length, 0, "shipped ledger default is empty; this suite brings its own demo positions");
@@ -503,7 +503,9 @@ function run() {
       p.code + " (" + p.state + ") gets a skipped row with a reason, never a buy order");
   });
   const vetoCodes = realPlans.filter((p) => p.state === "VETO_TRAP").map((p) => p.code);
-  eq(vetoCodes.length, 7, "sanity: 7 real VETO_TRAP plans");
+  /* 原来 7 只里有 4 只是靠冻结的「12-09 技术点评」被否决的（放量派发、破位长阴之类）；点评档案删除后，
+   * 这 4 只改由当日日线自己说话，剩下的否决来自监管 / 立案 / 有出处的基本面记录。 */
+  eq(vetoCodes.length, 5, "sanity: 5 real VETO_TRAP plans (regulatory or sourced fundamentals only)");
   ok(vetoCodes.every((c) => rowOf(sheet, c + "-DIP").status === "SKIPPED"), "VETO_TRAP never gets a buy row");
 
   const mob = rowOf(sheet, "600941-DIP");
