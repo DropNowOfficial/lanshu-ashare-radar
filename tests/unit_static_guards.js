@@ -58,9 +58,12 @@ for (const f of shipped) {
   ok(tu.includes("草稿也没能存下"), "a failed draft save is reported, not claimed as saved");
   // 原断言：破位判断排在“趋势健康向上”那句夸奖之前。夸奖整句已删，换成更严的：破位判断仍在最前，其后只能是内核剧本，夸奖句不许再出现。
   const iBreach = tu.indexOf("现价已经低于安心保护价");
-  const iScript = tu.indexOf(": elderScript(n ||");
+  // V10.1.1：行情对象先取成 row（抬头的保护价和下面的剧本共用同一份），所以这里找的是 elderScript(row,
+  const iScript = tu.indexOf(": elderScript(row,");
   ok(iBreach > 0 && iScript > iBreach, "elder card checks the guard price first, then hands over to the kernel playbook");
   ok(!tu.includes("趋势健康向上") && !tu.includes("安心持有；"), "elder card no longer praises the trend at all");
+  ok(/guard = elderGuardPrice\(pb, i\)/.test(tu) && /安心防守保护价：[^\n]{0,80}\$\{l\(guard\)\}/.test(tu) && (tu.match(/G\.playbookFor\(/g) || []).length === 1, "elder card header prints the guard taken from the same playbook the script below it prints (one playbook call, one number)");
+  ok(!tu.includes("单飞引擎") && !tu.includes("金十·实时直连"), "no sync-engine jargon in toasts; the telegraph badge is not hard-wired to one provider");
   ok(/#btnRestoreConflict\[hidden\]\{display:none/.test(read("assets/simple_shell.css")), "restore button honours [hidden]");
   // 底部信号列表里的止损和计划里的止损必须是同一个数
   ok(tu.includes("const a = kStop(s, n),") && tu.includes("· 止损${l(a)}`"), "signal list quotes the kernel's stop, not a second rule");

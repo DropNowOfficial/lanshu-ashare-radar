@@ -638,7 +638,11 @@ return Object.assign({ key: meta.key, name: meta.name, market: meta.market, impa
 return null;
 }
 };
-const secids = "100.KS11,100.N225,100.SOX,100.NDX,100.VIX,104.CN00Y,133.USDCNH";
+// 100.NDX 在东财是纳斯达克综指，不是纳斯达克 100：不向东财要这一项，纳指 100 一律取 Yahoo %5ENDX。
+const secids = "100.KS11,100.N225,100.SOX,100.VIX,104.CN00Y,133.USDCNH";
+// 必须齐的八项。东财要 N 个只回 M 个时不报错（2026-12-10 线上核到：SOX、VIX 被整行漏掉），所以逐项核对，缺的、不全的都去 Yahoo 补。
+const CANON = ["KS11", "SKHYNIX", "SAMSUNG", "N225", "SOX", "NDX", "VIX", "USDCNH"];
+const filled = (it) => (it ? [it.price, it.chgPct].filter((v) => typeof v === "number" && Number.isFinite(v)).length + (it.asOf ? 1 : 0) : 0);
 // f124 = 该行情的更新时间（秒）。拿不到就是 asOf:null，由前端判为「未核验」，不拿抓取时间冒充行情时间。
 const emUrl = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=${secids}&fields=f2,f3,f4,f12,f14,f18,f124`;
 try {
@@ -647,20 +651,32 @@ if (!r.ok) throw new Error("em_http_" + r.status);
 const j = await r.json();
 const diff = (j && j.data && Array.isArray(j.data.diff)) ? j.data.diff : [];
 if (!diff.length) throw new Error("em_empty");
-const items = diff.map((row) => {
+const byKey = new Map();
+diff.forEach((row) => {
+// 东财的 NDX 行即使回来也不用（综指冒充纳指 100）
+if (row.f12 === "NDX") return;
 const meta = keyMap[row.f12] || { key: row.f12, name: row.f14, market: "全球市场", impactSector: "跨市场情绪" };
 const price = typeof row.f2 === "number" ? row.f2 : null;
 const chgPct = typeof row.f3 === "number" ? row.f3 : null;
 const asOf = typeof row.f124 === "number" && row.f124 > 1e9 ? new Date(row.f124 * 1000).toISOString() : null;
-return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, chgBasis: chgPct === null ? null : "prev_daily_close", asOf };
+if (!byKey.has(meta.key)) byKey.set(meta.key, { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, chgBasis: chgPct === null ? null : "prev_daily_close", asOf });
 });
-// 东财这份列表里没有韩国个股：SK 海力士、三星另从 Yahoo 补，补不到就缺着
-const extra = (await Promise.all(["SKHYNIX", "SAMSUNG"].map(fromYahoo))).filter(Boolean);
-return jsonResponse({ ok: true, version: VERSION, source: "eastmoney", updatedAt: new Date().toISOString(), items: items.concat(extra) });
+const need = CANON.filter((k) => filled(byKey.get(keyMap[k].key)) < 3);
+const got = await Promise.all(need.map(fromYahoo));
+const backfilled = [];
+got.forEach((y) => {
+// Yahoo 也不全时，谁有效字段多用谁；一样多就留东财那行
+if (y && filled(y) > filled(byKey.get(y.key))) {
+byKey.set(y.key, y);
+backfilled.push(y.key);
+}
+});
+const order = CANON.map((k) => keyMap[k].key);
+const items = order.map((k) => byKey.get(k)).filter(Boolean).concat(Array.from(byKey.values()).filter((it) => order.indexOf(it.key) < 0));
+return jsonResponse({ ok: true, version: VERSION, source: "eastmoney", backfilled, updatedAt: new Date().toISOString(), items });
 } catch (_emErr) {
 try {
-const order = ["KS11", "SKHYNIX", "SAMSUNG", "N225", "SOX", "NDX", "VIX", "USDCNH"];
-const items = (await Promise.all(order.map(fromYahoo))).filter(Boolean);
+const items = (await Promise.all(CANON.map(fromYahoo))).filter(Boolean);
 if (!items.length) throw new Error("yahoo_fallback_empty");
 return jsonResponse({ ok: true, version: VERSION, source: "yahoo_edge_fallback", updatedAt: new Date().toISOString(), items });
 } catch (e2) {
@@ -670,7 +686,7 @@ return jsonResponse({ ok: false, error: String(e2) }, 502);
 }
 /* Yahoo chart（interval=1d&range=5d）→ 最新价、上一交易日收盘、行情时间。
  * 不能用 meta.chartPreviousClose：range=5d 时它是 5 个交易日前的收盘价，拿它算出来的是 5 日涨跌幅。
- * 做法：找出「当前这个交易日」对应哪一根日线，上一根有效收盘才是昨收；只有一根有效收盘时涨跌幅给 null。 */
+ * 做法：上一个交易日的那根有效收盘才是昨收；找不到（只有当天这一根）时涨跌幅给 null。 */
 function yahooDailySnapshot(yj) {
 const res = yj && yj.chart && yj.chart.result && yj.chart.result[0];
 const ym = res && res.meta;
@@ -684,10 +700,22 @@ const rmt = typeof ym.regularMarketTime === "number" && ym.regularMarketTime > 1
 let prev = null;
 if (bars.length) {
 const last = bars[bars.length - 1];
-// 最后一根有效日线是不是「当前交易日」这一根：有行情时间按时间判，没有就看收盘价是否等于最新价
-const lastIsCurrent = rmt !== null && last.t !== null ? rmt - last.t >= 0 && rmt - last.t < 86400 : Math.abs(last.c - price) <= Math.abs(price) * 1e-6;
+if (rmt !== null && last.t !== null) {
+// 有行情时间：昨收 = 时间戳比行情时间早满 24 小时的最后一根有效日线。
+// 24 小时外汇（CNH=X）当天会有两根——00:00 的日线和时间戳等于（或略晚于）行情时间的「活」线——它们是同一个交易日，
+// 「倒数第二根」因此可能还是今天；只按「是不是最后一根」判会把今天当昨收，算出 0%。
+for (let i = bars.length - 1; i >= 0; i--) {
+if (bars[i].t !== null && rmt - bars[i].t >= 86400) {
+prev = bars[i].c;
+break;
+}
+}
+} else {
+// 没有行情时间：看最后一根的收盘价是否等于最新价来判断它是不是当天这根
+const lastIsCurrent = Math.abs(last.c - price) <= Math.abs(price) * 1e-6;
 if (!lastIsCurrent) prev = last.c;
 else if (bars.length >= 2) prev = bars[bars.length - 2].c;
+}
 }
 const chgPct = prev !== null && prev > 0 ? +(((price - prev) / prev) * 100).toFixed(2) : null;
 return { price, chgPct, prevClose: prev, chgBasis: chgPct === null ? null : "prev_daily_close", asOf: rmt !== null ? new Date(rmt * 1000).toISOString() : null };
@@ -1396,8 +1424,31 @@ return out;
 }
 // 东方财富在边缘常被拒；这时用「行业 ETF 成交量 / 沪深两市成交量」做代理口径。
 // ETF 代码凭记忆写死是不可靠的：每次都核对行情返回的简称里含有期望的关键词，对不上就拒绝出数。
+// 表里每只 ETF 都在腾讯日线（fqkline）上核过：行情简称 qt[1] 含有 expect 这个词（2026-12-10）。没核过的不进表。
+// 按顺序取第一条命中的：一个板块名同时含两类关键词时（新能源汽车、建筑材料、电力设备、半导体及元件），更具体的那条排在前面。
 const CROWD_PROXIES = [
-{ keys: ["半导体", "芯片", "集成电路"], sym: "sh512480", expect: "半导体" },
+{ keys: ["半导体", "芯片", "集成电路", "电子器件"], sym: "sh512480", expect: "半导体" },
+{ keys: ["消费电子", "电子信息", "光学光电子", "元件"], sym: "sz159732", expect: "消费电子" },
+{ keys: ["互联网", "传媒", "文化传媒"], sym: "sz159605", expect: "互联" },
+{ keys: ["软件", "IT服务"], sym: "sz159852", expect: "软件" },
+{ keys: ["计算机", "人工智能"], sym: "sh512720", expect: "计算机" },
+{ keys: ["通信", "光模块", "电信"], sym: "sh515880", expect: "通信" },
+{ keys: ["机械", "工程机械", "专用设备", "通用设备"], sym: "sz159886", expect: "机械" },
+{ keys: ["塑料", "化工", "化学制品", "化纤", "橡胶"], sym: "sz159870", expect: "化工" },
+// 「新能源汽车」含「新能源」也含「汽车」：汽车这条排在新能源前面
+{ keys: ["汽车", "新能源车", "汽配"], sym: "sh515030", expect: "新能源车" },
+{ keys: ["光伏"], sym: "sh515790", expect: "光伏" },
+// 申万「电力设备」是电池、光伏、风电、电网设备，不是发电企业：归新能源 ETF，并排在「电力」前面
+{ keys: ["电力设备", "新能源", "电池", "风电"], sym: "sh516160", expect: "新能源" },
+{ keys: ["电力", "电网", "公用事业"], sym: "sz159611", expect: "电力" },
+{ keys: ["有色", "贵金属", "小金属"], sym: "sh512400", expect: "有色" },
+{ keys: ["钢铁"], sym: "sh515210", expect: "钢铁" },
+// 「建筑材料」含「建筑」：建材这条排在建筑前面
+{ keys: ["建材", "建筑材料", "水泥", "装修建材"], sym: "sz159745", expect: "建材" },
+{ keys: ["建筑", "基建", "工程建设"], sym: "sh516970", expect: "基建" },
+{ keys: ["房地产", "地产"], sym: "sh512200", expect: "房地产" },
+{ keys: ["农林牧渔", "养殖", "农业"], sym: "sh516670", expect: "养殖" },
+{ keys: ["旅游", "酒店", "航空机场", "商业百货"], sym: "sz159766", expect: "旅游" },
 { keys: ["证券", "券商"], sym: "sh512880", expect: "证券" },
 { keys: ["医药", "制药", "生物制品", "中药"], sym: "sh512010", expect: "医药" },
 { keys: ["白酒", "酿酒", "酒类"], sym: "sh512690", expect: "酒" },
@@ -1411,8 +1462,9 @@ const n = String(name || "");
 if (!n) return null;
 return CROWD_PROXIES.find((p) => p.keys.some((k) => n.indexOf(k) >= 0)) || null;
 }
-async function tencentDailyVolumes(sym, lmt) {
-const r = await fetchWithTimeout("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + sym + ",day,,," + lmt + ",", {}, 6000);
+async function fetchTencentDailyVolumes(sym, lmt) {
+// 不带浏览器 UA 和 gu.qq.com 的 Referer，腾讯这条线会间歇性拒绝；cf.cacheTtl 让同一机房里别的 isolate 也吃到边缘缓存
+const r = await fetchWithTimeout("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + sym + ",day,,," + lmt + ",", { headers: { "User-Agent": BOARD_UA, Referer: "https://gu.qq.com/", Accept: "application/json,text/plain,*/*" }, cf: { cacheTtl: 180, cacheEverything: true } }, 6000);
 if (!r.ok) throw new Error("upstream_http_" + r.status);
 const j = await r.json();
 const node = j && j.data && j.data[sym];
@@ -1424,6 +1476,32 @@ if (isIsoDate(b.d) && Number.isFinite(b.v) && b.v > 0) vols.set(b.d, b.v);
 if (!vols.size) throw new Error("empty_payload");
 const qt = node && node.qt && node.qt[sym];
 return { vols, name: Array.isArray(qt) && typeof qt[1] === "string" && qt[1] ? qt[1] : null };
+}
+/* 腾讯日线的短缓存（isolate 内，3 分钟）。五张拥挤度卡片同时挂载 = 五个并发请求，每个都要沪、深两条指数日线：
+ * 不缓存就是同一份数据同时取五遍。
+ * 缓存里只放取到的数据，不放 Promise：Workers 里一个请求去 await 另一个请求发起的 I/O 是不可靠的（对方结束或被取消，这边就悬着）。
+ * 所以并发时的做法是：先到的请求留一个「正在取」的记号，后到的用自己的定时器等数据落地，最多等 1.5 秒，等不到就自己去取。
+ * 失败不进缓存。 */
+const TENCENT_VOL_TTL_MS = 180000;
+const tencentVolMemo = new Map();
+async function tencentDailyVolumes(sym, lmt) {
+const key = sym + ":" + lmt;
+for (let i = 0; i < 30; i++) {
+const m = tencentVolMemo.get(key);
+if (m && m.value && Date.now() - m.at < TENCENT_VOL_TTL_MS) return m.value;
+if (!m || !m.pendingSince || Date.now() - m.pendingSince > 7000) break;
+await new Promise((res) => setTimeout(res, 50));
+}
+const mine = { pendingSince: Date.now() };
+tencentVolMemo.set(key, mine);
+try {
+const value = await fetchTencentDailyVolumes(sym, lmt);
+tencentVolMemo.set(key, { at: Date.now(), value });
+return value;
+} catch (e) {
+if (tencentVolMemo.get(key) === mine) tencentVolMemo.delete(key);
+throw e;
+}
 }
 async function crowdingViaEtf(boardName, proxy) {
 const [etf, sh, sz] = await Promise.all([tencentDailyVolumes(proxy.sym, 61), tencentDailyVolumes("sh000001", 61), tencentDailyVolumes("sz399001", 61)]);
@@ -1512,7 +1590,8 @@ const code = String(url.searchParams.get("code") || "").toUpperCase();
 const name = String(url.searchParams.get("name") || "").slice(0, 24);
 const isBk = /^BK\d{4}$/.test(code);
 if (!isBk && !name) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
-const fail = (err, status) => jsonResponse({ ok: false, code: code || null, name: name || null, shareToday: null, shareHistory: [], error: String(err && err.message ? err.message : err) }, status);
+const errText = (err) => String(err && err.message ? err.message : err);
+const fail = (err, status, extra) => jsonResponse(Object.assign({ ok: false, code: code || null, name: name || null, shareToday: null, shareHistory: [], error: errText(err) }, extra || {}), status);
 let emErr = null;
 if (isBk) {
 try {
@@ -1527,7 +1606,9 @@ emErr = e;
 }
 }
 const proxy = crowdProxyFor(name);
-if (!proxy) return emErr ? fail(emErr, 502) : fail("no_proxy_for_board", 404);
+// 没有代理就说没有代理。东财 push2his 在边缘恒 520，若把它的错误顶在前面，每个没有代理的板块都会被报成「取数失败」。
+// 东财那次失败另放 upstream 一栏，不丢。
+if (!proxy) return fail("no_proxy_for_board", 404, emErr ? { upstream: errText(emErr) } : null);
 try {
 const payload = await crowdingViaEtf(name, proxy);
 if (code) payload.code = code;

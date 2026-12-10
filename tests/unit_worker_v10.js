@@ -252,7 +252,7 @@ async function run() {
     mode = "down";
     r = await handler.fetch(req("/api/boards/crowding?code=BK1036"), env);
     j = await J(r);
-    ok(r.status === 502 && j.ok === false && j.shareToday === null && j.shareHistory.length === 0, "crowding upstream failure → 502, nulls");
+    ok(r.status === 404 && j.ok === false && j.error === "no_proxy_for_board" && typeof j.upstream === "string" && j.upstream && j.shareToday === null && j.shareHistory.length === 0, "Eastmoney fails and the board has no ETF proxy → 404 no_proxy_for_board with the upstream error alongside, nulls (got " + r.status + " " + j.error + ")");
     global.fetch = prevFetch;
     r = await handler.fetch(req("/api/boards"), makeEnv().env);
     j = await J(r);
@@ -363,17 +363,29 @@ async function run() {
     let tencent = "ok";
     let etfName = "半导体ETF";
     const rows = (vs) => vs.map((v, i) => ["2026-12-0" + (i + 1), "1", "1", "1", "1", String(v)]);
-    global.fetch = async (u) => {
+    // 行情里各只 ETF 的简称（qt[1]）。代理表里的「期望关键词」要能在这里对上。
+    const ETF_NAMES = { sz159732: "消费电子ETF", sz159605: "中概互联ETF", sz159852: "软件ETF", sh512720: "计算机ETF", sh515880: "通信ETF", sz159886: "机械ETF", sz159870: "化工ETF", sh516160: "新能源ETF", sh515790: "光伏ETF", sz159611: "电力ETF", sh515030: "新能源车ETF", sh512400: "有色金属ETF", sh515210: "钢铁ETF", sh516970: "基建50ETF", sz159745: "建材ETF", sh512200: "房地产ETF", sh516670: "畜牧养殖ETF", sz159766: "旅游ETF", sh512880: "证券ETF", sh512010: "医药ETF", sh512690: "酒ETF", sh512800: "银行ETF", sh510880: "红利ETF", sh512660: "军工ETF", sh515220: "煤炭ETF" };
+    const calls = []; // 每一次打到腾讯日线的请求：{ sym, headers }
+    const hits = (sym) => calls.filter((c) => c.sym === sym).length;
+    // 腾讯日线在 worker 里有几分钟的短缓存；换场景前把时钟拨过去，等于缓存已过期
+    const realNow = Date.now;
+    let skew = 0;
+    Date.now = () => realNow() + skew;
+    const tick = () => { skew += 3600 * 1000; };
+    global.fetch = async (u, init) => {
       const s2 = String(u);
-      if (/eastmoney\.com/.test(s2)) return new Response("x", { status: 502 });
+      if (/eastmoney\.com/.test(s2)) return new Response("x", { status: 520 });
       const m = s2.match(/fqkline\/get\?param=([a-z]{2}\d{6}),day,,,(\d+),/);
       if (!/web\.ifzq\.gtimg\.cn/.test(s2) || !m) return new Response("{}", { status: 404 });
-      if (tencent === "down") return new Response("x", { status: 500 });
       const sym = m[1];
-      const vs = sym === "sh512480" ? [10, 20, 30, 45] : sym === "sh000001" ? [60, 60, 60, 60] : sym === "sz399001" ? [40, 40, 40, 30] : null;
+      calls.push({ sym, headers: new Headers((init && init.headers) || {}) });
+      await new Promise((res) => setTimeout(res, 15)); // 上游有往返时间：并发的请求会在这段时间里撞在一起
+      if (tencent === "down") return new Response("x", { status: 500 });
+      const vs = sym === "sh512480" || ETF_NAMES[sym] ? [10, 20, 30, 45] : sym === "sh000001" ? [60, 60, 60, 60] : sym === "sz399001" ? [40, 40, 40, 30] : null;
       if (!vs) return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
       const node = { day: rows(vs) };
       if (sym === "sh512480") { node.qt = {}; node.qt[sym] = ["1", etfName, "512480"]; }
+      else if (ETF_NAMES[sym]) { node.qt = {}; node.qt[sym] = ["1", ETF_NAMES[sym], sym.slice(2)]; }
       // 指数多给一天，验证只取三条序列共有的日期
       if (sym === "sh000001") node.day.push(["2026-12-05", "1", "1", "1", "1", "999"]);
       const data = {}; data[sym] = node;
@@ -393,12 +405,59 @@ async function run() {
     ok(j.ok === true && j.mode === "etf_proxy", "BK code: Eastmoney refused → falls back to the ETF proxy when the board name maps to one");
     r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("酒店餐饮")), env);
     j = await J(r);
-    ok(r.status === 404 && j.ok === false && j.error === "no_proxy_for_board" && j.shareToday === null, "a hotel board is not mapped to the liquor ETF; unmapped boards get 404 and nulls");
+    ok(r.status === 200 && j.proxy.symbol === "sz159766", "a hotel board goes to the tourism ETF, never to the liquor ETF (酒店 is not 酒); got " + r.status + " " + (j.proxy && j.proxy.symbol));
+    r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("家电行业")), env);
+    j = await J(r);
+    ok(r.status === 404 && j.ok === false && j.error === "no_proxy_for_board" && j.shareToday === null, "unmapped boards get 404 and nulls");
+    // 每一次打腾讯日线都带浏览器 UA 和 gu.qq.com 的 Referer
+    ok(calls.length > 0 && calls.every((c) => /Mozilla\/5\.0/.test(c.headers.get("user-agent") || "") && c.headers.get("referer") === "https://gu.qq.com/"), "every Tencent kline request carries a browser User-Agent and Referer https://gu.qq.com/");
+    // 线上根因 (b)：东财 push2his 在边缘恒 520，没有代理的板块被报成 502「取数失败」。没有代理就是 404，并把上游错误另放一栏
+    r = await handler.fetch(req("/api/boards/crowding?code=BK1201&name=" + encodeURIComponent("电子")), env);
+    j = await J(r);
+    ok(r.status === 404 && j.error === "no_proxy_for_board" && j.code === "BK1201" && j.shareToday === null, "BK board without a proxy while Eastmoney 520s → 404 no_proxy_for_board, not a generic 502 (got " + r.status + " " + j.error + ")");
+    ok(j.upstream === "upstream_http_520", "…and the Eastmoney failure is still reported, in its own field (got " + j.upstream + ")");
+    // 线上根因 (c)：新浪行业名和东财主流题材要能找到代理。右边的代码是 2026-12-10 逐只在腾讯日线上核过简称的 ETF
+    const MAP = {
+      电子信息: "sz159732", 电子器件: "sh512480", 机械行业: "sz159886", 生物制药: "sh512010", 农林牧渔: "sh516670", 酒店旅游: "sz159766",
+      互联网服务: "sz159605", 消费电子: "sz159732", 塑料制品: "sz159870", 通信设备: "sh515880", 软件开发: "sz159852", 计算机设备: "sh512720", 电力行业: "sz159611", 汽车零部件: "sh515030", 有色金属: "sh512400",
+      文化传媒: "sz159605", IT服务: "sz159852", 人工智能: "sh512720", 光模块: "sh515880", 工程机械: "sz159886", 专用设备: "sz159886", 通用设备: "sz159886", 化学制品: "sz159870", 化纤行业: "sz159870", 橡胶制品: "sz159870",
+      锂电池: "sh516160", 风电设备: "sh516160", 光伏设备: "sh515790", 电网设备: "sz159611", 公用事业: "sz159611", 汽配: "sh515030", 贵金属: "sh512400", 小金属: "sh512400", 钢铁行业: "sh515210",
+      工程建设: "sh516970", 建筑装饰: "sh516970", 水泥建材: "sz159745", 装修建材: "sz159745", 房地产开发: "sh512200", 养殖业: "sh516670", 农业种植: "sh516670", 旅游及景区: "sz159766", 航空机场: "sz159766", 商业百货: "sz159766",
+      光学光电子: "sz159732", 元件: "sz159732", 集成电路封测: "sh512480", 电信运营商: "sh515880",
+      证券Ⅱ: "sh512880", 化学制药: "sh512010", 酿酒行业: "sh512690", 国有大型银行Ⅲ: "sh512800", 红利指数: "sh510880", 航天航空: "sh512660", 航空装备Ⅱ: "sh512660", 煤炭行业: "sh515220",
+      // 名字里同时含两类关键词的：取更具体的那一类
+      新能源汽车: "sh515030", 新能源车: "sh515030", 建筑材料: "sz159745", 电力设备: "sh516160",
+    };
+    for (const name of Object.keys(MAP)) {
+      r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent(name)), env);
+      j = await J(r);
+      ok(r.status === 200 && j.ok === true && j.proxy && j.proxy.symbol === MAP[name] && j.proxy.nameVerified === true, name + " → " + MAP[name] + " (got " + r.status + " " + ((j.proxy && j.proxy.symbol) || j.error) + ")");
+    }
+    for (const name of ["电子", "家用电器", "美容护理", "酒"]) {
+      r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent(name)), env);
+      j = await J(r);
+      ok(r.status === 404 && j.error === "no_proxy_for_board", name + " has no verified proxy → 404 (got " + r.status + " " + ((j.proxy && j.proxy.symbol) || j.error) + ")");
+    }
+    // 线上根因 (a)：五张卡片同时挂载 = 五个并发请求，两市指数日线只应各取一次
+    tick();
+    calls.length = 0;
+    const five = ["电子信息", "机械行业", "酿酒行业", "生物制药", "农林牧渔"];
+    const rs = await Promise.all(five.map((nm) => handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent(nm)), env).then(J)));
+    ok(rs.every((x) => x.ok === true && x.mode === "etf_proxy"), "five boards requested at once all answer");
+    ok(hits("sh000001") === 1 && hits("sz399001") === 1, "five concurrent requests fetch each index series once, not five times (sh000001 ×" + hits("sh000001") + ", sz399001 ×" + hits("sz399001") + ")");
+    ok(new Set(rs.map((x) => x.proxy.symbol)).size === 5 && calls.length === 7, "…and one request per distinct ETF (" + calls.length + " upstream calls in total)");
+    await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("酿酒行业")), env);
+    ok(calls.length === 7, "a repeat within the cache window costs no upstream call");
+    tick();
+    await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("酿酒行业")), env);
+    ok(calls.length === 10 && hits("sh000001") === 2, "after the cache window the three series are fetched again (" + calls.length + ")");
+    tick();
     etfName = "某某债券ETF";
     r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
     j = await J(r);
     ok(r.status === 502 && j.ok === false && j.error === "proxy_name_mismatch" && j.shareToday === null && j.shareHistory.length === 0, "quote name does not match the expected ETF → refuse instead of serving a mislabeled series");
     // 行情里没带简称：没法确认这只 ETF 就是想要的那只，同样不出数
+    tick();
     etfName = "";
     r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
     j = await J(r);
@@ -408,12 +467,18 @@ async function run() {
     j = await J(r);
     ok(r.status === 404 && j.error === "no_proxy_for_board", "食品饮料 has no proxy (got " + r.status + ")");
     etfName = "半导体ETF";
+    tick();
     tencent = "down";
     r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
     j = await J(r);
     ok(r.status === 502 && j.ok === false && j.shareToday === null && j.shareHistory.length === 0, "Tencent down → 502 with nulls, nothing made up");
+    // 失败不进缓存：上游恢复后的下一次请求立刻拿到数
+    tencent = "ok";
+    r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
+    ok(r.status === 200 && (await J(r)).ok === true, "a failed fetch is not cached: the next request after recovery succeeds");
     r = await handler.fetch(req("/api/boards/crowding"), env);
     ok(r.status === 400, "neither code nor name → 400");
+    Date.now = realNow;
   }
   // ---------- 10) 口令锁：设置了 ADMIN_PIN 才生效；V10.1 起读和写一起锁 ----------
   {
