@@ -182,8 +182,78 @@
       byCode[d.code] = { code: d.code, name: d.name, source: "disambig", meta: d };
       byName[normalizeName(d.name)] = d.code;
     });
+    Object.values(remoteDirectoryCache).forEach((m) => {
+      if (m.kind === "index") return;
+      if (!byCode[m.code]) byCode[m.code] = { code: m.code, name: m.name, source: "remote" };
+      if (!byName[normalizeName(m.name)]) byName[normalizeName(m.name)] = m.code;
+    });
     return { byCode, byName, normalizeName };
   }
+  const remoteDirectoryCache = {};
+
+  function decodeSmartboxEscapes(s) {
+    return String(s || "").replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  }
+
+  function rememberRemoteMatches(items) {
+    (Array.isArray(items) ? items : []).forEach((it) => {
+      if (!it || !it.code || !it.name) return;
+      remoteDirectoryCache[it.code] = { code: it.code, name: it.name, symbol: it.symbol || toTxSym(it.code), kind: it.kind || "stock", tag: it.tag || "A股" };
+    });
+  }
+
+  async function searchMarketSecurities(query) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    // 1. 优先本站边缘 /api/search（UTF-8 无编码乱码，含指数/A股/ETF）
+    if (typeof window !== "undefined" && typeof fetch === "function" && window.location && /^https?:/.test(window.location.protocol)) {
+      try {
+        const r = await fetch(`${window.location.origin}/api/search?q=${encodeURIComponent(q)}`);
+        if (r.ok) {
+          const j = await r.json();
+          if (j && Array.isArray(j.items) && j.items.length) {
+            rememberRemoteMatches(j.items);
+            return j.items;
+          }
+        }
+      } catch (_e) {}
+    }
+    // 2. 浏览器直连腾讯 smartbox JSONP 兜底（离线或静态文件打开时可用）
+    if (typeof window !== "undefined" && typeof document !== "undefined") {
+      try {
+        const url = `https://smartbox.gtimg.cn/s3/?v=2&t=all&c=1&q=${encodeURIComponent(q)}`;
+        await injectScript(url, "utf-8", 3500);
+        const raw = typeof window.v_hint === "string" ? window.v_hint : "";
+        try { delete window.v_hint; } catch (_e) { window.v_hint = undefined; }
+        if (raw && raw !== "N") {
+          const out = [];
+          const seen = new Set();
+          raw.split("^").forEach((row) => {
+            const p = row.split("~");
+            if (p.length < 5) return;
+            const mkt = String(p[0] || "").toLowerCase();
+            const code = String(p[1] || "").trim();
+            const rawType = String(p[4] || "").toUpperCase();
+            if (!["sh", "sz", "bj"].includes(mkt) || !/^\d{6}$/.test(code)) return;
+            if (!/^(GP|ETF|LOF|ZS)/.test(rawType)) return;
+            const sym = mkt + code;
+            if (seen.has(sym)) return;
+            const isIdx = rawType === "ZS" || SYM.isIndexKey(sym);
+            if (isIdx && !SYM.isIndexKey(sym)) return;
+            seen.add(sym);
+            const name = decodeSmartboxEscapes(p[2]).trim();
+            const py = String(p[3] || "").toLowerCase();
+            const tag = isIdx ? "指数" : /^ETF/.test(rawType) ? "ETF" : /^LOF/.test(rawType) ? "LOF" : code.startsWith("688") ? "科创" : code.startsWith("300") ? "创业" : /^(92|8|4)/.test(code) ? "北交" : "A股";
+            out.push({ mkt, code, symbol: sym, stateKey: isIdx ? sym : code, name, py, kind: isIdx ? "index" : "stock", tag });
+          });
+          rememberRemoteMatches(out);
+          return out.slice(0, 16);
+        }
+      } catch (_e) {}
+    }
+    return [];
+  }
+
 
   function validateAndResolveStockInput(rawInput, watchlist) {
     const raw = String(rawInput || "").trim();
@@ -1120,6 +1190,7 @@
     toTxSym,
     toEmSecid,
     validateAndResolveStockInput,
+    searchMarketSecurities,
     injectScript,
     calcBoardLimits,
     parseRecentTicks,

@@ -77,6 +77,15 @@ async function run() {
       const sym = u.split("code=")[1];
       return new Response(JSON.stringify({ data: { [sym]: { data: [{ date: "20261209", prec: "3639.59", data: ["0930 3630.07 100"] }] } } }), { status: 200 });
     }
+    if (u.includes("smartbox.gtimg.cn")) {
+      return new Response('v_hint="sz~000034~\\u795e\\u5dde\\u6570\\u7801~szsm~GP-A^sh~512480~\\u534a\\u5bfc\\u4f53ETF\\u56fd\\u8054\\u5b89~bdtetfgla~ETF"', { status: 200 });
+    }
+    if (u.includes("CN_MarketData.getKLineData") && u.includes("bj899050")) {
+      return new Response(JSON.stringify([
+        { day: "2026-12-08", open: "796.10", high: "831.98", low: "795.17", close: "825.70", volume: "616616067" },
+        { day: "2026-12-09", open: "821.35", high: "831.67", low: "810.11", close: "815.79", volume: "552652714" }
+      ]), { status: 200 });
+    }
     if (u.includes("qt.gtimg.cn")) {
       const list = u.split("q=")[1].split(",");
       const body = list.map((s) => `v_${s}="1~${s === "sh000001" ? "上证指数" : "平安银行"}~000001~${s === "sh000001" ? "3635.07" : "11.93"}~3639.59~3630.07~434697901~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~~20261209150003~-4.52~-0.12~3644.24~3613.72~x";`).join("\n");
@@ -146,8 +155,11 @@ async function run() {
     ok(q1.json.lines.sh000001.includes("3635.07") && q1.json.lines.sz000001.includes("11.93"), "quote lines stay keyed by prefixed symbol");
 
     // 7. 健康检查
+    const sr = await get("/api/search?q=%E7%A5%9E%E5%B7%9E%E6%95%B0%E7%A0%81");
+    eq(sr.status, 200, "search endpoint status");
+    ok(sr.json.ok && sr.json.items.some((x) => x.code === "000034" && x.name === "神州数码"), "Chinese stock name resolves to 000034 神州数码");
     const h = await get("/api/health");
-    ok(h.json.ok && Array.isArray(h.json.endpoints) && h.json.endpoints.includes("/api/kline"), "health lists endpoints");
+    ok(h.json.ok && Array.isArray(h.json.endpoints) && h.json.endpoints.includes("/api/kline") && h.json.endpoints.includes("/api/search"), "health lists /api/kline and /api/search");
     eq(h.json.symbolResolver, "4.1.0", "health reports the inlined resolver version");
   } finally {
     global.fetch = origFetch;

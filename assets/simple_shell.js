@@ -240,7 +240,7 @@
   }
 
   /* ---- 全局搜索 ---- */
-  var search = { open: false, rows: [], idx: 0, quotes: {} };
+  var search = { open: false, rows: [], idx: 0, quotes: {}, remoteTimer: null, remoteSeq: 0, remoteFor: "", remoteHits: [] };
   function buildSearch() {
     var ov = el("div", { id: "gcSearchOverlay", role: "dialog", "aria-label": "搜索股票", hidden: "" });
     var box = el("div", { class: "gc-search-box" });
@@ -294,16 +294,57 @@
   function fmtPct(v) {
     return typeof v === "number" && isFinite(v) ? (v >= 0 ? "+" : "") + v.toFixed(2) + "%" : "--";
   }
-  function renderSearch() {
+  function triggerRemoteSearch(qRaw) {
+    var q = String(qRaw || "").trim();
+    if (search.remoteTimer) root.clearTimeout(search.remoteTimer);
+    if (q.length < 2 || !root.LanShuFeed || !root.LanShuFeed.searchMarketSecurities) return;
+    if (search.remoteFor === q) return;
+    var seq = ++search.remoteSeq;
+    search.remoteTimer = root.setTimeout(function () {
+      root.LanShuFeed.searchMarketSecurities(q).then(function (items) {
+        if (seq !== search.remoteSeq || !search.open) return;
+        search.remoteFor = q;
+        search.remoteHits = Array.isArray(items) ? items : [];
+        renderSearch(true);
+      }).catch(function () {});
+    }, 140);
+  }
+  function renderSearch(fromRemote) {
     var list = $("gcSearchList"),
       inp = $("gcSearchInput");
     if (!list || !inp) return;
+    var qTrim = inp.value.trim();
+    if (!fromRemote && search.remoteFor !== qTrim) {
+      search.remoteHits = [];
+      triggerRemoteSearch(qTrim);
+    }
     var src = searchInputs();
     var byCode = {};
     src.pool.forEach(function (p) {
       byCode[p.code] = p;
     });
-    search.rows = rankSearch(inp.value, src.pool, src.ctx);
+    var baseRows = rankSearch(inp.value, src.pool, src.ctx);
+    var localOnly = baseRows.filter(function (r) { return r.type === "stock"; });
+    var seenKeys = {};
+    localOnly.forEach(function (r) { seenKeys[r.code] = 1; });
+    var remoteRows = [];
+    (search.remoteHits || []).forEach(function (it) {
+      var key = it.kind === "index" ? it.symbol : it.code;
+      if (!key || seenKeys[key]) return;
+      seenKeys[key] = 1;
+      remoteRows.push({
+        type: "remote",
+        code: it.code,
+        symbol: it.symbol,
+        stateKey: key,
+        kind: it.kind || "stock",
+        name: it.name,
+        tag: it.tag || "全市场",
+      });
+    });
+    var combined = localOnly.concat(remoteRows).slice(0, 12);
+    if (!combined.length) combined = baseRows;
+    search.rows = combined;
     search.idx = 0;
     list.textContent = "";
     if (!search.rows.length) {
@@ -315,10 +356,20 @@
     var lastGroup = null,
       showGroups = !inp.value.trim();
     search.rows.forEach(function (r, i) {
+      if (r.type === "remote") {
+        var rm = el("button", { type: "button", class: "gc-search-row", "data-gc-row": String(i) });
+        var rmLeft = el("span", { class: "gc-sr-main" });
+        rmLeft.appendChild(el("span", { class: "gc-sr-name" }, r.name));
+        rmLeft.appendChild(el("span", { class: "gc-sr-code num" }, (r.kind === "index" ? r.symbol.toUpperCase() : r.code) + " · 全市场直连"));
+        rm.appendChild(rmLeft);
+        rm.appendChild(el("span", { class: "gc-sr-tag" }, r.tag));
+        list.appendChild(rm);
+        return;
+      }
       if (r.type === "add") {
         var a = el("button", { type: "button", class: "gc-search-row gc-search-add", "data-gc-row": String(i) });
-        a.appendChild(el("span", { class: "gc-sr-name" }, "接入并查看「" + r.query + "」"));
-        a.appendChild(el("span", { class: "gc-sr-sub" }, "不在当前股票池，回车后向行情源核验再加入"));
+        a.appendChild(el("span", { class: "gc-sr-name" }, "全市场检索并接入「" + r.query + "」"));
+        a.appendChild(el("span", { class: "gc-sr-sub" }, "支持股票简称、拼音缩写、6位代码或ETF，回车直达"));
         list.appendChild(a);
         return;
       }
@@ -376,12 +427,28 @@
   function pick(row) {
     if (!row) return;
     closeSearch();
+    if (row.type === "remote") {
+      if (row.kind === "index" && root.LanShuApp && root.LanShuApp.jumpTo) {
+        root.LanShuApp.jumpTo(row.symbol);
+      } else if (root.LanShuApp && root.LanShuApp.resolveAndOpen) {
+        root.LanShuApp.resolveAndOpen(row.code);
+      } else {
+        var rInp = $("inpAddCode"), rBtn = $("btnAddStock");
+        if (rInp && rBtn) { rInp.value = row.code; rBtn.click(); }
+      }
+      showCenterPane();
+      return;
+    }
     if (row.type === "add") {
-      var inp = $("inpAddCode"),
-        btn = $("btnAddStock");
-      if (inp && btn) {
-        inp.value = row.query;
-        btn.click();
+      if (root.LanShuApp && root.LanShuApp.resolveAndOpen) {
+        root.LanShuApp.resolveAndOpen(row.query);
+      } else {
+        var inp = $("inpAddCode"),
+          btn = $("btnAddStock");
+        if (inp && btn) {
+          inp.value = row.query;
+          btn.click();
+        }
       }
       showCenterPane();
       return;
