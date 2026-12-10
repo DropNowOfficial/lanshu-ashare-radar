@@ -11,7 +11,15 @@
     return r.ok && r.kind === "index";
   }
 
-  // Authoritative 2026-12-08 Regulatory Status & Ticker Disambiguation Registry (100% announcement-verified)
+  /* 监管状态与易混代码核验档案。档案里的收盘价字段（close1208 等）是 LEDGER_DAY 那天的收盘，不是实时价。 */
+  const LEDGER_DAY = "2026-12-08";
+  const LEDGER_PREV_DAY = "2026-12-07";
+  /* 已排期的市场事件（调样生效、大额解禁）。页面只显示 until 还没过的，过期的自己消失。 */
+  const EVENT_CALENDAR = [
+    { d: "12-11", until: "2026-12-11", t: "沪深300 / 科创50 / 中证A500 收盘后被动调仓生效（约 1.72 万亿）", tag: "调样兑现" },
+    { d: "12-17", until: "2026-12-17", t: "交通银行 131.78 亿股（约 1,188.69 亿）定增解禁", tag: "解禁" },
+    { d: "12-28", until: "2026-12-28", t: "国际复材约 441.6 亿解禁，另有 12 只解禁比例超 70% 的小盘股", tag: "月末流动性" }
+  ];
   const REGULATORY_LEDGER = {
     "000877": {
       code: "000877",
@@ -828,7 +836,7 @@
           const data = await fetchBatchEastmoney(codes);
           return { ok: true, provider: "东财实时备通道", rttMs: Math.max(1, Date.now() - t0), quotes: data };
         } catch (_e2) {
-          return { ok: false, provider: "2026-12-08 收盘核验快照", rttMs: Math.max(1, Date.now() - t0), quotes: {} };
+          return { ok: false, provider: "实时行情没接上", rttMs: Math.max(1, Date.now() - t0), quotes: {} };
         }
       }
     }
@@ -1222,6 +1230,9 @@
   };
 
   const exported = {
+    LEDGER_DAY,
+    LEDGER_PREV_DAY,
+    EVENT_CALENDAR,
     REGULATORY_LEDGER,
     GUIDANCE_LEDGER,
     CODE_DISAMBIGUATION,

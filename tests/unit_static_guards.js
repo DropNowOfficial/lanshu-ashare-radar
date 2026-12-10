@@ -183,4 +183,21 @@ for (const f of shipped) {
     ok(!/techNote|action|12-0\d|报\d|MA20|箱体|上沿|下沿|追高|抄底|拉黑/.test(text), c + ": no frozen price level, no day-of technical comment, no trading order");
   });
 }
+// U14 · 页面代码里不再有写死的行情日期：离线时显示的是「内置日线截至 <数据自己的日期>」，
+//       快讯没接上就是空的并标未核验，不再拿 12-08 / 12-09 的旧快讯顶上
+{
+  const news = read("assets/news_engine.js");
+  ok(!/SEED_FLASHES/.test(news) && !/20\d\d-\d\d-\d\d/.test(news) && !/12-0\d/.test(news), "news_engine carries no archived flashes and no date literal");
+  ok(/items:\s*\[\]/.test(news) && /未核验/.test(news), "when every news channel fails the engine returns an empty list marked unverified");
+  const ui = read("assets/terminal_ui.js");
+  const lit = ui.match(/20\d\d-\d\d-\d\d|\b12-0\d\b|\d\d\.\d\d元/g) || [];
+  ok(lit.length === 0, "terminal_ui carries no date literal and no frozen price (" + lit.slice(0, 6).join(",") + ")");
+  ok(/as_of_date/.test(ui), "offline labels read the built-in data's own date");
+  const feed = read("assets/feed_engine.js");
+  ok(!/20\d\d-\d\d-\d\d 收盘核验快照/.test(feed), "feed_engine's offline provider label carries no date literal");
+  const coach = read("assets/coach_daxiao.js");
+  ok(!/\d,\d{3}\.\d\d 点/.test(coach) && !/12-0\d/.test(coach), "coach lectures quote no frozen index level and no frozen day");
+  const html = read("index.html");
+  ok(!/2026-12-0\d|12-0[89]/.test(html), "index.html carries no frozen day");
+}
 console.log("=== STATIC GUARD SUITE PASSED: " + n + " assertions ===");

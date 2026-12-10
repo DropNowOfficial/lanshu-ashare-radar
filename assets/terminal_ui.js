@@ -46,6 +46,17 @@
   }
   if ("undefined" == typeof window)
     return void ("undefined" != typeof module && module.exports && (module.exports = { calcWilderRsi: calcWilderRsi, buildOrderBookLevels: buildOrderBookLevels, DEFAULT_HOLDINGS: DEFAULT_HOLDINGS }));
+  /* 内置数据自己的日期：离线标签、占位日线都从这里取，页面代码里不写死任何一天 */
+  const SNAP_DAY = (window.RAW_DATASET && window.RAW_DATASET.as_of_date) || "",
+    SEED_DAY = SNAP_DAY,
+    SNAP_LABEL = SNAP_DAY ? "内置日线（截至 " + SNAP_DAY + "）" : "内置日线",
+    NEWS_OFF = "快讯没接上 · 未核验",
+    REG_DAY = (window.LanShuFeed && window.LanShuFeed.LEDGER_DAY) || "",
+    REG_PREV = (window.LanShuFeed && window.LanShuFeed.LEDGER_PREV_DAY) || "";
+  function bjDay() {
+    return new Date(Date.now() + 288e5).toISOString().slice(0, 10);
+  }
+  const OOS_START = String((window.RAW_DATASET && window.RAW_DATASET.backtest_34 && window.RAW_DATASET.backtest_34.window_oos) || "").slice(0, 10);
   const e = window.RAW_DATASET,
     t = window.__RADAR_LIVE_SEED_1208__ || {},
     n = window.__RADAR_INTRADAY_SEED__ || {},
@@ -55,7 +66,7 @@
       minuteCache: {},
       enrichedKlineSet: new Set(),
       feedOnline: !1,
-      feedProvider: "2026-12-08 收盘核验快照",
+      feedProvider: SNAP_LABEL,
       lastSyncStr: "15:00:00",
       pollMs: 1e3,
       lastRttMs: 0,
@@ -68,10 +79,10 @@
       newsTimer: null,
       tickerTimer: null,
       tickerIdx: 0,
-      rawFlashes: window.LanShuNews && window.LanShuNews.SEED_FLASHES ? window.LanShuNews.SEED_FLASHES.slice() : [],
+      rawFlashes: [],
       savedLiveFlashes: null,
       newsOnline: !1,
-      newsProvider: "2026-12-08 离线复盘快讯基线",
+      newsProvider: NEWS_OFF,
       newsFilter: "all",
       newsSearch: "",
       openEvidenceIds: new Set(),
@@ -440,14 +451,7 @@
       { name: "Rule A 样本外 OOS (冻结)", n: "7", wr: "42.86%", worst: "-6.56%", port: "-2.13% (-4.67%)", hi: !0 },
       { name: "上证样本外基准 OOS", n: "基准", wr: "--", worst: "--", port: "-8.44% (-12.04%)", hi: !1 },
     ],
-    v = [
-      { d: "12-01~04", t: "嘉和美康(688246)立案调查(尚非ST) · 天山股份12-04正式戴帽更名ST天山(000877, 10%涨跌停)", tag: "监管排雷" },
-      { d: "12-07", t: "政治局稳市机制 · 社保117号令 · 格尔软件亏损减持风险提示", tag: "制度底/排雷" },
-      { d: "12-08~09", t: "汇川技术中期分红除权 (10派2.6元) · 美联储议息窗口(外盘隔离不乱推A股银行)", tag: "除权/外盘" },
-      { d: "12-11", t: "沪深300/科创50/中证A500 收盘后 1.72万亿被动调仓生效", tag: "调样兑现" },
-      { d: "12-17", t: "交通银行 131.78亿股 (1,188.69亿) 定增解禁 · 冻结新开仓", tag: "解禁冻结" },
-      { d: "12-28", t: "国际复材 441.6亿解禁及12只超70%比例小盘解禁排雷", tag: "月末流动性" },
-    ];
+    v = ((window.LanShuFeed && window.LanShuFeed.EVENT_CALENDAR) || []).filter((e) => e.until >= bjDay());
   function y(e, t, n, s, a, o, i, r, d, m, u, p) {
     const g = window.LanShuFeed && window.LanShuFeed.REGULATORY_LEDGER ? window.LanShuFeed.REGULATORY_LEDGER[e.code] : null,
       h = Boolean(g && ("INVESTIGATING_NON_ST" === g.regStatus || "INVESTIGATING_BSE920" === g.regStatus)),
@@ -709,7 +713,7 @@
         );
       }),
       w = window.LanShuNews
-        ? window.LanShuNews.analyzeFlashes(s.rawFlashes, $, g, { quoteSyncTime: `2026-12-08 ${s.lastSyncStr}`, quoteIsLive: s.feedOnline })
+        ? window.LanShuNews.analyzeFlashes(s.rawFlashes, $, g, { quoteSyncTime: `${bjDay()} ${s.lastSyncStr}`, quoteIsLive: s.feedOnline })
         : { items: [], summary: { bullCount: 0, bearCount: 0, macroCount: 0, isolatedCount: 0, tempScore: 50, topSectors: [], resonanceStocks: [], trapAlertStocks: [] } };
     return {
       simSseClose: o,
@@ -994,7 +998,10 @@
                 : '<span class="muted" style="font-size:12px;">宏观/全市场电报（仅参考 G1 大盘门控，不强推个股）</span>';
           return `<article class="news-card ${t}">\n        <div class="news-meta num">\n          <span><strong>${(e.date || "").slice(5)} ${e.time}</strong> · ${e.source} · <strong class="indigo">${e.epistemicBadge}</strong> ${i}</span>\n          <span class="alert-tag ${n}">${e.gateTag}</span>\n        </div>\n        <div class="news-body ${e.important ? "imp-txt" : ""}">${e.content}</div>\n        <div class="news-quant-line"><strong>量化联动研判：</strong>${e.quantNote}</div>\n        <div class="news-stock-chips">\n          ${o || d}\n          <button type="button" class="ev-toggle-btn num" data-ev-toggle="${e.id}" style="margin-left:auto;">🔍 ${r ? "收起证据链" : "匹配证据链"}</button>\n          <a href="${e.url}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:12px;text-decoration:underline;">原文 ↗</a>\n        </div>\n        <div class="ev-drawer ${r ? "open" : ""}" id="ev_${String(e.id).replace(/[^a-zA-Z0-9_-]/g, "_")}">\n          <div><strong>1. 证据分级：</strong>${l.epistemicBadge || "--"}（tier: <code>${l.tier || "--"}</code>）</div>\n          <div><strong>2. 公司直达词元：</strong>${l.directTokens && l.directTokens.length ? l.directTokens.join("、") : "无（未点名具体A股公司，禁止标为个股既定利好）"}</div>\n          <div><strong>3. 行业线索词元：</strong>${l.sectorTokens && l.sectorTokens.length ? l.sectorTokens.join("、") : "无"}</div>\n          <div><strong>4. 负向排斥与外盘拦截：</strong>${l.maskedExclusions && l.maskedExclusions.length ? l.maskedExclusions.join("；") : "无伪子串冲突"} ${l.overseasHits && l.overseasHits.length ? `| 命中海外主体: [${l.overseasHits.join("、")}]` : ""}</div>\n          <div><strong>5. 时间锚点防伪共振：</strong>${l.temporalTag || "--"}</div>\n        </div>\n      </article>`;
         })
-        .join("") || '<div class="muted" style="padding:18px;text-align:center;">无匹配当前筛选条件的快讯电报。</div>';
+        .join("") ||
+        '<div class="muted" style="padding:18px;text-align:center;">' +
+          (s.rawFlashes.length ? "当前筛选条件下没有快讯。" : "快讯没接上（未核验）。这里不放旧存档，点上面的「刷新电报」再试一次。") +
+          "</div>";
     const a = e.news.summary,
       o = a.tempScore >= 62 ? "var(--celadon)" : a.tempScore <= 40 ? "var(--cinnabar)" : "var(--ochre)";
     ((document.getElementById("newsThermoBox").innerHTML =
@@ -2259,7 +2266,7 @@
       u = r - 12 - 20,
       p = (e) => 10 + (e / (n.length - 1)) * m,
       g = (e) => 12 + (1 - (e - 0.68) / (1.09 - 0.68)) * u,
-      h = n.findIndex((e) => e >= "2026-09-07");
+      h = OOS_START ? n.findIndex((e) => e >= OOS_START) : -1;
     if (h >= 0) {
       const e = p(h);
       ((c.fillStyle = d.getPropertyValue("--recess").trim()), c.fillRect(e, 12, l - 46 - e, u));
@@ -2526,22 +2533,13 @@
           `\n<div class="port-kpi"><span>记忆持仓总市值 (${s.holdings.length}只)</span><strong>¥${r(n, 2)}</strong></div>\n<div class="port-kpi"><span>今日盘面盈亏估算</span><strong class="${m(o)}">${o >= 0 ? "+" : ""}¥${r(o, 2)}</strong></div>\n<div class="port-kpi"><span>持仓浮盈 / 已实现落袋</span><strong class="${m(d)}">${d >= 0 ? "+" : ""}¥${r(d, 2)} (${c(uPct)}) · 落袋¥${r(totRealized, 2)}</strong></div>\n<div class="port-kpi"><span>大盘门控仓位建议</span><strong class="celadon">${e.posCap}（${e.gateOpen ? "右侧绿灯" : "防守断路"}）</strong></div>\n`),
           (!liveTickOnly || !isFocusInside(simBox)) && renderSimDrawer(e));
         const p = (window.LanShuFeed && window.LanShuFeed.REGULATORY_LEDGER) || {},
-          g = (window.LanShuFeed && window.LanShuFeed.CODE_DISAMBIGUATION) || {},
           h = Object.values(p)
             .map(
               (e) =>
-                `\n      <div class="reg-card ${"warn" === e.regLevel ? "warn" : ""}">\n        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">\n          <strong>${e.name} (${e.code}${e.legacyCodes ? " · 旧码" + e.legacyCodes[0] : ""}) · 12-08收 ${l(e.close1208)}(${c(e.pct1208)})</strong>\n          <span class="alert-tag ${"danger" === e.regLevel ? "trap" : "info"}">${e.regBadge}</span>\n        </div>\n        <div style="color:var(--ink-2);margin-bottom:4px;">${e.summary}</div>\n        <div class="cinnabar" style="font-size:12px;font-weight:600;margin-bottom:5px;">防误判红线：${e.pitfall}</div>\n        <div style="display:flex;justify-content:space-between;align-items:center;">\n          <button type="button" class="tele-mini-btn" data-audit-import="${e.code}">接入终端查验盘口 →</button>\n          <a href="${e.sourceUrl}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:12px;text-decoration:underline;">法定公告信源 ↗</a>\n        </div>\n      </div>\n    `,
+                `\n      <div class="reg-card ${"warn" === e.regLevel ? "warn" : ""}">\n        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">\n          <strong>${e.name} (${e.code}${e.legacyCodes ? " · 旧码" + e.legacyCodes[0] : ""}) · ${REG_DAY} 收 ${l(e.close1208)}(${c(e.pct1208)})</strong>\n          <span class="alert-tag ${"danger" === e.regLevel ? "trap" : "info"}">${e.regBadge}</span>\n        </div>\n        <div style="color:var(--ink-2);margin-bottom:4px;">${e.summary}</div>\n        <div class="cinnabar" style="font-size:12px;font-weight:600;margin-bottom:5px;">防误判红线：${e.pitfall}</div>\n        <div style="display:flex;justify-content:space-between;align-items:center;">\n          <button type="button" class="tele-mini-btn" data-audit-import="${e.code}">接入终端查验盘口 →</button>\n          <a href="${e.sourceUrl}" target="_blank" rel="noopener noreferrer" class="muted num" style="font-size:12px;text-decoration:underline;">法定公告信源 ↗</a>\n        </div>\n      </div>\n    `,
             )
-            .join(""),
-          v =
-            g[603607] && g[603613]
-              ? '\n      <div class="reg-card pair">\n        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">\n          <strong>易混代码核验对 ①：603607 vs 603613</strong>\n          <span class="alert-tag news">导入强校验防错</span>\n        </div>\n        <div>• <strong>603607 = 京华激光</strong>（轻工防伪包装，12-08收盘 <strong>16.07元</strong> +4.76%，PE 28.9x）</div>\n        <div>• <strong>603613 = 国联股份</strong>（产业互联网B2B，12-08收盘 <strong>16.41元</strong> +2.56%，PE 8.9x）</div>\n        <div class="muted" style="font-size:12px;margin-top:4px;">若在导入框输入“603607 国联股份”，系统将直接硬拦截报错，杜绝张冠李戴跟踪错标的。</div>\n      </div>\n    '
-              : "",
-          f =
-            g[600026] && g["000520"]
-              ? '\n      <div class="reg-card pair">\n        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">\n          <strong>易混代码核验对 ②：600026 vs 000520</strong>\n          <span class="alert-tag news">导入强校验防错</span>\n        </div>\n        <div>• <strong>600026 = 中远海能</strong>（沪市油轮LNG航运央企，12-08收盘 <strong>17.30元</strong> +2.13%，PE 10.8x）</div>\n        <div>• <strong>000520 = 凤凰航运</strong>（深市干散货航运，12-08收盘 <strong>2.49元</strong> +4.62%，PE 42.8x）</div>\n        <div class="muted" style="font-size:12px;margin-top:4px;">跨市场航运代码严禁凭印象混敲，系统支持“代码+简称”双向交叉比对。</div>\n      </div>\n    '
-              : "";
-        (!liveTickOnly || !document.getElementById("regLedgerGrid").children.length) && (document.getElementById("regLedgerGrid").innerHTML = h + v + f);
+            .join("");
+        (!liveTickOnly || !document.getElementById("regLedgerGrid").children.length) && (document.getElementById("regLedgerGrid").innerHTML = h);
       })(e),
       "viewScreener" === s.activeView && C(e),
       (!liveTickOnly || "viewBacktest" === s.activeView) &&
@@ -2675,7 +2673,7 @@
             .catch(() => {}));
       }
       (A(!isManual), isManual && i(`已通过${n.provider}同步 ${Object.keys(n.quotes).length} 只标的（1s单飞引擎 · 延迟 ${s.lastRttMs}ms）。`));
-    } else ((s.feedOnline = !1), w(x()), isManual && i("当前环境隔离外网，展示 2026-12-08 官方收盘核验数据（五档与逐笔按规范留白）。"));
+    } else ((s.feedOnline = !1), w(x()), isManual && i("实时行情没接上，现在显示的是" + SNAP_LABEL + "的数据（五档与逐笔留白）。"));
   }
   /* 今晚简报的收敛雷达和隔夜传导要用这两只行业 ETF 的报价；它们不在股票池里，所以单独带上 */
   function radarEtfCodes() {
@@ -2706,7 +2704,7 @@
           (s.newsOnline = t.live),
           (s.newsProvider = t.provider),
           A(),
-          e && i(t.live ? `已同步 ${t.provider} 共 ${t.items.length} 条电报（零种子混入，外盘噪音已自动隔离）。` : "当前展示 2026-12-08 离线核验快讯基线；公网访问自动直连金十实时电报。"));
+          e && i(t.live ? `已同步 ${t.provider} 共 ${t.items.length} 条电报（零种子混入，外盘噪音已自动隔离）。` : "快讯没接上：不显示旧存档，列表留空并标未核验。"));
       } catch (t) {
         e && i("快讯刷新完成。");
       }
@@ -2782,12 +2780,12 @@
       hasLiveL1: !1,
       ticks: [],
       isSeed: !0,
-      source: "12-08公告核验档案",
+      source: REG_DAY + " 公告核验档案",
     };
     const c = [
         // 占位：只有档案里的两个真实收盘价。成交量和均线没有就是没有（null），真实日线取到后整段替换。
-        { d: "2026-12-07", o: i, h: i, l: i, c: i, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
-        { d: "2026-12-08", o: i, h: Math.max(o, i), l: Math.min(o, i), c: o, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
+        { d: REG_PREV, o: i, h: i, l: i, c: i, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
+        { d: REG_DAY, o: i, h: Math.max(o, i), l: Math.min(o, i), c: o, v: null, seed: !0, ma5: null, ma10: null, ma20: null, ma50: null },
       ],
       d = {
         code: e,
@@ -2953,7 +2951,7 @@
     } catch (e) {
       const n = D(o);
       return n
-        ? (t && (t.value = ""), silent ? A() : (H(o), i(`已加载 ${n.name}(${o}) 2026-12-08 公告核验档案！`)), n)
+        ? (t && (t.value = ""), silent ? A() : (H(o), i(`已加载 ${n.name}(${o}) ${REG_DAY} 的公告核验档案（不是实时价）。`)), n)
         : (silent || i(`未能拉取 ${o}（当前环境隔离外网或代码不在离线核验库中）。`), null);
     }
   }
@@ -3044,7 +3042,7 @@
           d.push(`<div><strong>• 公告核心事实：</strong>${n ? i.elderPlain : i.summary}</div>`),
           n || d.push(`<div class="muted"><strong>• 误判防线：</strong>${i.pitfall}</div>`))
         : r
-          ? d.push(`<div><strong>• 代码精确核对通过：</strong><strong>${r.code} = ${r.name}</strong>（12-08收盘 ${l(r.close1208)}元，${r.guardNote}）</div>`)
+          ? d.push(`<div><strong>• 代码精确核对通过：</strong><strong>${r.code} = ${r.name}</strong>（${REG_DAY} 收盘 ${l(r.close1208)}元，${r.guardNote}）</div>`)
           : c
             ? d.push(`<div><strong>• 观察池正常标的：</strong><strong>${c.code} = ${c.name}</strong>（${c.sw_industry}，当前未检索到立案或ST风险警示）。</div>`)
             : d.push(`<div><strong>• 代码格式有效：</strong>${o.code}（不在近期立案/易混黑名单中，请确认证券简称后再交易）。</div>`));
@@ -3079,7 +3077,7 @@
     s.savedLiveFlashes || (s.savedLiveFlashes = s.rawFlashes.slice());
     const n = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour12: !1, hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date()),
       a = "sim_" + Date.now();
-    ((s.rawFlashes = [{ id: a, time: n, date: "2026-12-08", source: "对抗实测注入", important: !0, content: t, url: "https://www.jin10.com/" }]),
+    ((s.rawFlashes = [{ id: a, time: n, date: bjDay(), source: "对抗实测注入", important: !0, content: t, url: "https://www.jin10.com/" }]),
       s.openEvidenceIds.add(a),
       (s.newsProvider = "对抗压力实测模式（单样本零混入）"),
       (s.newsFilter = "all"),
@@ -3117,9 +3115,9 @@
         });
         const e = (e, t, n) => {
           if (!e || !e.length) return;
-          if (t && e[e.length - 1].d < "2026-12-08")
-            e.push({ d: "2026-12-08", o: t.open, h: t.high, l: t.low, c: t.price, v: t.vol > 0 ? t.vol : 0, ma5: null, ma10: null, ma20: null, ma50: null, ma60: null });
-          else if (t && "2026-12-08" === e[e.length - 1].d) {
+          if (t && e[e.length - 1].d < SEED_DAY)
+            e.push({ d: SEED_DAY, o: t.open, h: t.high, l: t.low, c: t.price, v: t.vol > 0 ? t.vol : 0, ma5: null, ma10: null, ma20: null, ma50: null, ma60: null });
+          else if (t && SEED_DAY === e[e.length - 1].d) {
             const n = e[e.length - 1];
             ((n.c = t.price), (n.h = Math.max(n.h, t.high)), (n.l = Math.min(n.l, t.low)));
           }
@@ -3301,10 +3299,10 @@
             ((document.getElementById("inpSimFlash").value = e), J(e));
           }),
           document.getElementById("btnResetFlashes").addEventListener("click", () => {
-            (s.savedLiveFlashes && s.savedLiveFlashes.length ? (s.rawFlashes = s.savedLiveFlashes.slice()) : window.LanShuNews && (s.rawFlashes = window.LanShuNews.SEED_FLASHES.slice()),
-              (s.newsProvider = s.newsOnline ? "金十数据实时" : "2026-12-08 离线复盘快讯基线"),
+            ((s.rawFlashes = s.savedLiveFlashes && s.savedLiveFlashes.length ? s.savedLiveFlashes.slice() : []),
+              (s.newsProvider = s.newsOnline ? "金十数据实时" : NEWS_OFF),
               A(),
-              i("已还原完整市场电报流。"));
+              i(s.rawFlashes.length ? "已还原完整市场电报流。" : "快讯没接上，列表为空（未核验）。"));
           }),
           document.getElementById("rStockNewsBox").addEventListener("click", (e) => {
             e.target.closest("[data-open-news]") && q("viewNews");

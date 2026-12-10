@@ -353,7 +353,7 @@ async function runV32Suite() {
     check(html.includes('id="elderPresetRow"') && !/data-epreset="\d{6}/.test(html), "Elder preset chips must be rendered from the regulatory ledger, not hardcoded in index.html");
     check(uiJs.includes('data-epreset="${escH(reg[k].code)}"') && uiJs.includes("Object.keys(reg).slice(0,4)"), "terminal_ui.js must render one preset chip per regulatory-ledger stock");
     check(html.includes('id="btnExportPortJson"') && html.includes('id="btnToggleImportPort"'), "Portfolio settings drawer must include JSON/CSV export & import controls");
-    check(coachJs.includes("3,639.59") && coachJs.includes("3,601.14") && coachJs.includes("lotfee:"), "Coach Daxiao must reflect 12-08 close 3,639.59 & 5-yuan min commission lesson");
+    check(!coachJs.includes("3,639.59") && !coachJs.includes("3,601.14") && coachJs.includes("lotfee:"), "Coach Daxiao keeps the 5-yuan min commission lesson and quotes no frozen index level");
   }
 
   const totalAll = 4841 + 5195 + passed32;

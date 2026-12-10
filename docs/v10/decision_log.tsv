@@ -124,3 +124,8 @@ ts	unit	decision	why	evidence	result
 2026-12-10T14:29:33Z	U13	命中名单写明日线日期，日期不是今天就明说“不是今天的实时盘面”；每只票标“实时价 / 某日收盘价”	旧页写死“今日(12-09)”	quant_lab E2E 第 4 段	数据日期来自数据集与每只票最后一根日线
 2026-12-10T14:29:33Z	U13	统计只在进入页面和用户改条件时重算，不随行情每跳重画	一次扫全池历史样本；每秒重画会卡，也会打断正在填的输入框	quant_lab.js ensure()	行情跳动零重算
 2026-12-10T15:12:37Z	U14	删除 assets/regime_advisor.js（冻结的 12-09 研判板、个股技术点评、写死的优先股票按钮），只留两条有出处有日期的基本面记录并入 feed_engine 的 GUIDANCE_LEDGER	新闻页还显示「2026-12-09 收盘终审」研判板，图表侧栏还显示 12-09 的个股点评和固定价位；4 只股票仅凭冻结的技术点评被永久否决买入	tests/unit_static_guards.js U14 块；stress_test_v400 +6；条件单套件否决数 7→5	−408 行 JS、−39 行 CSS、−2 个 DOM 挂载点；VETO_TRAP 7→5
+2026-12-10T15:21:53Z	U14	150步混沌猴子（3视口×50步，带种子可复现）	手写用例只走我想得到的路；随机序列才会撞出切换/锁定/竞价/抽屉的组合缺陷	tests/e2e/chaos_monkey.js · docs/v10/evidence/chaos_monkey.txt	查出4个真缺陷并已修：长辈版锁定无解锁入口、锁定后图表仍停在持仓、手机长辈版横向溢出、锁定瞬间在途请求把状态翻回已解锁
+2026-12-10T15:21:53Z	U14	所有E2E把 console error 也算页面错误	固定时钟下定时器里抛的异常不会触发 pageerror，原监听是空真	tests/e2e/page_errors.js · 混沌猴子金丝雀	10个E2E共用 watchErrors，金丝雀注入异常可被捕获
+2026-12-10T15:21:53Z	U14	KV 账本回放：Worker 层 + 页面层两级	无损要逐字段证明，不能只比持仓数量	tests/unit_kv_replay.js · tests/e2e/ledger_replay.js · 私有账本经环境变量本地回放	合成与两份线上账本副本均逐字段一致；412/409 行为不变
+2026-12-10T15:21:53Z	U14	快讯存档移出页面代码，离线时显示空+未核验	不变量⑥：旧日期存档不得充当今日盘面	assets/news_engine.js · tests/fixtures/news_flashes_20261208.js · unit_static_guards	13条存档快讯只留作测试夹具；terminal_ui.js 不再含任何日期字面量
+2026-12-10T15:21:53Z	U14	事件日历按 until 自动过期；内置日线标签由数据集日期推导	写死的日期每过一天就多一处谎言	assets/feed_engine.js EVENT_CALENDAR · terminal_ui.js SNAP_LABEL	过期事件自动消失；标签随数据集变

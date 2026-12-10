@@ -272,14 +272,17 @@ function check(cond, msg) {
   personaReports.push({ persona: "P7 CTA技术指标研究员", cases: totalAssertions - startA, status: "PASS", note: "Wilder教材基准集误差<0.05，消除预热期fill(50)失真，500组随机游走零越界" });
 }
 
+const NEWS_SAMPLE = require("./fixtures/news_flashes_20261208.js");
+check(!newsEngine.SEED_FLASHES && newsEngine.analyzeFlashes(undefined, simStocks, true).items.length === 0, "the engine ships no archived flashes: no input means no items");
+check(NEWS_SAMPLE.length >= 10, "the flash sample lives in tests/fixtures");
 // Persona 8: 公募红利价值基金经理 (Temporal Anti-Retroactive Audit & Dividend Pool)
 {
   const startA = totalAssertions;
-  const closeMode = newsEngine.analyzeFlashes(newsEngine.SEED_FLASHES, simStocks, true, { quoteSyncTime: "2026-12-08 15:00:00", quoteIsLive: false });
+  const closeMode = newsEngine.analyzeFlashes(NEWS_SAMPLE, simStocks, true, { quoteSyncTime: "2026-12-08 15:00:00", quoteIsLive: false });
   closeMode.items.forEach((it) => {
     check(it.evidence && it.evidence.temporalTag.includes("盘后静态复盘视角"), "Offline/post-close news must warn against retroactive attribution");
   });
-  const liveMode = newsEngine.analyzeFlashes(newsEngine.SEED_FLASHES, simStocks, true, { quoteSyncTime: "2026-12-08 10:35:12", quoteIsLive: true });
+  const liveMode = newsEngine.analyzeFlashes(NEWS_SAMPLE, simStocks, true, { quoteSyncTime: "2026-12-08 10:35:12", quoteIsLive: true });
   liveMode.items.forEach((it) => {
     check(it.evidence && it.evidence.temporalTag.includes("盘中实时对齐"), "Live intraday mode must stamp live quote sync time");
   });
