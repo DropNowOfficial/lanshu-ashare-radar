@@ -50,6 +50,9 @@ const M = [
   ["_worker.js", "if (clean.holdings.length === 0 && existingHoldings.length > 0 && body.confirmEmpty !== true) {", "if (false) {", "unit_worker_v410.js", "防空覆盖 → 409"],
   ["_worker.js", 'if (!safeEqual(got, env.ADMIN_PIN)) return jsonResponse({ ok: false, error: "pin_invalid", vaultLock: true }, 401);', "", "unit_worker_vault.js", "口令不对 → 401"],
   ["_worker.js", "const baseRev = Number.isFinite(body.baseRev) ? body.baseRev : Number.isFinite(body.expectedRev) ? body.expectedRev : null;", "const baseRev = Number.isFinite(body.baseRev) ? body.baseRev : null;", "unit_worker_v410.js", "expectedRev 兼容别名"],
+  ["_worker.js", 'if (/^\\d{8}$/.test(answeredFor) && answeredFor !== dateStr.replace(/-/g, "")) return [];', "", "unit_worker_pulse.js", "东财答的是别的日期 → 不归到所问的日期"],
+  ["_worker.js", "if (session && !session.degraded && !session.empty && poolPrint(session.zt) === poolPrint(zt)) {", "if (false) {", "unit_worker_pulse.js", "开盘前回声名单 → 不当作今天的涨停池"],
+  ["_worker.js", "if (body.archived !== undefined && !creating) user.archived = Boolean(body.archived);", "", "unit_worker_vault.js", "收起用户 → 目录里的标记要落盘"],
   // 防空真门禁自己
   ["tests/assertion_floor.json", '"unit_statechart.js": 11', '"unit_statechart.js": 12', "run_all.js --only unit_statechart.js", "断言数低于登记下限必须失败"],
   // 个人持仓守卫

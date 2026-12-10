@@ -244,6 +244,48 @@ const pick = async (page, key) => {
     ok(errors.length === 0, "no page errors (PIN server): " + errors.slice(0, 3).join(" | "));
     await ctx.close();
   }
+  /* 整理用户列表：云端多出一本以前留下的测试账本时，能从列表里收起、再放回，账本原样留着 */
+  {
+    const TIDY = "http://127.0.0.1:8794";
+    start(8794);
+    await waitUp(TIDY);
+    await seed(TIDY, demo.masterRecord(), null);
+    await seed(TIDY, demo.elderRecord(), null);
+    await seed(TIDY, Object.assign({}, demo.elderRecord(), { account: "e2e-leftover", label: "" }), null);
+    const leftoverBefore = JSON.stringify((await cloud(TIDY, "e2e-leftover", null)).holdings);
+    const { ctx, page, errors } = await newPage(browser, TIDY);
+    await page.goto(TIDY + "/index.html");
+    await settled(page, "lanshu-master", MASTER_CODES);
+    await page.click("#gcUserSwitch [data-vault=menu]");
+    await page.waitForSelector('#gcUserSwitch [data-vault-user="e2e-leftover"]', { timeout: 6000 });
+    ok((await page.locator("#gcUserSwitch [data-vault=tidy]").count()) === 1, "tidy: with a third ledger in the cloud, the menu offers to tidy the list");
+    await page.click("#gcUserSwitch [data-vault=tidy]");
+    await page.waitForSelector("#gcVaultModal [data-vault-tidy]", { timeout: 4000 });
+    const rows = await page.evaluate(() => Array.from(document.querySelectorAll("#gcVaultModal [data-vault-tidy]")).map((r) => ({ key: r.getAttribute("data-vault-tidy"), hide: !!r.querySelector("[data-vault=hide-user]"), show: !!r.querySelector("[data-vault=show-user]") })));
+    ok(rows.length === 3 && rows.find((r) => r.key === "lanshu-master").hide === false && rows.find((r) => r.key === "e2e-leftover").hide === true, "tidy: every ledger is listed; the one in use cannot be put away");
+    ok(/账本.*(留|保留)/.test(await page.locator("#gcVaultModal").innerText()), "tidy: the dialog says the ledger itself is kept");
+    await page.click('#gcVaultModal [data-vault-tidy="e2e-leftover"] [data-vault=hide-user]');
+    await page.waitForSelector('#gcVaultModal [data-vault-tidy="e2e-leftover"] [data-vault=show-user]', { timeout: 6000 });
+    await page.click("#gcVaultModal [data-vault=modal-cancel]");
+    await page.click("#gcUserSwitch [data-vault=menu]");
+    await page.waitForSelector('#gcUserSwitch [data-vault-user="family-elder"]', { timeout: 4000 });
+    ok((await page.locator('#gcUserSwitch [data-vault-user="e2e-leftover"]').count()) === 0, "tidy: a ledger that was put away is no longer in the switcher");
+    ok(JSON.stringify((await cloud(TIDY, "e2e-leftover", null)).holdings) === leftoverBefore, "tidy: its ledger in the cloud is untouched");
+    await page.reload();
+    await settled(page, "lanshu-master", MASTER_CODES);
+    await page.click("#gcUserSwitch [data-vault=menu]");
+    await page.waitForSelector('#gcUserSwitch [data-vault-user="family-elder"]', { timeout: 6000 });
+    ok((await page.locator('#gcUserSwitch [data-vault-user="e2e-leftover"]').count()) === 0 && (await page.locator("#gcUserSwitch [data-vault=tidy]").count()) === 1, "tidy: it stays put away after a reload, and the way back is still offered");
+    await page.click("#gcUserSwitch [data-vault=tidy]");
+    await page.click('#gcVaultModal [data-vault-tidy="e2e-leftover"] [data-vault=show-user]');
+    await page.waitForSelector('#gcVaultModal [data-vault-tidy="e2e-leftover"] [data-vault=hide-user]', { timeout: 6000 });
+    await page.click("#gcVaultModal [data-vault=modal-cancel]");
+    await page.click("#gcUserSwitch [data-vault=menu]");
+    ok((await page.locator('#gcUserSwitch [data-vault-user="e2e-leftover"]').count()) === 1, "tidy: putting it back returns it to the switcher");
+    const small = await page.evaluate(() => Array.from(document.querySelectorAll("#gcUserSwitch .gc-user-menu *")).filter((el) => el.getBoundingClientRect().width > 0 && parseFloat(getComputedStyle(el).fontSize) < 12).length);
+    ok(small === 0 && errors.length === 0, "tidy: no text under 12px and no page errors: " + errors.slice(0, 2).join(" | "));
+    await ctx.close();
+  }
   await browser.close();
 })()
   .catch((e) => {
