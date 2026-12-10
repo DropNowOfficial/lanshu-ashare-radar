@@ -3,7 +3,7 @@
 
 /* ---------- 全局搜索（两种布局都可用） ---------- */
 .gc-search-btn{
-  display:inline-flex;align-items:center;gap:6px;flex:0 1 250px;min-width:150px;height:26px;padding:0 8px;
+  display:inline-flex;align-items:center;gap:6px;flex:0 1 186px;min-width:132px;height:26px;padding:0 8px;
   border:1px solid var(--rule-strong);border-radius:6px;background:var(--panel-alt);color:var(--ink-3);
   font-size:11.5px;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden
 }
@@ -139,3 +139,9 @@ html.gc-tools-open .gc-tools-btn{background:var(--panel-alt);color:var(--ink);bo
 }
 /* 没有冲突草稿时按钮真的不显示（.ctrl-btn 的 display 会盖掉 hidden 属性） */
 #btnRestoreConflict[hidden]{display:none !important}
+
+html.gc-simple .index-tape{gap:3px}
+html.gc-simple .idx-chip{padding:2px 4px;gap:2px}
+html.gc-simple .idx-name{font-size:10.5px}
+html.gc-simple .idx-px{font-size:11px}
+html.gc-simple .idx-pct{font-size:10px}

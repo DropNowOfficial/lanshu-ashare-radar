@@ -20,9 +20,11 @@ const GuanChaoSymbols = (function () {
     sh000001: { symbol: "sh000001", exchange: "sh", code: "000001", name: "上证指数", longName: "上证综合指数" },
     sz399001: { symbol: "sz399001", exchange: "sz", code: "399001", name: "深证成指", longName: "深证成份指数" },
     sz399006: { symbol: "sz399006", exchange: "sz", code: "399006", name: "创业板指", longName: "创业板指数" },
+    sh000688: { symbol: "sh000688", exchange: "sh", code: "000688", name: "科创50", longName: "上证科创板50成份指数" },
+    bj899050: { symbol: "bj899050", exchange: "bj", code: "899050", name: "北证50", longName: "北证50成份指数" },
     sh000300: { symbol: "sh000300", exchange: "sh", code: "000300", name: "沪深300", longName: "沪深300指数" }
   };
-  const INDEX_KEYS = ["sh000001", "sz399001", "sz399006", "sh000300"];
+  const INDEX_KEYS = ["sh000001", "sz399001", "sz399006", "sh000688", "bj899050", "sh000300"];
 
   // 单日跳变上限（%）：超过即视为脏数据。指数取 12%，个股取 35%（北交所 ±30% 之上留余量）。
   const JUMP_LIMIT_PCT = { index: 12, stock: 35 };
@@ -35,9 +37,9 @@ const GuanChaoSymbols = (function () {
     return { ok: false, reason: reason, symbol: null, exchange: null, code: null, kind: null, stateKey: null, emSecid: null, name: null, ambiguous: false };
   }
 
-  // 沪市 000xxx 与深市 399xxx 号段只发行指数。
+  // 沪市 000xxx、深市 399xxx 与北交所 899xxx 号段只发行指数。
   function isIndexSegment(exchange, code) {
-    return (exchange === "sh" && /^000\d{3}$/.test(code)) || (exchange === "sz" && /^399\d{3}$/.test(code));
+    return (exchange === "sh" && /^000\d{3}$/.test(code)) || (exchange === "sz" && /^399\d{3}$/.test(code)) || (exchange === "bj" && /^899\d{3}$/.test(code));
   }
 
   function exchangeOfStockCode(code) {
@@ -106,10 +108,14 @@ const GuanChaoSymbols = (function () {
       return res;
     }
 
-    // 裸码：399xxx 只可能是深市指数；000xxx 中与沪市指数重号的才有歧义。
+    // 裸码：399xxx 只可能是深市指数，899xxx 只可能是北证指数；000xxx 中与沪市指数重号的才有歧义。
     if (/^399\d{3}$/.test(code)) {
       if (o.kind === "stock") return fail("kind_mismatch");
       return build("sz", code, false);
+    }
+    if (/^899\d{3}$/.test(code)) {
+      if (o.kind === "stock") return fail("kind_mismatch");
+      return build("bj", code, false);
     }
     const collidesWithIndex = Boolean(INDEX_REGISTRY["sh" + code]);
     if (o.kind === "index") {
@@ -695,7 +701,18 @@ const j = await r.json();
 const node = j && j.data && j.data[sym];
 const fieldName = adjParam ? (adjParam + pKey) : pKey;
 const rows = (node && (node[fieldName] || node[pKey])) || [];
-const payload = Object.assign({ ok: true }, identity, { period: pKey, adj: adjMode, bars: parseTencentKlineRows(rows), asOf, source: "tencent_fqkline" });
+let bars = parseTencentKlineRows(rows);
+let source = "tencent_fqkline";
+if ((bars.length === 0 || (bars.length < 5 && /^bj899/.test(sym))) && pKey === "day") {
+try {
+const sinaBars = await fetchSinaDailyBars(sym, count);
+if (sinaBars.length > bars.length) {
+bars = ranged ? sinaBars.filter((b) => b.d >= start && b.d <= end) : sinaBars;
+source = "sina_kline_fallback";
+}
+} catch (_e) {}
+}
+const payload = Object.assign({ ok: true }, identity, { period: pKey, adj: adjMode, bars, asOf, source });
 if (ranged) payload.range = { start, end };
 return jsonResponse(payload);
 } catch (e) {
@@ -719,6 +736,71 @@ function eodResolve(code) {
 const inst = GuanChaoSymbols.resolveCanonicalSymbol(code, { ambiguousDefault: "stock" });
 return inst && inst.ok ? inst : null;
 }
+function decodeSmartboxUnicode(str) {
+return String(str || "").replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+}
+async function handleSearchProxy(url) {
+const q = String(url.searchParams.get("q") || "").trim();
+if (!q) return jsonResponse({ ok: true, items: [] });
+const builtin = [
+{ mkt: "sh", code: "000001", symbol: "sh000001", stateKey: "sh000001", name: "上证指数", py: "szzs", kind: "index", tag: "指数" },
+{ mkt: "sz", code: "399001", symbol: "sz399001", stateKey: "sz399001", name: "深证成指", py: "szcz", kind: "index", tag: "指数" },
+{ mkt: "sz", code: "399006", symbol: "sz399006", stateKey: "sz399006", name: "创业板指", py: "cybz", kind: "index", tag: "指数" },
+{ mkt: "sh", code: "000688", symbol: "sh000688", stateKey: "sh000688", name: "科创50", py: "kc50", kind: "index", tag: "指数" },
+{ mkt: "bj", code: "899050", symbol: "bj899050", stateKey: "bj899050", name: "北证50", py: "bz50", kind: "index", tag: "指数" },
+{ mkt: "sh", code: "000300", symbol: "sh000300", stateKey: "sh000300", name: "沪深300", py: "hs300", kind: "index", tag: "指数" }
+];
+const ql = q.toLowerCase();
+const localHits = builtin.filter((b) => b.code.includes(ql) || b.name.toLowerCase().includes(ql) || b.py.includes(ql));
+try {
+const sbUrl = "https://smartbox.gtimg.cn/s3/?v=2&t=all&c=1&q=" + encodeURIComponent(q);
+const r = await fetchWithTimeout(sbUrl, { headers: { "User-Agent": BOARD_UA, "Referer": "https://gu.qq.com/" } }, 4500);
+if (!r.ok) throw new Error("smartbox_http_" + r.status);
+const txt = await r.text();
+const m = txt.match(/v_hint="([^"]*)"/);
+const seen = new Set(localHits.map((x) => x.symbol));
+const out = localHits.slice();
+if (m && m[1] && m[1] !== "N") {
+m[1].split("^").forEach((row) => {
+const p = row.split("~");
+if (p.length < 5) return;
+const mkt = String(p[0] || "").toLowerCase();
+const code = String(p[1] || "").trim();
+const rawType = String(p[4] || "").toUpperCase();
+if (!["sh", "sz", "bj"].includes(mkt) || !/^\d{6}$/.test(code)) return;
+if (!/^(GP|ETF|LOF|ZS)/.test(rawType)) return;
+const sym = mkt + code;
+if (seen.has(sym)) return;
+const isIdx = rawType === "ZS" || GuanChaoSymbols.isIndexKey(sym);
+if (isIdx && !GuanChaoSymbols.isIndexKey(sym)) return;
+seen.add(sym);
+const name = decodeSmartboxUnicode(p[2]).trim();
+const py = String(p[3] || "").toLowerCase();
+const tag = isIdx ? "指数" : /^ETF/.test(rawType) ? "ETF" : /^LOF/.test(rawType) ? "LOF" : code.startsWith("688") ? "科创" : code.startsWith("300") ? "创业" : /^(92|8|4)/.test(code) ? "北交" : "A股";
+out.push({ mkt, code, symbol: sym, stateKey: isIdx ? sym : code, name, py, kind: isIdx ? "index" : "stock", tag });
+});
+}
+return jsonResponse({ ok: true, items: out.slice(0, 16) }, 200, { "Cache-Control": "public, max-age=60" });
+} catch (err) {
+return jsonResponse({ ok: localHits.length > 0, items: localHits, error: String(err && err.message ? err.message : err) }, localHits.length ? 200 : 502);
+}
+}
+async function fetchSinaDailyBars(sym, count) {
+const n = Math.min(240, Math.max(20, Number(count) || 120));
+const u = `https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData?symbol=${encodeURIComponent(sym)}&scale=240&ma=no&datalen=${n}`;
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, "Referer": "https://finance.sina.com.cn/" } }, 5000);
+if (!r.ok) throw new Error("sina_kline_http_" + r.status);
+const rows = await r.json();
+if (!Array.isArray(rows)) return [];
+return rows.map((x) => ({
+d: String(x.day || "").slice(0, 10),
+o: +Number(x.open).toFixed(2),
+c: +Number(x.close).toFixed(2),
+h: +Number(x.high).toFixed(2),
+l: +Number(x.low).toFixed(2),
+v: Math.round(Number(x.volume) || 0)
+})).filter((b) => isIsoDate(b.d) && Number.isFinite(b.c) && b.c > 0);
+}
 async function eodFetchDaily(sym, count) {
 const adj = GuanChaoSymbols.klineAdjFor(sym, "qfq");
 const adjParam = adj === "none" ? "" : adj;
@@ -727,7 +809,13 @@ if (!r.ok) throw new Error("upstream_http_" + r.status);
 const j = await r.json();
 const node = j && j.data && j.data[sym];
 const rows = (node && (node[adjParam ? adjParam + "day" : "day"] || node.day)) || [];
-const bars = parseTencentKlineRows(rows).filter((b) => b && isIsoDate(b.d) && b.c > 0);
+let bars = parseTencentKlineRows(rows).filter((b) => b && isIsoDate(b.d) && b.c > 0);
+if (bars.length === 0 || (bars.length < 5 && /^bj899/.test(sym))) {
+try {
+const sb = await fetchSinaDailyBars(sym, count);
+if (sb.length > bars.length) bars = sb;
+} catch (_e) {}
+}
 if (!bars.length) throw new Error("empty_bars");
 return { adj, bars };
 }
@@ -1154,11 +1242,12 @@ writeLock: writeLockOn(env),
 assetsBound: Boolean(env && env.ASSETS),
 symbolResolver: GuanChaoSymbols.VERSION,
 podSchema: POD_SWING + "|" + POD_VALUE,
-endpoints: ["/api/health", "/api/quotes", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/deals", "/api/flashes"],
+endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
 }
 if (path === "/api/quotes") return handleQuotesProxy(url);
+if (path === "/api/search") return handleSearchProxy(url);
 if (path === "/api/portfolio") return handlePortfolioApi(request, url, env);
 if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);

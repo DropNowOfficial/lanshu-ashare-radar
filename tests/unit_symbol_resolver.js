@@ -26,7 +26,11 @@ eq(sse.name, "上证指数", "SSE display name");
 eq(S.resolveCanonicalSymbol("sh000300").kind, "index", "CSI300 is an index");
 eq(S.resolveCanonicalSymbol("sz399001").stateKey, "sz399001", "SZSE component state key");
 eq(S.resolveCanonicalSymbol("sz399006").emSecid, "0.399006", "ChiNext secid");
-eq(S.INDEX_KEYS.join(","), "sh000001,sz399001,sz399006,sh000300", "the four broad indices, in display order");
+eq(S.INDEX_KEYS.join(","), "sh000001,sz399001,sz399006,sh000688,bj899050,sh000300", "the six broad indices, in display order");
+eq(S.resolveCanonicalSymbol("sh000688").kind, "index", "STAR 50 is an index");
+eq(S.resolveCanonicalSymbol("sh000688").name, "科创50", "STAR 50 display name");
+eq(S.resolveCanonicalSymbol("bj899050").kind, "index", "BSE 50 is an index");
+eq(S.resolveCanonicalSymbol("899050").symbol, "bj899050", "bare 899050 resolves to BSE 50 index");
 ok(S.isIndexKey("sh000001") && !S.isIndexKey("000001") && !S.isIndexKey("sz000001"), "isIndexKey only accepts canonical index keys");
 
 // 2. 同码不同市场：sz000001 是平安银行个股，绝不能和指数混
