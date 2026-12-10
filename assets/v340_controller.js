@@ -93,6 +93,10 @@
     var p = (o.stock_bars && o.stock_bars[r]) || [];
     return { stock: i, bars: p, holding: v[r] || null, advisory: g[r] || null, plan: window.GuanChaoKernel.planFor(i, v[r] || null, g[r] || null) };
   }
+  /* 排雷页里局部变量占用了 p 这个名字，给它一个不会被遮住的入口 */
+  function planInputOf(code) {
+    return p(code);
+  }
   function v(t, e, a, n) {
     if (!t.length) return t;
     var o = t.slice().sort(function (t, e) {
@@ -412,10 +416,13 @@
         h = p && p.stocks && p.stocks.length ? p.stocks : v.watchlist || [];
       if (h.length) {
         var m = a.riskFocusCode || (u && u.selectedStock) || "",
+          offPool = /^\d{6}$/.test(String(m)) ? planInputOf(m) : null,
           f =
             h.find(function (t) {
               return t.code === m;
-            }) || h[0],
+            }) ||
+            (offPool && offPool.stock) ||
+            h[0],
           b = window.GuanChaoKernel.riskFor(f, g[f.code] || null, { fetch: !0 }),
           toneOf = function (lv) {
             return "SAFE" === lv ? "ok" : "CAUTION" === lv ? "warn" : "UNVERIFIED" === lv ? "neutral" : "danger";
@@ -663,8 +670,33 @@
     if (t) {
       var e = p();
       if (!e) return ((t.innerHTML = '<div class="muted" style="font-size:12px;">当前为宽基指数或退市对照样本，不适用个股整手波段加减仓计算。</div>'), void m(null));
-      ((t.innerHTML = b(e.plan, !0)), m(e));
+      ((t.innerHTML = railExtras(e) + b(e.plan, !0)), m(e));
     }
+  }
+  /* 右栏计划卡下面：两行决策签名（为什么是现在 / 哪个价作废）+ 一键六维排雷。文字全部来自内核。 */
+  function sigHtml(sig) {
+    if (!sig) return "";
+    return (
+      '<div class="gc-sig" data-sig-structure="' +
+      o(sig.structure) +
+      '"><p class="gc-sig-why"><b>为什么是现在</b>' +
+      o(sig.whyNow) +
+      '</p><p class="gc-sig-kill"><b>哪个价作废</b>' +
+      o(sig.invalidationLine || "底线未核验，先不动。") +
+      "</p>" +
+      (sig.headwindNote ? '<p class="gc-sig-news' + (sig.headwind ? " warn" : "") + '">' + o(sig.headwindNote) + "</p>" : "") +
+      "</div>"
+    );
+  }
+  function railExtras(e) {
+    var K = window.GuanChaoKernel,
+      sig = K && K.signatureFor ? K.signatureFor(e.stock, e.holding, { fetch: !0 }) : null;
+    return (
+      sigHtml(sig) +
+      '<button type="button" class="v330-qbtn gc-risk-here" data-risk-here="' +
+      o(e.stock.code) +
+      '">🛡 六维排雷：一键核对这只票的六类雷</button>'
+    );
   }
   function F(e, a) {
     if (t.LanShuApp) {
@@ -934,6 +966,13 @@
               d = s.getAttribute("data-jump-chart-mode");
             l && F(l, d);
           } else {
+            var rh = n.target.closest("[data-risk-here]");
+            if (rh) {
+              /* 个股图表里的直达：排的就是图上这只票（池外搜索来的也一样），不换去处、不绕持仓页 */
+              var st0 = t.LanShuApp && t.LanShuApp.getState ? t.LanShuApp.getState() : null,
+                rc = rh.getAttribute("data-risk-here") || (st0 && (st0.selectedStock || st0.activeCode)) || "";
+              return (/^\d{6}$/.test(rc) && (a.riskFocusCode = rc), t.LanShuApp && t.LanShuApp.switchView && t.LanShuApp.switchView("viewRisk"), void y());
+            }
             var c = n.target.closest("[data-jump-risk-code]");
             if (c) return ((a.riskFocusCode = c.getAttribute("data-jump-risk-code")), t.LanShuApp && t.LanShuApp.switchView && t.LanShuApp.switchView("viewRisk"), void y());
             var u = n.target.closest("[data-risk-filter]");

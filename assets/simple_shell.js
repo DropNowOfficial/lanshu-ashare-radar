@@ -145,6 +145,8 @@
       home: "viewChart",
       views: [
         { id: "viewChart", label: "图表" },
+        /* 排雷页的本体在「双舱持仓与风控」；这里是它在个股图表里的直达入口（alias），看的是图上这只票，不用绕去持仓页 */
+        { id: "viewRisk", label: "六维排雷", alias: true },
         { id: "viewQuantLab", label: "量化因子" },
         { id: "viewBacktest", label: "回测" },
         { id: "viewScreener", label: "全池扫描" },
@@ -162,12 +164,19 @@
       ],
     },
   ];
-  function destOf(viewId) {
+  /* 一个视图归哪个去处。排雷页在两个去处都有入口：从哪边进来就留在哪边（from），没有上下文时归它的本体。 */
+  function destOf(viewId, from) {
+    var home = null,
+      here = null;
     for (var i = 0; i < DESTINATIONS.length; i++) {
       var vs = DESTINATIONS[i].views;
-      for (var j = 0; j < vs.length; j++) if (vs[j].id === viewId) return DESTINATIONS[i].key;
+      for (var j = 0; j < vs.length; j++) {
+        if (vs[j].id !== viewId) continue;
+        if (DESTINATIONS[i].key === from) here = from;
+        if (!vs[j].alias && home === null) home = DESTINATIONS[i].key;
+      }
     }
-    return null;
+    return here || home;
   }
 
   var core = {
@@ -579,7 +588,7 @@
    * 原有的 .c-tab 按钮原样留在 #centerTabs 里（主程序按它们切视图、切高亮），这里只做三件事：
    * 给每个按钮标上它属于哪个去处（样式据此只显示当前去处的那几个）、换成短名字、在顶栏放三个去处按钮。 */
   function activeView() {
-    var t = doc.querySelector("#centerTabs .c-tab.active");
+    var t = doc.querySelector("#centerTabs .c-tab.active[data-view]");
     return t ? t.getAttribute("data-view") : null;
   }
   function goView(id) {
@@ -598,7 +607,9 @@
   api.goView = goView;
   function syncDest() {
     var v = activeView();
-    var key = destOf(v) || "chart";
+    var key = destOf(v, html.getAttribute("data-gc-dest")) || "chart";
+    var al = doc.querySelectorAll("#centerTabs .c-tab[data-view-alias]");
+    for (var k = 0; k < al.length; k++) setClass(al[k], "active", al[k].getAttribute("data-view-alias") === v && al[k].getAttribute("data-dest") === key);
     if (html.getAttribute("data-gc-dest") !== key) {
       html.setAttribute("data-gc-dest", key);
       try {
@@ -619,6 +630,11 @@
     if (!tabs || !bar || (nav && nav.firstChild)) return;
     DESTINATIONS.forEach(function (d) {
       d.views.forEach(function (v) {
+        if (v.alias) {
+          // 直达入口：不带 data-view（主程序只认本体那颗），点击由 v340_controller 的 data-risk-here 接管
+          tabs.appendChild(el("button", { type: "button", class: "c-tab", "data-dest": d.key, "data-view-alias": v.id, "data-risk-here": "" }, v.label));
+          return;
+        }
         var t = tabs.querySelector('.c-tab[data-view="' + v.id + '"]');
         if (!t) return;
         t.setAttribute("data-dest", d.key);
@@ -740,6 +756,8 @@
     }
     if (!t || !t.closest) return t;
     if (selector === "#chartModeGroup" && !html.classList.contains("gc-tools-open")) return $("gcQuickBar") || t;
+    /* 目标收在折叠抽屉里（比如右栏「九因子评分」）：先把抽屉打开，否则高亮的是一块看不见的地方，也滚不到它 */
+    for (var det = t.closest("details"); det; det = det.parentElement && det.parentElement.closest ? det.parentElement.closest("details") : null) if (!det.open && det !== t) det.open = true;
     if (t.closest(".ch-tools")) setClass(html, "gc-tools-open", true);
     else if (t.closest(".top-controls")) {
       setClass(html, "gc-topctl-open", true);

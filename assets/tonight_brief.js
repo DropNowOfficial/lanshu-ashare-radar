@@ -124,7 +124,13 @@
       permitted: permitted,
       permitNote: permitted ? "" : "这个账本没开这个板块的交易权限：只看不下单。" + (/^68[89]/.test(code) ? "同方向可以用 588200 科创芯片ETF / 512480 半导体ETF。" : ""),
       value: null,
+      /* 两行决策签名（为什么是现在 / 哪个价作废）：和上面的价位是同一次决策，文字由内核给；价值舱不走波段签名 */
+      sig: null,
     };
+    if (pod !== "VALUE_CRISIS" && G.signatureFor) {
+      var sg = G.signatureFor(stock, holding || null);
+      if (sg) card.sig = { structure: sg.structure, whyNow: sg.whyNow, invalidationLine: sg.invalidationLine || "", headwindNote: sg.headwindNote || "", headwind: !!sg.headwind };
+    }
     if (pod === "VALUE_CRISIS") {
       // 价值舱不走波段剧本：不设价格止损，卖出只看契约卡上的证伪条件。亏了的波段仓不能改标成价值舱。
       var c = ctx.summary && ctx.summary.contracts ? ctx.summary.contracts[code] : null;

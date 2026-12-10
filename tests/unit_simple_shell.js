@@ -120,8 +120,11 @@ eq(core.pushRecent(["a"], "", 8), ["a"], "空代码不记");
   const tabs = Array.from(html.matchAll(/class="c-tab[^"]*" data-view="(view\w+)"/g)).map((m) => m[1]);
   ok(panels.length === 12 && panels.indexOf("viewBrief") >= 0, "页面上有 12 个视图面板，含今晚简报：" + panels.length);
   eq(tabs.slice().sort(), panels.slice().sort(), "每个面板都有自己的标签按钮（主程序靠它切视图）");
-  const all = D.reduce((acc, d) => acc.concat(d.views.map((v) => v.id)), []);
-  eq(all.slice().sort(), panels.slice().sort(), "每个面板恰好归入一个去处：没有孤儿，也没有重复");
+  const all = D.reduce((acc, d) => acc.concat(d.views.filter((v) => !v.alias).map((v) => v.id)), []);
+  eq(all.slice().sort(), panels.slice().sort(), "每个面板恰好有一个本体去处：没有孤儿，也没有重复");
+  // V10.2：直达入口（alias）只能指向别的去处里已有的面板，而且全站只有排雷页这一个
+  const aliases = D.reduce((acc, d) => acc.concat(d.views.filter((v) => v.alias).map((v) => d.key + ":" + v.id)), []);
+  eq(aliases, ["chart:viewRisk"], "唯一的直达入口：个股图表里的六维排雷");
   ok(D.every((d) => d.views[0].id === d.home && d.views.every((v) => v.label && v.label.length <= 6)), "首页排第一；每个分区有短名字");
   ok(core.destOf("viewStress") === "risk" && core.destOf("viewV10") === "risk" && core.destOf("viewRisk") === "risk", "压力推演 / 账户与双舱 / 风险排雷 → 双舱持仓与风控");
   ok(core.destOf("viewQuantLab") === "chart" && core.destOf("viewBacktest") === "chart" && core.destOf("viewScreener") === "chart", "量化因子 / 回测 / 全池扫描 → 个股图表");

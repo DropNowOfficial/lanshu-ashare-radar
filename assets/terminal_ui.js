@@ -2271,6 +2271,16 @@
           })(h, u, p, n, f),
       GCC.emitRendered({ mode: s.chartMode, code: n.code, isIndex: n.isIndex }));
   }
+  /* 全池扫描每只票下面那两行：为什么是现在 / 哪个价作废。文字只来自内核，这里不拼任何价位。 */
+  function screenerSigRow(stk) {
+    const K = window.GuanChaoKernel;
+    if (!K || !K.signatureFor || !stk || "688121" === stk.code) return "";
+    const hold = (s.holdings || []).find((h) => h && h.code === stk.code && Number(h.shares) > 0) || null,
+      sig = K.signatureFor(stk, hold);
+    if (!sig) return "";
+    const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    return `<tr class="gc-sig-row" data-jump="${stk.code}"><td colspan="10"><div class="gc-sig sm" data-sig-structure="${esc(sig.structure)}"><p class="gc-sig-why"><b>为什么是现在</b>${esc(sig.whyNow)}</p><p class="gc-sig-kill"><b>哪个价作废</b>${esc(sig.invalidationLine || "底线未核验，先不动。")}</p></div></td></tr>`;
+  }
   function C(e) {
     const t = new Set(e.stocks.map((e) => e.sw_industry));
     document.getElementById("screenerTitle").textContent = `全市场跨 ${t.size} 申万一级行业 ${e.stocks.length} 股波段扫描矩阵（实时联动行情、Wilder RSI14 与九因子评分）`;
@@ -2298,54 +2308,14 @@
           const t = e.qScore >= 75 ? "celadon" : e.qScore >= 52 ? "ochre" : "cinnabar",
             n = null === e.rsi14 ? "muted" : e.rsi14 >= 75 ? "cinnabar" : e.rsi14 >= 42 && e.rsi14 <= 65 ? "celadon" : "",
             s = e.fpFlags && e.fpFlags[0] ? e.fpFlags[0].text : "";
-          return `<tr data-jump="${e.code}">\n        <td><strong>${e.name}</strong> <span class="num muted">${e.code}</span><div class="muted" style="font-size:12px;">${e.sw_industry} · ${e.sector.split("-")[1] || e.sector}</div></td>\n        <td class="r num"><strong>${l(e.px)}</strong></td>\n        <td class="r num ${m(e.ret1)}">${c(e.ret1)}</td>\n        <td class="r num">${c(e.simBias, 1)}</td>\n        <td class="r num ${n}"><strong>${null !== e.rsi14 ? l(e.rsi14, 1) : "--"}</strong></td>\n        <td class="r num muted">${c(e.simMinDd3, 1)}</td>\n        <td class="r num ${m(e.rs20_pct)}">${c(e.rs20_pct, 1)}</td>\n        <td class="r num"><strong class="${t}">${e.qScore}</strong></td>\n        <td class="r num muted">${e.pe > 0 ? l(e.pe, 1) + "x" : "亏损"} / ${l(e.div_yield, 1)}%</td>\n        <td><span class="${e.allSix ? "celadon" : "trap" === e.simCat ? "cinnabar" : "ochre"}" style="font-weight:600;">${e.simLabel}</span> <span class="muted" style="font-size:12px;">${s}</span></td>\n      </tr>`;
+          return `<tr data-jump="${e.code}">\n        <td><strong>${e.name}</strong> <span class="num muted">${e.code}</span><div class="muted" style="font-size:12px;">${e.sw_industry} · ${e.sector.split("-")[1] || e.sector}</div></td>\n        <td class="r num"><strong>${l(e.px)}</strong></td>\n        <td class="r num ${m(e.ret1)}">${c(e.ret1)}</td>\n        <td class="r num">${c(e.simBias, 1)}</td>\n        <td class="r num ${n}"><strong>${null !== e.rsi14 ? l(e.rsi14, 1) : "--"}</strong></td>\n        <td class="r num muted">${c(e.simMinDd3, 1)}</td>\n        <td class="r num ${m(e.rs20_pct)}">${c(e.rs20_pct, 1)}</td>\n        <td class="r num"><strong class="${t}">${e.qScore}</strong></td>\n        <td class="r num muted">${e.pe > 0 ? l(e.pe, 1) + "x" : "亏损"} / ${l(e.div_yield, 1)}%</td>\n        <td><span class="${e.allSix ? "celadon" : "trap" === e.simCat ? "cinnabar" : "ochre"}" style="font-weight:600;">${e.simLabel}</span> <span class="muted" style="font-size:12px;">${s}</span></td>\n      </tr>${screenerSigRow(e)}`;
         })
         .join("")));
   }
   function _() {
-    const e = document.getElementById("equityCanvas");
-    if (!e || "viewBacktest" !== s.activeView || s.elderMode) return;
-    const t = s.data.backtest_34,
-      n = t.equity_dates,
-      a = t.equity_curves,
-      o = e.parentElement.getBoundingClientRect(),
-      i = window.devicePixelRatio || 1,
-      l = Math.max(260, o.width),
-      r = Math.max(180, o.height);
-    ((e.width = Math.round(l * i)), (e.height = Math.round(r * i)));
-    const c = e.getContext("2d");
-    c.scale(i, i);
-    const d = getComputedStyle(document.documentElement),
-      m = l - 10 - 46,
-      u = r - 12 - 20,
-      p = (e) => 10 + (e / (n.length - 1)) * m,
-      g = (e) => 12 + (1 - (e - 0.68) / (1.09 - 0.68)) * u,
-      h = OOS_START ? n.findIndex((e) => e >= OOS_START) : -1;
-    if (h >= 0) {
-      const e = p(h);
-      ((c.fillStyle = d.getPropertyValue("--recess").trim()), c.fillRect(e, 12, l - 46 - e, u));
-    }
-    const v = (e, t, n, s) => {
-      (c.save(),
-        (c.strokeStyle = t),
-        (c.lineWidth = n),
-        s && c.setLineDash(s),
-        c.beginPath(),
-        e.forEach((e, t) => {
-          const n = p(t),
-            s = g(e);
-          0 === t ? c.moveTo(n, s) : c.lineTo(n, s);
-        }),
-        c.stroke(),
-        c.restore());
-    };
-    (v(a.rule_c, d.getPropertyValue("--cinnabar").trim(), 1.2, null),
-      v(a.rule_b, d.getPropertyValue("--ochre").trim(), 1.2, null),
-      v(a.sse, d.getPropertyValue("--ink").trim(), 1.3, [4, 3]),
-      v(a.rule_a, d.getPropertyValue("--celadon").trim(), 2.2, null),
-      (c.fillStyle = d.getPropertyValue("--ink-3").trim()),
-      (c.font = '12px "JetBrains Mono", Consolas, monospace'),
-      [0.75, 0.9, 1, 1.05].forEach((e) => c.fillText(`${e >= 1 ? "+" : ""}${(100 * (e - 1)).toFixed(0)}%`, l - 46 + 5, g(e) + 3)));
+    /* 净值曲线与单股回放都交给 backtest_view.js：坐标按数据自己定，不再写死 */
+    if ("viewBacktest" !== s.activeView || s.elderMode) return;
+    window.GuanChaoBacktest && window.GuanChaoBacktest.render && window.GuanChaoBacktest.render();
   }
   function renderSimDrawer(e) {
     const box = document.getElementById("simTradeDrawer");
@@ -3027,7 +2997,7 @@
       isIdxKey(e) || ((s.selectedStock = e), s.tickFetchedSet.delete(e), s.feedOnline && ensureTickDetailLoaded(e)),
       (s.hoverPos = null),
       (s.viewRightOffset = 0),
-      q("viewChart"),
+      q(window.GuanChaoBacktest && window.GuanChaoBacktest.sticky && window.GuanChaoBacktest.sticky() && !isIdxKey(e) ? "viewBacktest" : "viewChart"),
       T(e),
       "minute" === s.chartMode &&
         window.LanShuFeed &&

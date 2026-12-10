@@ -28,9 +28,11 @@
 | 板块题材 `viewThemes` | 实时板块涨幅 / 资金、拥挤度（点开才算）、行业 ETF 收敛雷达 | `/api/boards`、`/api/boards/crowding` | 「板块接口没接上 · 未核验」，不放旧榜单 | `tests/e2e/themes_live.js`、`tests/unit_theme_board.js` |
 | 外盘与情绪 `viewMacroAuction` | 唯一一个情绪温度、四条传导链、竞价实战台、昨涨停溢价计、龙虎榜 | `/api/market-pulse`、`/api/global`、`/api/deals` | 「非竞价时段 · 最近快照截至 HH:MM:SS」 | `tests/e2e/auction_desk.js`、`tests/unit_auction_desk.js`、`tests/unit_market_page.js`、`tests/unit_worker_pulse.js` |
 | 量化因子 `viewQuantLab` | 三步向导：选一只票 → 看五盏灯 → 得到一句大白话结论 | 已收盘日线（页面内计算） | 日线不够 →「数据不够，先不下结论」 | `tests/e2e/quant_lab.js`、`tests/unit_quant_lab.js` |
+| 自建因子工坊（量化因子页内 `#gcForge`） | 写公式（白名单语法树，零 eval）→ 试算 → 保存；6 个带讲解的模板；JSON 导入导出；内置 + 模板 + 自建的样本外体检榜（预测准星 / 扣费后真钱 / 近期状态三句话 + 红黄绿灯） | 已收盘日线；自建清单存 `factors:<账户>`（云端）与本机 | 公式过不了白名单 → 写明原因不计算；样本不够或缺列 →「未核验」；云端不通 → 存本机 | `tests/unit_factor_forge.js`、`tests/unit_worker_v102.js`、`tests/e2e/v102_flow.js` |
+| 两行决策签名（简报卡片 / 图表右栏 / 全池扫描 / 因子命中行） | 「为什么是现在」（结构 + 追买风险预算）与「哪个价作废」 | `assets/decision_kernel.js` 的同一次决策；取到 `/api/catalyst` 时带消息面逆风 | 价位未核验 → 不写任何价格；快讯没取到 →「消息面未核验」 | `tests/unit_signature.js`、`tests/e2e/v102_flow.js` |
 | 快讯研判 `viewNews` | 实时电报 + 对持仓的影响判断 | `/api/flashes` | 「快讯没接上（未核验）。这里不放旧存档」 | `tests/e2e/brief_flow.js`、`tests/stress_test_v300.js` |
 | 全池扫描 `viewScreener` | 全池打分、可按生命周期和排雷结果筛 | 内置日线 + 实时行情 | 标注内置日线截止日 | `tests/stress_test_v340.js` |
-| 回测 `viewBacktest` | 样本内 / 样本外分段回测 | 内置日线 | 样本外起点由数据集自己给出 | `tests/stress_test_v340.js` |
+| 回测 `viewBacktest` | 顶部开关：当前个股历史波段回放（内核规则逐日重放，T+1、来回 0.30%）/ 全池组合总回测（样本内 / 样本外分段）；自适应坐标净值曲线、图例、十字线读数、一分钟看懂 | 已收盘日线（单股）；内置日线（组合） | 少于 41 根已收盘日线 →「未核验」不回放；样本外起点由数据集自己给出 | `tests/unit_signature.js`、`tests/e2e/v102_flow.js`、`tests/stress_test_v340.js` |
 | 压力推演 `viewStress` | 历史极端行情回放、价值锚、金字塔协议 | 压力回放引擎 | — | `tests/stress_test_v400.js`、`tests/unit_conditional_order_planner.js` |
 
 ## 2. 跨页面的能力

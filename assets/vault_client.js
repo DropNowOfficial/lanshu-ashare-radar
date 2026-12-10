@@ -149,6 +149,10 @@
       storage.remove(PIN_KEY);
       clearCaches();
       DEVICE_TRACE_KEYS.forEach((k) => storage.remove(k));
+      storage
+        .keys()
+        .filter((k) => k.indexOf("guanchao_factors_v1_") === 0)
+        .forEach((k) => storage.remove(k));
       epoch += 1;
       status = lockKnown ? "LOCKED" : "OPEN";
       emit();
@@ -196,6 +200,64 @@
       return { ok: true, record: res.json, stale };
     }
 
+    /* ---- 自建因子：每个账户一份，和账本分开存（云端键 factors:<账户>，本机键 guanchao_factors_v1_<账户>）。
+       先落本机再同步云端：云端不通、没部署、被口令锁住时，自己写的公式也不会丢。 ---- */
+    const FACTOR_PREFIX = "guanchao_factors_v1_";
+    function readFactorCache(key) {
+      try {
+        const j = JSON.parse(storage.get(FACTOR_PREFIX + sanitizeKey(key)) || "null");
+        return j && Array.isArray(j.factors) ? j : null;
+      } catch (_e) {
+        return null;
+      }
+    }
+    function writeFactorCache(key, rec) {
+      const k = sanitizeKey(key);
+      if (!k || !rec || !Array.isArray(rec.factors)) return;
+      try {
+        storage.set(FACTOR_PREFIX + k, JSON.stringify({ rev: Number(rec.rev) || 0, updatedAt: rec.updatedAt || "", dirty: Boolean(rec.dirty), factors: rec.factors }));
+      } catch (_e) {}
+    }
+    const factorPath = (t) => "/api/factors?account=" + encodeURIComponent(t.account);
+    async function loadFactors(t) {
+      if (!isCurrent(t)) return { ok: false, stale: true };
+      const local = readFactorCache(t.account);
+      const res = await call(factorPath(t), { method: "GET" }, { interactive: false });
+      if (!isCurrent(t)) return { ok: false, stale: true };
+      if (!res.ok || !res.json || !Array.isArray(res.json.factors)) return { ok: true, source: "local", synced: false, locked: Boolean(res.locked), rev: local ? local.rev : 0, factors: local ? local.factors : [] };
+      // 本机有还没同步上去的改动：以本机为准，等下一次保存带上云端的版本号
+      if (local && local.dirty) {
+        writeFactorCache(t.account, { rev: res.json.rev, dirty: true, factors: local.factors });
+        return { ok: true, source: "local", synced: false, rev: Number(res.json.rev) || 0, factors: local.factors };
+      }
+      writeFactorCache(t.account, { rev: res.json.rev, updatedAt: res.json.updatedAt, factors: res.json.factors });
+      return { ok: true, source: "cloud", synced: true, rev: Number(res.json.rev) || 0, factors: res.json.factors };
+    }
+    async function saveFactors(t, factors) {
+      if (!isCurrent(t)) return { ok: false, stale: true };
+      if (!Array.isArray(factors)) return { ok: false, error: "invalid_factors" };
+      const local = readFactorCache(t.account);
+      let baseRev = local ? Number(local.rev) || 0 : 0;
+      writeFactorCache(t.account, { rev: baseRev, dirty: true, factors });
+      const put = (rev, list) => call(factorPath(t), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ baseRev: rev, factors: list }) }, { interactive: false });
+      let res = await put(baseRev, factors);
+      if (res.status === 412) {
+        // 别的设备先改过：不覆盖它。取回云端那份，把本机没有的并进来再写一次（只重试一次；宁可多留一个，不丢别人刚建的）
+        const cur = await call(factorPath(t), { method: "GET" }, { interactive: false });
+        if (cur.ok && cur.json && Array.isArray(cur.json.factors)) {
+          const have = {};
+          factors.forEach((f) => (have[f.id] = true));
+          const merged = factors.concat(cur.json.factors.filter((f) => f && !have[f.id])).slice(0, 24);
+          if (isCurrent(t)) writeFactorCache(t.account, { rev: cur.json.rev, dirty: true, factors: merged });
+          res = await put(Number(cur.json.rev) || 0, merged);
+        }
+      }
+      if (!isCurrent(t)) return { ok: false, stale: true, savedLocal: true };
+      if (!res.ok || !res.json || !Array.isArray(res.json.factors)) return { ok: false, savedLocal: true, locked: Boolean(res.locked), error: res.error || "bad_payload", status: res.status };
+      writeFactorCache(t.account, { rev: res.json.rev, updatedAt: res.json.updatedAt, factors: res.json.factors });
+      return { ok: true, synced: true, rev: Number(res.json.rev) || 0, factors: res.json.factors };
+    }
+
     function takeRegistry(j) {
       if (!j || !Array.isArray(j.users)) return;
       users = j.users.slice();
@@ -226,6 +288,9 @@
       switchTo,
       loadLedger,
       saveLedger,
+      loadFactors,
+      saveFactors,
+      readFactorCache,
       listUsers: (opts) => usersCall({ method: "GET" }, opts),
       createUser: (fields) => usersCall(post(Object.assign({ op: "create" }, fields))),
       updateUser: (key, fields) => usersCall(post(Object.assign({ op: "update", key }, fields))),

@@ -392,9 +392,20 @@
 <li><button type="button" data-lab-step="2"><b>② 看灯</b><span>扣费后净胜率 · 防过拟合</span></button></li>
 <li><button type="button" data-lab-step="3"><b>③ 进图表定止损</b><span>点今日命中的股票</span></button></li>
 </ol>
+<details class="gc-md-card gc-md-fold gc-teach" id="gcLabTeach"><summary>一分钟看懂这一页</summary>
+<ol>
+<li><b>这一页在回答什么：</b>「这种买法，过去照着做到底赚不赚？」不是预测明天，是把一套条件放回历史里数一数。</li>
+<li><b>① 选战法：</b>每个战法就是几条条件（比如「跌到箱体下沿」加「有资金在接」）。点一个，下面的统计跟着变。</li>
+<li><b>② 看灯：</b>绿灯 = 扣完 0.30% 来回费用、去掉扎堆的重复样本、再扣掉「多试几次总能碰对」的水分之后，仍然站得住；黄灯只观察；红灯别用。</li>
+<li><b>③ 进图表定止损：</b>名单只说明「现在满足这几条」。买不买、买多少、哪里认错，看每只票下面那两行：为什么是现在、哪个价作废。</li>
+<li><b>想自己动手：</b>往下翻到「自建因子工坊」，写一条公式，样本外会告诉你它是真有用还是凑出来的。</li>
+</ol>
+<p><button type="button" class="gc-md-mini" data-forge-jump>去自建因子工坊 ↓</button></p>
+</details>
 <section class="gc-md-card" id="gcLabPick" aria-label="第一步：选战法"></section>
 <section class="gc-md-card" id="gcLabLight" aria-label="第二步：看灯"></section>
 <section class="gc-md-card" id="gcLabHits" aria-label="第三步：今日命中，进图表定止损"></section>
+<section class="gc-md-card" id="gcForge" aria-label="自建因子工坊"></section>
 <details class="gc-md-card gc-md-fold" id="gcLabFactors"><summary>单只股票的十项体检（一项一句大白话）</summary><div id="gcLabFactorBox"></div></details>
 <details class="gc-md-card gc-md-fold" id="gcLabAnalogs"><summary>历史上长得像的时候，后来怎么走</summary><div id="gcLabAnalogBox"></div></details>
 <details class="gc-md-card gc-md-fold" id="gcLabFormula"><summary>公式与开源出处（想核对数学的人看）</summary><div id="gcLabFormulaBox"></div></details>
@@ -479,12 +490,35 @@
 </div>
 <div class="view-panel" id="viewBacktest">
 <div class="scroll-view">
+<div class="bt-mode" id="btMode" role="tablist" aria-label="回测口径">
+<button type="button" class="bt-mode-btn active" data-bt-mode="stock" role="tab" aria-selected="true">当前个股历史波段回放（随左侧/搜索选股实时联动）</button>
+<button type="button" class="bt-mode-btn" data-bt-mode="pool" role="tab" aria-selected="false">全池 58 股组合总回测</button>
+</div>
+<p class="bt-headline" id="btHeadline">正在回放……</p>
+<details class="gc-md-card gc-md-fold gc-teach" id="btTeach"><summary>一分钟看懂这张图</summary>
+<ol>
+<li><b>它在回答什么：</b>如果过去每一次都老老实实照规则做，账户会变成什么样。0% 那条实线是「没赚没亏」，线在上面是赚、在下面是亏。</li>
+<li><b>凭什么可信一点：</b>每天收盘后只用当天及以前的日线做决定，第二天开盘才成交（A 股 T+1），每笔来回扣 0.30% 的手续费和滑点。不偷看明天，不算免费成交。</li>
+<li><b>灰色阴影：</b>看组合时是「冻结样本外」——规则定死之后才发生的行情，等于没见过答案的考试；看单只股票时是「手里有货」的日子。</li>
+<li><b>怎么用：</b>别只看终点。先看中途最深的那个坑（最大回撤）自己扛不扛得住；交易少于 15 笔时胜率只是参考；过去赚钱不保证以后赚钱，它只告诉你这套规则的脾气。</li>
+</ol>
+</details>
 <div class="split-2">
 <div class="sub-card">
-<div class="sec-title"><span>零未来函数净值曲线（09-07 冻结样本外验证）</span><span class="num celadon">箱体低吸 +3.74% vs 上证 -11.84%</span></div>
+<div class="sec-title"><span id="btCurveTitle">净值曲线</span><span class="num celadon" id="btCurveTag"></span></div>
+<div class="bt-legend" id="btLegend"></div>
 <div class="eq-box"><canvas id="equityCanvas"></canvas></div>
+<div class="bt-readout" id="btReadout" aria-live="polite"></div>
+<p class="bt-callout" id="btCallout"></p>
 </div>
-<div class="sub-card">
+<div class="sub-card" id="btStockSide">
+<div class="sec-title"><span>这只票照规则做的结果（T+1 · 来回 0.30%）</span></div>
+<table class="data-table bt-kv">
+<tbody id="btStockStats"></tbody>
+</table>
+<p class="bt-callout" id="btStockNote"></p>
+</div>
+<div class="sub-card" id="btPoolSide" hidden>
 <div class="sec-title"><span>分层回测核心指标（双边成本 0.30% · T+1）</span></div>
 <table class="data-table">
 <thead><tr><th>策略分段</th><th class="r">笔数</th><th class="r">胜率</th><th class="r">最差单笔</th><th class="r">最大回撤</th></tr></thead>
@@ -492,7 +526,16 @@
 </table>
 </div>
 </div>
-<div class="sub-card">
+<div class="sub-card" id="btStockTradesCard">
+<div class="sec-title"><span id="btStockTradesTitle">逐笔回放</span></div>
+<div class="bt-scroll">
+<table class="data-table bt-trades">
+<thead><tr><th>信号日（收盘）</th><th>买入日（次日开盘）</th><th class="r">买入价</th><th class="r">当时止损</th><th>卖出</th><th class="r">净收益</th><th>为什么卖</th></tr></thead>
+<tbody id="btStockTrades"></tbody>
+</table>
+</div>
+</div>
+<div class="sub-card" id="btPoolTrades" hidden>
 <div class="sec-title"><span>22 笔历史撮合交割明细（点击跳转图表回放买卖锚点）</span></div>
 <table class="data-table">
 <thead><tr><th>标的</th><th>信号日</th><th>开盘入场</th><th>卖出日</th><th class="r">天数</th><th class="r">净收益</th><th>退出原因</th></tr></thead>
@@ -732,7 +775,9 @@
 <script src="assets/vault_client.js"></script>
 <script src="assets/macro_auction_engine.js"></script>
 <script src="assets/swing_quant_engine.js"></script>
+<script src="assets/factor_forge.js"></script>
 <script src="assets/decision_kernel.js"></script>
+<script src="assets/backtest_view.js"></script>
 <script src="assets/plan_cadence.js"></script>
 <script src="assets/market_desk.js"></script>
 <script src="assets/quant_lab.js"></script>
