@@ -1625,26 +1625,34 @@
    * 溢价率 = 上一交易日涨停的票今天涨跌幅的平均；闷杀率 = 上一交易日炸板的票今天跌 5% 以上的占比。
    * 行情覆盖不到一半、或不足 3 只：不出数。 */
   var PREMIUM = { MIN_COVERED: 3, MIN_SHARE: 0.5, KILL_PCT: -5 };
-  function cohortRead(cohort, quotes) {
+  function cohortRead(cohort, quotes, cohortDate) {
     var list = Array.isArray(cohort) ? cohort : [];
     var pcts = [];
     var promoted = 0;
+    var sameDay = 0;
+    var ymd = cohortDate ? cohortDate.replace(/-/g, "") : "";
     list.forEach(function (m) {
       var q = m && quotes ? quotes[String(m.code)] : null;
       var p = q ? num(q.pct) : null;
       if (p === null) return;
+      if (ymd && typeof q.time === "string" && /^\d{8}/.test(q.time) && q.time.slice(0, 8) <= ymd) {
+        sameDay += 1;
+        return;
+      }
       pcts.push(p);
       var lim = num(q.limitPct);
       if (lim === null) lim = (limitPct(m.code, m.name) || 0.1) * 100;
       if (p >= lim - 0.15) promoted += 1;
     });
     var enough = pcts.length >= PREMIUM.MIN_COVERED && pcts.length / list.length >= PREMIUM.MIN_SHARE;
-    return { count: list.length, covered: pcts.length, pcts: pcts, promoted: promoted, enough: enough, note: enough ? "" : list.length ? "只取到 " + pcts.length + "/" + list.length + " 只的行情，不出数。" : "上一交易日的名单没有取到。" };
+    var note = enough ? "" : !list.length ? "上一交易日的名单没有取到。" : sameDay > 0 && !pcts.length ? "行情时间还停在 " + cohortDate + "，下一个交易日还没有开盘，不出数。" : "只取到 " + pcts.length + "/" + list.length + " 只的行情，不出数。";
+    return { count: list.length, covered: pcts.length, pcts: pcts, promoted: promoted, enough: enough, note: note };
   }
   function premiumMeter(input) {
     input = input || {};
-    var zt = cohortRead(input.ztCohort, input.quotes);
-    var zb = cohortRead(input.zbCohort, input.quotes);
+    var cd = isDate(input.cohortDate) ? input.cohortDate : "";
+    var zt = cohortRead(input.ztCohort, input.quotes, cd);
+    var zb = cohortRead(input.zbCohort, input.quotes, cd);
     var mean = function (arr) {
       return arr.reduce(function (s, v) { return s + v; }, 0) / arr.length;
     };

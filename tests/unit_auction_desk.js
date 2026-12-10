@@ -185,6 +185,14 @@ const FLASH = [
   const thin = core.premiumMeter({ cohortDate: "2026-12-10", ztCohort: zt, zbCohort: zb, quotes: { "600001": { pct: 10 } }, asOf: "x" });
   ok(thin.zt.premiumPct === null && /1\/6/.test(thin.zt.note), "one quote out of six is not a market reading");
   ok(core.premiumMeter(null).status === "UNVERIFIED", "no input → unverified");
+  // 行情时间还停在名单当天（周末、节假日、还没开盘）：那是涨停当天自己的涨幅，不是“今天的表现”
+  const sameDay = {};
+  Object.keys(quotes).forEach((k) => (sameDay[k] = Object.assign({ time: "20261210150003" }, quotes[k])));
+  const wk = core.premiumMeter({ cohortDate: "2026-12-10", ztCohort: zt, zbCohort: zb, quotes: sameDay, asOf: "x" });
+  ok(wk.status === "UNVERIFIED" && wk.zt.premiumPct === null && wk.zt.covered === 0 && /2026-12-10/.test(wk.zt.note) && /还没有/.test(wk.zt.note), "quotes still stamped on the cohort day are not read as today's premium: " + wk.zt.note);
+  const nextDay = {};
+  Object.keys(quotes).forEach((k) => (nextDay[k] = Object.assign({ time: "20261211094500" }, quotes[k])));
+  ok(core.premiumMeter({ cohortDate: "2026-12-10", ztCohort: zt, zbCohort: zb, quotes: nextDay, asOf: "x" }).zt.premiumPct === 3.6, "quotes stamped on a later day count");
 }
 
 // ---------- 6. 唯一的情绪温度 ----------
