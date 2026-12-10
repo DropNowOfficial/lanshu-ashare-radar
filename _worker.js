@@ -889,8 +889,8 @@ const items = rows.filter((x) => x && x.name).map((x) => {
 const ratio = sinaNum(x.avg_changeratio);
 // avg_changeratio 是小数比例（0.0123 = 1.23%）；换算后超过 ±25% 说明口径不符，宁可留空
 const pct = ratio === null || Math.abs(ratio * 100) > 25 ? null : Math.round(ratio * 1e6) / 1e4;
-const amt = sinaNum(x.turnover);
-return { code: String(x.category || x.name), name: String(x.name), pct, mainNetInflow: null, netInflow: sinaNum(x.netamount), amount: amt !== null && amt >= 0 ? amt : null, turnover: null };
+// turnover 线上实测数量级像换手率而不是成交额（金融行业 26、陶瓷行业 240），单位无从证实，不展示
+return { code: String(x.category || x.name), name: String(x.name), pct, mainNetInflow: null, netInflow: sinaNum(x.netamount), amount: null, turnover: null };
 });
 return { items, source: "sina_moneyflow", flowLabel: "资金净流入（新浪口径）" };
 }
