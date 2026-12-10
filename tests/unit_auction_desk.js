@@ -90,6 +90,12 @@ const Q = (o) => Object.assign({ code: "688981", name: "中芯国际", prevClose
   // 小幅变化不报
   const r6 = core.auctionRead({ quote: Q(Object.assign({ timeRaw: "20261211092030" }, book(107, 7000, 7000, 900))), nowMs: at("09:20:32"), trail });
   ok(r6.cancelTrap === null, "a one-point drift with 40% fewer bids is not called a trap");
+  // 价格掉了很多，但买方挂单只少了三成：是卖盘压下来的，不是买单撤了 —— 不叫撤单陷阱
+  const peakUb = Math.max.apply(null, trail.map((x) => x.ub));
+  const r7 = core.auctionRead({ quote: Q(Object.assign({ timeRaw: "20261211092030" }, book(101.2, 6500, Math.round(peakUb * 0.7), 5200))), nowMs: at("09:20:32"), trail });
+  ok(r7.cancelTrap === null && r7.trapChecked === true, "gap collapsed but only 30% of the bids left → not a pulled-bids trap (checked, none found)");
+  const r8 = core.auctionRead({ quote: Q(Object.assign({ timeRaw: "20261211092030" }, book(101.2, 6500, Math.round(peakUb * 0.5), 5200))), nowMs: at("09:20:32"), trail });
+  ok(r8.cancelTrap && r8.cancelTrap.kind === "PULLED_BIDS", "exactly half of the bids gone is the boundary: it is a trap");
 
   // 2c. 行情时间不在竞价窗口里（行情停在昨天）：不当成今天的竞价
   const stale = core.auctionRead({ quote: Q(Object.assign({ timeRaw: "20261210150003", price: 100 }, book(106, 5000, 9000, 1000))), nowMs: at("09:16:02"), trail: [] });
