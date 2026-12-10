@@ -57,7 +57,7 @@ for (const f of shipped) {
   ok(tu.indexOf("现价已经低于安心保护价") > 0 && tu.indexOf("现价已经低于安心保护价") < tu.indexOf("趋势健康向上（已站稳5日与20日均线）"), "elder card checks the guard price before praising the trend");
   ok(/#btnRestoreConflict\[hidden\]\{display:none/.test(read("assets/simple_shell.css")), "restore button honours [hidden]");
   // 底部信号列表里的止损和计划里的止损必须是同一个数
-  ok(!/持\$\{n\.shares\}股[^`]*止损\$\{l\(a\)\}/.test(tu) && tu.includes("止损${l(planStop(s, n))}"), "signal list quotes the plan's stop, not a second rule");
+  ok(tu.includes("const a = kStop(s, n),") && tu.includes("· 止损${l(a)}`"), "signal list quotes the kernel's stop, not a second rule");
   const v3 = read("assets/v340_controller.js");
   ok(!/n\.hasHolding \? " \((卖|减)" \+ n\.trimLots/.test(v3), "plan banner never prints '卖 0 股'");
 }

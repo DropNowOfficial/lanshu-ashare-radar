@@ -96,7 +96,7 @@
     var p = (o.stock_bars && o.stock_bars[r]) || [],
       v = u(),
       g = c();
-    return { stock: i, bars: p, holding: v[r] || null, advisory: g[r] || null, plan: e.computeUnifiedSwingPlan(i, p, v[r] || null, g[r] || null) };
+    return { stock: i, bars: p, holding: v[r] || null, advisory: g[r] || null, plan: window.GuanChaoKernel.planFor(i, v[r] || null, g[r] || null) };
   }
   function v(t, e, a, n) {
     if (!t.length) return t;
@@ -217,6 +217,8 @@
     );
   }
   function m(t) {
+    var unv = t && t.plan && t.plan.unverified ? t.plan : null;
+    unv && (t = null);
     var e = document.getElementById("gcChartActionBanner");
     if (e) {
       var a = s();
@@ -234,8 +236,6 @@
                 ? "回补条件 <strong>站回MA5(¥" + n.ma5.toFixed(2) + ")前禁盲补</strong>"
                 : "低吸/补仓 <strong>¥" + n.buyLow.toFixed(2) + "~" + n.buyHigh.toFixed(2) + "</strong>" + (n.addLots > 0 ? " (整手" + n.addLots + "股)" : ""),
           d = n.hasHolding && n.costYuan ? '<span class="gc-tac-kv">持仓 <strong>' + n.totalShares + "股 @ ¥" + n.costYuan.toFixed(2) + "</strong></span>" : "",
-          c = r ? "kline" : "minute",
-          u = r ? "切回日K看箱体" : "切到实时分时盯点位",
           cad = n.cadence || {},
           sw = "SWING" === cad.mode,
           pctTxt = function (v) {
@@ -244,13 +244,7 @@
         sw &&
           ((i = "减仓 <strong>¥" + n.t1TrimLow.toFixed(2) + "</strong> <em>" + pctTxt(cad.t1Pct) + "</em>" + (n.hasHolding ? (n.trimLots > 0 ? " (卖" + n.trimLots + "股)" : " (一手不拆)") : "")),
           "VETO_TRAP" !== n.state && (l = "买入区 <strong>¥" + n.buyLow.toFixed(2) + "~" + n.buyHigh.toFixed(2) + "</strong>" + (n.addLots > 0 ? " (最多" + n.addLots + "股)" : "")));
-        var stopKv = (sw ? "止损 <strong>¥" : "破位割肉 <strong>¥") + n.hardStop.toFixed(2) + "</strong>" + (sw ? " <em>" + pctTxt(cad.stopPct) + " · 只看收盘</em>" : ""),
-          modeSeg =
-            '<span class="gc-cad-seg" title="波段：止损约 2.2 倍日均波幅、第一减仓位至少 +8%，区间内持有不动。短线：v4.0 的 20 日箱体口径，区间窄、动作多，只适合试仓。"><button type="button" data-cadence="SWING" class="' +
-            (sw ? "on" : "") +
-            '">波段</button><button type="button" data-cadence="TACTICAL" class="' +
-            (sw ? "" : "on") +
-            '">短线</button></span>';
+        var stopKv = (sw ? "止损 <strong>¥" : "破位割肉 <strong>¥") + n.hardStop.toFixed(2) + "</strong>" + (sw ? " <em>" + pctTxt(cad.stopPct) + " · 只看收盘</em>" : "");
         e.innerHTML =
           '<div class="gc-tactical-strip"><span class="gc-tac-tag ' +
           o(n.badgeTone) +
@@ -264,16 +258,11 @@
           i +
           '</span><span class="gc-tac-kv cinnabar">' +
           stopKv +
-          "</span>" +
-          modeSeg +
-          '<button type="button" class="gc-tac-switch" data-switch-cmode="' +
-          c +
-          '">' +
-          u +
-          " →</button></div>";
+          "</span></div>";
       } else
-        e.innerHTML =
-          '<div class="gc-tactical-strip"><span class="gc-tac-tag neutral">宽基指数 / 对照模式</span><span>当前查看宽基指数或退市对照样本；点击左侧任意个股即可在<strong>日K线</strong>与<strong>实时分时</strong>上同步投射低吸补仓、获利减仓与割肉止损线。</span></div>';
+        e.innerHTML = unv
+          ? '<div class="gc-tactical-strip"><span class="gc-tac-tag neutral">' + o(unv.stateLabel) + "</span><span>" + o(unv.actionHeadline) + "</span></div>"
+          : '<div class="gc-tactical-strip"><span class="gc-tac-tag neutral">宽基指数 / 对照模式</span><span>当前查看宽基指数或退市对照样本；点击左侧任意个股即可在<strong>日K线</strong>与<strong>实时分时</strong>上同步投射低吸补仓、获利减仓与割肉止损线。</span></div>';
     }
   }
   function f() {
@@ -284,7 +273,7 @@
         var e = s();
         if (!e || e.elderMode) return null;
         var a = p(t && t.code);
-        return a ? { plan: a.plan, lines: g(a.plan, (t && t.px) || a.plan.px) } : null;
+        return a && !a.plan.unverified ? { plan: a.plan, lines: g(a.plan, (t && t.px) || a.plan.px) } : null;
       });
       var a = "";
       e.onRendered(function () {
@@ -299,6 +288,19 @@
     }
   }
   function b(t, e) {
+    if (t.unverified)
+      return (
+        '<div class="v340-plan-card" style="padding:' +
+        (e ? "9px 10px" : "12px 14px") +
+        ';"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">' +
+        (e ? "" : '<strong style="font-size:13.5px;cursor:pointer;" data-v340-jump="' + o(t.code) + '">' + o(t.name) + ' <span class="num muted">' + o(t.code) + "</span></strong>") +
+        (t.hasHolding ? '<span class="v330-badge indigo num">持仓 ' + t.totalShares + "股</span>" : "") +
+        '<span class="v330-badge neutral">' +
+        o(t.stateLabel) +
+        '</span></div><div class="muted" style="font-size:12px;line-height:1.6;">' +
+        o(t.actionHeadline) +
+        "</div></div>"
+      );
     var a = {
         buy: { cls: "ok", bg: "var(--celadon-bg)", col: "var(--celadon)" },
         ok: { cls: "indigo", bg: "var(--indigo-bg)", col: "var(--indigo)" },
@@ -398,7 +400,7 @@
               px: lq && lq.price > 0 ? lq.price : Number(t.cost) > 0 ? Number(t.cost) : 0,
               ret1: lq && Number.isFinite(lq.pct) ? lq.pct : 0,
             };
-            return b(e.computeUnifiedSwingPlan(a, (o.stock_bars || {})[t.code] || [], t, r[t.code]), !1);
+            return b(window.GuanChaoKernel.planFor(a, t, r[t.code] || null), !1);
           })
           .join("");
       } else t.innerHTML = '<div class="muted" style="padding:12px;font-size:12px;">当前暂无持仓记录，可在下方输入代码记入持仓，系统将自动计算整手补仓、减仓与割肉点位并投射到日K与分时图。</div>';
@@ -577,7 +579,7 @@
             var a = v.find(function (e) {
               return e.code === t;
             }) || { code: t, name: (s[t] && s[t].name) || t };
-            return b(e.computeUnifiedSwingPlan(a, (n.stock_bars || {})[t] || [], s[t], p[t]), !1);
+            return b(window.GuanChaoKernel.planFor(a, s[t] || null, p[t] || null), !1);
           })
           .join("")));
     }
@@ -865,19 +867,14 @@
             return t.code === v;
           });
       if (g && "688121" !== g.code) {
-        var h = e.computeUnifiedSwingPlan(g, (n.stock_bars || {})[g.code] || [], p[g.code], i[g.code]),
+        var h = window.GuanChaoKernel.planFor(g, p[g.code] || null, i[g.code] || null),
           m = document.getElementById("rVerdictLabel"),
-          f = document.getElementById("rTrigText"),
-          b = document.getElementById("rStopPx"),
-          x = document.getElementById("rStopDist");
-        if ((m && (m.textContent = h.stateLabel), f && (f.textContent = h.actionHeadline), b && (b.textContent = h.hardStop.toFixed(2)), x && h.px > 0)) {
-          var y = 100 * (h.hardStop / h.px - 1);
-          x.textContent = (y >= 0 ? "+" : "") + y.toFixed(2) + "%";
-        }
+          f = document.getElementById("rTrigText");
+        (m && (m.textContent = h.stateLabel), f && (f.textContent = h.actionHeadline));
         var w = document.getElementById("chMeta");
         var pn = t.periodNotice,
           keepNotice = (pn && pn.code === g.code && Date.now() - pn.at < 15e3) || (t.klineRejected && t.klineRejected[g.code]);
-        w && !keepNotice && t.activeCode === g.code && (w.textContent = h.stateLabel + " · 低吸 " + h.buyLow.toFixed(2) + "~" + h.buyHigh.toFixed(2) + " · 止损 " + h.hardStop.toFixed(2));
+        w && !keepNotice && t.activeCode === g.code && (w.textContent = h.unverified ? h.stateLabel : h.stateLabel + " · 买入区 " + h.buyLow.toFixed(2) + "~" + h.buyHigh.toFixed(2) + " · 止损 " + h.hardStop.toFixed(2));
       }
       var S = document.getElementById("alertList");
       if (
@@ -889,7 +886,7 @@
                 return e.code === t.code;
               });
               if (o) {
-                var s = e.computeUnifiedSwingPlan(o, (n.stock_bars || {})[t.code] || [], t, i[t.code]),
+                var s = window.GuanChaoKernel.planFor(o, t, i[t.code] || null),
                   l = S.querySelector('.alert-item[data-jump="' + t.code + '"]');
                 if (l) {
                   var d = l.querySelector(".alert-tag");
@@ -900,7 +897,7 @@
                     u = c[c.length - 1];
                   u &&
                     !u.classList.contains("alert-tag") &&
-                    (u.textContent = s.name + "(" + s.code + ") 持" + s.totalShares + "股 · 现价" + s.px.toFixed(2) + "(" + r(s.ret1, "%") + ") · " + s.actionHeadline);
+                    (u.textContent = s.name + "(" + s.code + ") 持" + s.totalShares + "股 · 现价" + (s.px > 0 ? s.px.toFixed(2) : "--") + "(" + r(s.ret1, "%") + ") · " + s.actionHeadline);
                 }
               }
             }
@@ -916,14 +913,14 @@
                 return e.code === t.code;
               });
             if (s && l) {
-              var d = e.computeUnifiedSwingPlan(l, (n.stock_bars || {})[t.code] || [], t, i[t.code]),
+              var d = window.GuanChaoKernel.planFor(l, t, i[t.code] || null),
                 c = s.querySelector(".v340-elder-plan-note");
               (c ||
                 (((c = document.createElement("div")).className = "v340-elder-plan-note"),
                 (c.style.cssText =
                   "margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--panel-alt);color:var(--ink);border-left:4px solid var(--indigo);font-size:0.92em;line-height:1.6;"),
                 s.appendChild(c)),
-                (c.innerHTML = "<strong>观潮波段整手提醒（" + o(d.stateLabel) + "）：</strong><br>• " + o(d.actionHeadline) + "<br>• " + o(d.trimRuleText) + "<br>• " + o(d.stopRuleText)));
+                (c.innerHTML = d.unverified ? "<strong>" + o(d.stateLabel) + "：</strong><br>" + o(d.actionHeadline) : "<strong>观潮波段整手提醒（" + o(d.stateLabel) + "）：</strong><br>• " + o(d.actionHeadline) + "<br>• " + o(d.trimRuleText) + "<br>• " + o(d.stopRuleText)));
             }
           });
         }
@@ -1298,14 +1295,14 @@
                             (a.stocks || []).find(function (e) {
                               return e.code === t.code;
                             }) || t,
-                          r = e.computeUnifiedSwingPlan(n, (o.stock_bars || {})[t.code] || [], t, i[t.code]);
-                        return r.name + "(" + r.code + ") 持" + r.totalShares + "股 现价" + r.px.toFixed(2) + " [" + r.stateLabel + " | 止损" + r.hardStop.toFixed(2) + "]";
+                          r = window.GuanChaoKernel.planFor(n, t, i[t.code] || null);
+                        return r.name + "(" + r.code + ") 持" + r.totalShares + "股 现价" + (r.px > 0 ? r.px.toFixed(2) : "--") + " [" + r.stateLabel + " | 止损" + (r.unverified ? "未核验" : r.hardStop.toFixed(2)) + "]";
                       })
                       .join("；") || "空仓观察",
                   p =
                     (a.stocks || [])
                       .filter(function (t) {
-                        return "DIP_BUY" === e.computeUnifiedSwingPlan(t, (o.stock_bars || {})[t.code] || [], null, i[t.code]).state;
+                        return "DIP_BUY" === window.GuanChaoKernel.planFor(t, null, i[t.code] || null).state;
                       })
                       .slice(0, 5)
                       .map(function (t) {
@@ -1368,8 +1365,8 @@
                               (r.stocks || []).find(function (e) {
                                 return e.code === t.code;
                               }) || t,
-                            n = e.computeUnifiedSwingPlan(a, (i.stock_bars || {})[t.code] || [], t, u[t.code]);
-                          return n.name + "持有" + n.totalShares + "股，现价" + n.px.toFixed(2) + "元，" + n.actionHeadline;
+                            n = window.GuanChaoKernel.planFor(a, t, u[t.code] || null);
+                          return n.name + "持有" + n.totalShares + "股，" + (n.px > 0 ? "现价" + n.px.toFixed(2) + "元，" : "") + n.actionHeadline;
                         })
                         .join("；") || "当前暂无持仓",
                     v =
@@ -1428,14 +1425,7 @@
         t.target && "inpBoardSearch" === t.target.id && ((a.boardQuery = t.target.value || ""), w());
       }),
       document.addEventListener("click", function (n) {
-        var cadBtn = n.target.closest("[data-cadence]");
-        if (cadBtn) return void (t.GuanChaoCadence && t.GuanChaoCadence.setMode(cadBtn.getAttribute("data-cadence")));
-        var o = n.target.closest("[data-switch-cmode]");
-        if (o) {
-          var r = o.getAttribute("data-switch-cmode"),
-            i = document.querySelector('#chartModeGroup .seg-btn[data-cmode="' + r + '"]');
-          i && i.click();
-        } else {
+        {
           var s = n.target.closest("[data-jump-chart-mode]");
           if (s) {
             var l = s.getAttribute("data-jump-code"),

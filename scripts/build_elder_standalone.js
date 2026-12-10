@@ -47,6 +47,7 @@ const ENGINE_FILES = [
   "assets/ashare_ledger.js",
   "assets/regime_advisor.js",
   "assets/swing_quant_engine.js",
+  "assets/decision_kernel.js",
   "assets/guanchao_boards_risk.js"
 ];
 
@@ -79,7 +80,8 @@ function loadEngines(root) {
     ledger: w.LanShuLedger,
     symbols: w.GuanChaoSymbols,
     advisor: w.LanShuRegimeAdvisor,
-    swing: w.SwingQuantEngine
+    swing: w.SwingQuantEngine,
+    kernel: w.GuanChaoKernel
   };
   Object.keys(engines).forEach((k) => {
     if (!engines[k]) throw new Error("engine module missing after load: " + k);
@@ -190,14 +192,22 @@ function planFor(h, engines) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(last.d)) || last.d !== ds.as_of_date) return null;
   const refPx = Number(stock.px || stock.close || stock.close_1207);
   if (!(Math.abs(refPx - last.c) < 0.005)) return null; // 清单收盘价与末根日线对不上：宁可不提醒
-  const plan = engines.swing.computeUnifiedSwingPlan(
-    stock,
-    rawBars,
-    { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost },
-    (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null,
-    { mode: "SWING" } // 与主站默认的「波段」节奏一致：止损更宽，只看收盘
+  // 价位只从决策内核取（与主站同一份代码）。时间定在数据集最后一个交易日收盘后：结果只取决于内置日线，重复构建逐字节一致。
+  const decision = engines.kernel.core.decide(
+    {
+      code: h.code,
+      name: h.name,
+      bars: rawBars,
+      nowMs: Date.parse(last.d + "T16:00:00+08:00"),
+      quote: { px: refPx, pct: Number(stock.ret1_1207_pct) || 0 },
+      holding: { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost },
+      advisory: (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null,
+      flags: { unlockFreeze: Boolean(stock.unlock_freeze) }
+    },
+    { engine: engines.swing }
   );
-  if (!plan || !(Number(plan.hardStop) > 0)) return null;
+  if (decision.status !== "OK" || !(Number(decision.levels.stop) > 0)) return null;
+  const plan = decision.plan;
   const upper = plan.state === "ROLLOVER_DEFENSE" ? plan.reboundTrimLow : plan.t1TrimLow;
   return {
     stop: plan.hardStop,

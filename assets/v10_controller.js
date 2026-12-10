@@ -209,7 +209,7 @@
     const s = appState();
     const SQ = root.SwingQuantEngine;
     const out = {};
-    if (!s || !SQ || !SQ.computeUnifiedSwingPlan || !app().getSim) return out;
+    if (!s || !SQ || !root.GuanChaoKernel || !app().getSim) return out;
     let sim = null;
     try {
       sim = app().getSim();
@@ -219,10 +219,10 @@
     const adv = (root.LanShuRegimeAdvisor && root.LanShuRegimeAdvisor.STOCK_ADVISORY) || {};
     (s.holdings || []).forEach((h) => {
       const stock = sim && sim.stocks && sim.stocks.find((x) => x.code === h.code);
-      const bars = s.data && s.data.stock_bars && s.data.stock_bars[h.code];
-      if (!stock || !Array.isArray(bars) || bars.length < 25) return;
+      if (!stock || !root.GuanChaoKernel) return;
       try {
-        out[h.code] = SQ.computeUnifiedSwingPlan(stock, bars, h, adv[h.code] || null);
+        const plan = root.GuanChaoKernel.planFor(stock, h, adv[h.code] || null);
+        if (!plan.unverified) out[h.code] = plan; // 价位未核验的不进账户页：那里只展示有数的
       } catch (e) {}
     });
     return out;

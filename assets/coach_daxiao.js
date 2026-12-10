@@ -479,7 +479,7 @@
             i = e.getState(),
             n = (a && a.stocks && a.stocks.find((e) => e.code === i.selectedStock)) || (a && a.stocks && a.stocks[0]);
           if (!n) return o.actionlines;
-          if (t && t.computeUnifiedSwingPlan) {
+          if (t && window.GuanChaoKernel) {
             const e = i.data || window.RAW_DATASET || {},
               o = (e.stock_bars && e.stock_bars[n.code]) || [],
               a = (i.holdings || []).find((e) => e.code === n.code) || null,
@@ -488,10 +488,11 @@
                   window.LanShuRegimeAdvisor.STOCK_ADVISORY &&
                   window.LanShuRegimeAdvisor.STOCK_ADVISORY[n.code]) ||
                 null,
-              d = t.computeUnifiedSwingPlan(n, o, a, c),
+              d = window.GuanChaoKernel.planFor(n, a, c),
               r = t.computeStockRiskAudit ? t.computeStockRiskAudit(n, o, c) : null,
               l = "danger" === d.badgeTone || "warn" === d.badgeTone ? "warn" : "smile",
               s = r ? ` 六维排雷安全分 ${r.safetyScore}/100（${r.levelLabel}）。` : "";
+            if (d.unverified) return { badge: `诊股 · ${n.name}(${n.code})`, mood: "warn", title: "日线未就绪 · 价位未核验", body: d.actionHeadline + s };
             return {
               badge: `统一箱体诊股 · ${n.name}(${n.code})`,
               mood: l,

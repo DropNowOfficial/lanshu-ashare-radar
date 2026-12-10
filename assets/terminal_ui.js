@@ -204,6 +204,8 @@
     const t = document.getElementById("toastEl");
     t && ((t.textContent = e), t.classList.add("show"), clearTimeout(o), (o = setTimeout(() => t.classList.remove("show"), 3600)));
   }
+  /* 止损只有一个出处：决策内核。拿不到就是 null，界面显示 -- */
+  const kStop = (stk, hold) => (stk && window.GuanChaoKernel ? window.GuanChaoKernel.stopFor(stk, hold) : null);
   const l = (e, t = 2) => (null == e || Number.isNaN(Number(e)) ? "--" : Number(e).toFixed(t)),
     r = (e, t = 2) => (null == e || Number.isNaN(Number(e)) ? "--" : Number(e).toLocaleString("en-US", { minimumFractionDigits: t, maximumFractionDigits: t })),
     c = (e, t = 2) => (null == e || Number.isNaN(Number(e)) ? "--" : (Number(e) > 0 ? "+" : "") + Number(e).toFixed(t) + "%"),
@@ -875,10 +877,9 @@
       (document.getElementById("rFalsePosFlags").innerHTML = t.fpFlags
         .map((e) => `<span class="fp-chip ${"danger" === e.level ? "danger" : "clean" === e.level ? "clean" : ""}">${e.text}</span>`)
         .join("")));
-    const k = +(0.98 * t.simMa20).toFixed(2),
-      E = +Math.max(0.935 * t.px, k).toFixed(2),
-      M = t.px > 0 ? 100 * (E / t.px - 1) : 0;
-    ((document.getElementById("rStopPx").textContent = "688121" === t.code ? "已停牌" : `${l(E)} 元`), (document.getElementById("rStopDist").textContent = "688121" === t.code ? "--" : c(M, 2)));
+    const E = kStop(t),
+      M = null != E && t.px > 0 ? 100 * (E / t.px - 1) : null;
+    ((document.getElementById("rStopPx").textContent = "688121" === t.code ? "已停牌" : null == E ? "未核验" : `${l(E)} 元`), (document.getElementById("rStopDist").textContent = "688121" === t.code || null == M ? "--" : c(M, 2)));
     let I = "";
     ((I =
       "688121" === t.code
@@ -1035,13 +1036,12 @@
               o = mt ? mt.marketValueYuan : px * t.shares,
               costShow = mt && null !== mt.mwaCostYuan ? mt.mwaCostYuan : t.cost,
               beShow = mt && null !== mt.breakEvenYuan ? mt.breakEvenYuan : +(t.cost * 1.002).toFixed(2),
-              sqg = window.SwingQuantEngine && window.SwingQuantEngine.guardPriceFor,
-              adv = (window.LanShuRegimeAdvisor && window.LanShuRegimeAdvisor.STOCK_ADVISORY) || {},
-              gp = n && sqg ? sqg(n, s.data.stock_bars[t.code] || [], t, adv[t.code] || null) : null,
-              i = null != gp ? gp : n ? Math.max(0.935 * n.px, 0.98 * n.simMa20) : +(0.935 * px).toFixed(2),
+              i = kStop(n || { code: t.code, name: t.name, px: px, ret1: a }, t),
               d = a >= 0,
               m =
-                px < i
+                null == i
+                  ? `这只票的日线还没取到，保护价暂时算不出来（未核验）。先不要据此买卖，稍后刷新再看。`
+                  : px < i
                   ? `现价已经低于安心保护价 ${l(i)} 元。按计划只看收盘：收盘仍在这条线下方，就减仓保护本金，不要硬扛。`
                   : n && n.allSix
                     ? `趋势健康向上（已站稳5日与20日均线），安心持有；整笔卖出保本价为 ${l(beShow)} 元，若日后跌破保护价 ${l(i)} 元再减仓保护本金。`
@@ -2270,33 +2270,26 @@
       k(e),
       (function (e) {
         const t = [];
-        const barsAll = (s.data && s.data.stock_bars) || {},
-          sqg = window.SwingQuantEngine && window.SwingQuantEngine.guardPriceFor,
-          advAll = (window.LanShuRegimeAdvisor && window.LanShuRegimeAdvisor.STOCK_ADVISORY) || {},
-          planStop = (stk, hold) => {
-            const v = sqg ? sqg(stk, barsAll[stk.code] || [], hold || null, advAll[stk.code] || null) : null;
-            return null != v ? v : Math.max(0.935 * stk.px, 0.98 * stk.simMa20);
-          };
         s.holdings.forEach((n) => {
           const s = e.stocks.find((e) => e.code === n.code);
           if (!s) return;
-          const a = planStop(s, n),
+          const a = kStop(s, n),
             o = +(s.px * n.shares).toFixed(2);
           t.push({
-            type: s.allSix ? "buy" : s.px < a ? "trap" : "news",
+            type: s.allSix ? "buy" : null != a && s.px < a ? "trap" : "news",
             tag: "记忆持仓",
             code: s.code,
-            text: `${s.name}(${s.code}) 持${n.shares}股(市值¥${r(o, 0)}) · 现价${l(s.px)}(${c(s.ret1)}) · ${s.simLabel} · 止损${l(planStop(s, n))}`,
+            text: `${s.name}(${s.code}) 持${n.shares}股(市值¥${r(o, 0)}) · 现价${l(s.px)}(${c(s.ret1)}) · ${s.simLabel} · 止损${l(a)}`,
           });
         });
         const n = e.stocks.filter((e) => e.allSix && !s.holdings.some((t) => t.code === e.code)),
           a = e.stocks.filter((e) => e.isHoldingGuard),
           o = e.stocks.filter((e) => e.simRuleC);
         (n.forEach((e) =>
-          t.push({ type: "buy", tag: "6/6买点", code: e.code, text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · RSI14 ${l(e.rsi14, 1)} · Q${e.qScore}分 · 止损 ${l(planStop(e, null))}` }),
+          t.push({ type: "buy", tag: "6/6买点", code: e.code, text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · RSI14 ${l(e.rsi14, 1)} · Q${e.qScore}分 · 止损 ${l(kStop(e, null))}` }),
         ),
           a.forEach((e) =>
-            t.push({ type: "info", tag: "持仓守线", code: e.code, text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · 前序买点守MA20 · 硬止损 ${l(Math.max(0.935 * e.px, 0.98 * e.simMa20))}` }),
+            t.push({ type: "info", tag: "持仓守线", code: e.code, text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · 前序买点守MA20 · 止损 ${l(kStop(e))}` }),
           ),
           o.slice(0, 4).forEach((e) => t.push({ type: "trap", tag: "Rule C", code: e.code, text: `${e.name}(${e.code}) ${l(e.px)} (${c(e.ret1)}) · 高乖离陷阱拦截 (Bias ${c(e.simBias, 1)})` })),
           (document.getElementById("alertList").innerHTML = t
@@ -2346,7 +2339,7 @@
               rz = mt ? mt.realizedPnlYuan : 0,
               lotCnt = Array.isArray(t.lots) ? t.lots.length : 1;
             ((n += x), (a += mt ? mt.mwaCostPoolCents / 100 : costPoolY), (o += (g - v) * y), (totRealized += rz));
-            const b = i ? Math.max(0.935 * i.px, 0.98 * i.simMa20) : +(0.935 * g).toFixed(2),
+            const b = kStop(i || { code: t.code, name: t.name, px: g }, t),
               k = i && null !== i.rsi14 ? l(i.rsi14, 1) : "--",
               E = i ? i.simLabel : u ? u.regBadge : "记忆跟踪中",
               M = i && i.allSix ? "celadon" : i && "trap" === i.simCat ? "cinnabar" : "ochre",
