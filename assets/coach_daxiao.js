@@ -19,7 +19,7 @@
         badge: "第 2/24 讲 · 57股全行业池",
         mood: "smile",
         title: "30 申万行业 57 股代表池与任意 A 股实时接入",
-        body: "左栏完整覆盖 30 个申万一级行业与国产算力、信创办公等核心龙头，支持按「持仓 / 买点 / 观察 / 修复 / 陷阱」一键过滤；顶部输入框可校验接入任意 6 位沪深北代码并拦截敲错名称。",
+        body: "左栏完整覆盖 30 个申万一级行业与国产算力、信创办公等核心龙头，支持按「持仓 / 买点 / 观察 / 修复 / 陷阱」一键过滤；顶栏搜索框（电脑上按 / 键）输入代码或名称即可直达，池外的 6 位沪深北代码会先核对代码与名称再接入，对不上会拦下。",
       },
       {
         chapter: "ch1",
@@ -559,7 +559,8 @@
         t && m.view && window.LanShuApp && window.LanShuApp.getState().activeView !== m.view && window.LanShuApp.switchView(m.view),
         (function (e) {
           if ((n(), !a.open || !e)) return;
-          const t = document.querySelector(e);
+          const sh = window.GuanChaoShell;
+          const t = sh && sh.resolveTarget ? sh.resolveTarget(e) : document.querySelector(e);
           t && t.classList.add("coach-spotlight");
         })(m.target));
     } else

@@ -997,7 +997,7 @@
               (c ||
                 (((c = document.createElement("div")).className = "v340-elder-plan-note"),
                 (c.style.cssText =
-                  "margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--panel-alt);border-left:4px solid var(--indigo);font-size:0.92em;line-height:1.6;"),
+                  "margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--panel-alt);color:var(--ink);border-left:4px solid var(--indigo);font-size:0.92em;line-height:1.6;"),
                 s.appendChild(c)),
                 (c.innerHTML =
                   "<strong>观潮波段整手提醒（" +

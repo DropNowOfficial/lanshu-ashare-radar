@@ -36,8 +36,8 @@
     },
     {
       id: "s1_left", stage: 1, view: "viewChart", target: "#paneLeft",
-      title: "左栏：自选池、状态筛选与防敲错搜索",
-      body: "上方输入 6 位代码加入自选，系统会核对代码与名称是否对得上，敲错一位会直接拦下。筛选条可以只看「持仓」「触发」「观察」等状态。点任意一行，中间图表和右栏会一起切换到这只股票。",
+      title: "找股票：顶栏搜索与左栏股票池",
+      body: "找任何一只股票，点顶栏的搜索框（电脑上按 / 键也行），输入代码或名称，回车直达；持仓、最近看过和自选排在最前。池里没有的 6 位代码会先向行情源核对代码与名称，对不上会直接拦下。筛选条可以只看「持仓」「触发」「观察」等状态。点任意一行，中间图表和右栏会一起切换到这只股票。",
     },
     {
       id: "s1_book", stage: 1, view: "viewChart", target: "#orderBookBox",
@@ -52,7 +52,7 @@
     {
       id: "s1_theme", stage: 1, view: "viewChart", target: "#btnTheme",
       title: "纸本 / 墨本与三栏宽度",
-      body: "这个按钮在浅色「典藏纸本」和深色「夜读墨本」之间切换。左右两栏与中间图表之间的竖条可以拖动改宽度，下次打开会记住。",
+      body: "右上角「菜单」里的这个按钮，在浅色「典藏纸本」和深色「夜读墨本」之间切换。左右两栏与中间图表之间的竖条可以拖动改宽度，下次打开会记住。",
       task: { selector: "#btnTheme", hint: "请点一下高亮的按钮切换主题，看完可以再点一次切回来。" },
     },
     // ---- 第二阶（6 步）----
@@ -68,9 +68,9 @@
     },
     {
       id: "s2_minute", stage: 2, view: "viewChart", target: "#chartModeGroup", stock: "002081", mode: "kline",
-      title: "动手：切到「实时分时」",
+      title: "动手：切到「分时」",
       body: "日 K 看的是这几周的位置，分时看的是今天盘中离各条线还有多远。离得远的线不会硬塞进分时图把走势压扁，而是在图的上下边缘用一个小标签告诉你方向和距离。",
-      task: { selector: MINUTE_BTN, hint: "请亲手点击高亮框里的【实时分时】按钮。" },
+      task: { selector: MINUTE_BTN, hint: "请亲手点击高亮框里的【分时】按钮（专业布局里叫【实时分时】）。" },
     },
     {
       id: "s2_caseA", stage: 2, view: "viewChart", target: "#rUnifiedSwingPlanBox", stock: "002081", mode: "kline",
@@ -85,7 +85,7 @@
     {
       id: "s2_chip", stage: 2, view: "viewChart", target: "#togChip", stock: "000400", mode: "kline",
       title: "筹码峰：获利盘与上方套牢盘",
-      body: "打开「筹码峰」后，图表右侧会画出各价位的持仓分布估算。现价下方的是获利盘，上方的是套牢盘。上方紧挨着一大堆套牢盘时，反弹到那里容易遇到卖压。这是按成交量推算的估计值，不是交易所的真实持仓数据。",
+      body: "「筹码峰」开关收在「图表设置」里。打开后，图表右侧会画出各价位的持仓分布估算。现价下方的是获利盘，上方的是套牢盘。上方紧挨着一大堆套牢盘时，反弹到那里容易遇到卖压。这是按成交量推算的估计值，不是交易所的真实持仓数据。",
       task: { selector: "#togChip", hint: "请点击高亮的【筹码峰】开关，观察右侧分布图出现或消失。" },
     },
     // ---- 第三阶（5 步）----
@@ -263,12 +263,22 @@
   const api = {
     VERSION, STORAGE_KEY, MASK_COLOR, STAGES, STEPS,
     stepLabel, stageOf, resetProgress, loadProgress, saveProgress, advance, markTask, canResume,
-    computeCutout, placeCard, isTypingTarget,
+    computeCutout, placeCard, isTypingTarget, findTarget,
   };
 
   // =====================================================================
   // DOM 渲染（仅浏览器）
   // =====================================================================
+  /* 高亮目标：简洁布局下有的控件被收起，先交给外壳展开或换成替身；没有外壳就直接查 */
+  function findTarget(d, r, selector) {
+    const shell = r && r.GuanChaoShell;
+    if (shell && typeof shell.resolveTarget === "function") {
+      try {
+        return shell.resolveTarget(selector);
+      } catch (e) {}
+    }
+    return d && d.querySelector ? d.querySelector(selector) : null;
+  }
   const doc = root && root.document;
   if (!doc || typeof doc.createElement !== "function") return api;
 
@@ -333,7 +343,7 @@
     const els = ensureEls();
     const step = STEPS[rt.progress.idx];
     const vp = vpSize();
-    const target = doc.querySelector(step.target);
+    const target = findTarget(doc, root, step.target);
     const cut = computeCutout(target ? target.getBoundingClientRect() : null, vp);
     const taskOpen = !!step.task && rt.progress.tasksDone.indexOf(step.id) < 0;
     const b = els.blocks;
@@ -374,7 +384,8 @@
         ? '<div class="gc-tut-task done">✓ 已完成这一步的实操</div>'
         : '<div class="gc-tut-task">☞ ' + esc(step.task.hint) + "</div>";
     }
-    const visible = !!doc.querySelector(step.target) && !!computeCutout(doc.querySelector(step.target).getBoundingClientRect(), vpSize());
+    const vt = findTarget(doc, root, step.target);
+    const visible = !!vt && !!computeCutout(vt.getBoundingClientRect(), vpSize());
     const note = visible ? "" : '<div class="gc-tut-note">当前屏幕下这个区域没有显示，先看文字说明即可。</div>';
     els.card.innerHTML =
       '<div class="gc-tut-meta"><span>第 ' + stage.id + " 阶 · " + esc(stage.title) + '</span><span class="num">' + stepLabel(p.idx) + "</span></div>" +
@@ -412,7 +423,7 @@
     // 视图切换与重绘是异步的：稍后滚动居中并重新量一次
     root.setTimeout(() => {
       if (!rt.active) return;
-      const t = doc.querySelector(step.target);
+      const t = findTarget(doc, root, step.target);
       try {
         t && t.scrollIntoView && t.scrollIntoView({ block: "center", inline: "nearest" });
       } catch (e) {}

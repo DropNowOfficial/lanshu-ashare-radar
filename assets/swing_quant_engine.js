@@ -469,6 +469,25 @@
     if (Number.isFinite(Number(p.maxPositionYuan)) && Number(p.maxPositionYuan) >= 0) PLAN_PROFILE.maxPositionYuan = Number(p.maxPositionYuan);
     return getPlanProfile();
   }
+  /* 卡片上单独展示的「保护价」：有计划就用计划的止损（同一张卡只出现一条线）；
+   * K 线不够算计划时退回旧规则：现价下方 6.5% 与 MA20 下方 2% 取高者。 */
+  function guardPriceFor(stock, bars, holding, advisory) {
+    if (!stock) return null;
+    var plan = null;
+    if (Array.isArray(bars) && bars.length >= 21) {
+      // 不足 21 根时 MA20 与 ATR 都不可靠，不拿它当止损
+      try {
+        plan = computeUnifiedSwingPlan(stock, bars, holding || null, advisory || null);
+      } catch (e) {
+        plan = null;
+      }
+    }
+    if (plan && isFinite(plan.hardStop) && plan.hardStop > 0) return plan.hardStop;
+    var px = Number(stock.px);
+    if (!isFinite(px) || px <= 0) return null;
+    var ma20 = Number(stock.simMa20);
+    return isFinite(ma20) && ma20 > 0 ? Math.max(0.935 * px, 0.98 * ma20) : 0.935 * px;
+  }
   function getPlanProfile() {
     return { mode: PLAN_PROFILE.mode, riskPerTradeYuan: PLAN_PROFILE.riskPerTradeYuan, maxPositionYuan: PLAN_PROFILE.maxPositionYuan };
   }
@@ -1375,6 +1394,7 @@
     computeUnifiedSwingPlan: computeUnifiedSwingPlan,
     setPlanProfile: setPlanProfile,
     getPlanProfile: getPlanProfile,
+    guardPriceFor: guardPriceFor,
     computeThemeRotationMatrix: computeThemeRotationMatrix,
     matchHistoricalAnalogs: matchHistoricalAnalogs,
     scanCustomFactorCombo: scanCustomFactorCombo,

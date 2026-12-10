@@ -151,5 +151,5 @@ textarea.v10-in{width:100%;resize:vertical}
 /* ---- 交易计划节奏档 ---- */
 .gc-cad-seg{display:inline-flex;border:1px solid var(--rule-strong);border-radius:6px;overflow:hidden;flex-shrink:0}
 .gc-cad-seg button{border:0;background:transparent;color:var(--ink-3);font-size:11.5px;padding:2px 8px;cursor:pointer}
-.gc-cad-seg button.on{background:var(--ink);color:var(--paper,#fff)}
+.gc-cad-seg button.on{background:var(--ink);color:var(--panel)}
 .gc-tac-kv em{font-style:normal;color:var(--ink-3);font-size:11px;margin-left:2px}

@@ -114,4 +114,20 @@ SQ.setPlanProfile({ mode: "nonsense" });
 ok(SQ.getPlanProfile().mode === "SWING", "unknown mode is ignored");
 SQ.setPlanProfile({ mode: "TACTICAL", riskPerTradeYuan: 0, maxPositionYuan: 0 });
 ok(SQ.computeUnifiedSwingPlan(stock, bars, null, null).hardStop === tac.hardStop, "back to TACTICAL reproduces the original numbers");
+// 长辈版卡片上的「安心保护价」必须和计划里的止损是同一个数，不能一张卡上出现两条线
+{
+  const holder = { code: stock.code, shares: 1000, cost: stock.px };
+  SQ.setPlanProfile({ mode: "SWING" });
+  const planSw = SQ.computeUnifiedSwingPlan(stock, bars, holder, null);
+  ok(SQ.guardPriceFor(stock, bars, holder, null) === planSw.hardStop, "SWING: guard price equals the plan's stop");
+  SQ.setPlanProfile({ mode: "TACTICAL" });
+  const planTac = SQ.computeUnifiedSwingPlan(stock, bars, holder, null);
+  ok(SQ.guardPriceFor(stock, bars, holder, null) === planTac.hardStop, "TACTICAL: guard price equals the plan's stop");
+  ok(planSw.hardStop < planTac.hardStop, "and the swing one is the wider of the two");
+  const few = bars.slice(-10);
+  const legacy = Math.max(0.935 * stock.px, 0.98 * 9.5);
+  ok(near(SQ.guardPriceFor({ code: "x", px: stock.px, simMa20: 9.5 }, few, holder, null), legacy, 1e-9), "too few bars for a plan → previous rule (max of 6.5% below price, 2% below MA20)");
+  ok(near(SQ.guardPriceFor({ code: "x", px: 10 }, [], null, null), 9.35, 1e-9), "no MA20 at all → 6.5% below price");
+  ok(SQ.guardPriceFor(null, bars, holder, null) === null, "no stock → null");
+}
 console.log("=== PLAN CADENCE SUITE PASSED: " + n + " assertions ===");

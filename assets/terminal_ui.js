@@ -1051,12 +1051,17 @@
               o = mt ? mt.marketValueYuan : px * t.shares,
               costShow = mt && null !== mt.mwaCostYuan ? mt.mwaCostYuan : t.cost,
               beShow = mt && null !== mt.breakEvenYuan ? mt.breakEvenYuan : +(t.cost * 1.002).toFixed(2),
-              i = n ? Math.max(0.935 * n.px, 0.98 * n.simMa20) : +(0.935 * px).toFixed(2),
+              sqg = window.SwingQuantEngine && window.SwingQuantEngine.guardPriceFor,
+              adv = (window.LanShuRegimeAdvisor && window.LanShuRegimeAdvisor.STOCK_ADVISORY) || {},
+              gp = n && sqg ? sqg(n, s.data.stock_bars[t.code] || [], t, adv[t.code] || null) : null,
+              i = null != gp ? gp : n ? Math.max(0.935 * n.px, 0.98 * n.simMa20) : +(0.935 * px).toFixed(2),
               d = a >= 0,
               m =
                 n && n.allSix
                   ? `趋势健康向上（已站稳5日与20日均线），安心持有；整笔卖出保本价为 ${l(beShow)} 元，若日后跌破保护价 ${l(i)} 元再减仓保护本金。`
-                  : `今日走势平稳修复中，现价高于安心保护价 ${l(i)} 元，整笔卖出保本价 ${l(beShow)} 元，不用急着频繁买卖，耐心持有观察。`;
+                  : px < i
+                    ? `现价已经低于安心保护价 ${l(i)} 元。按计划只看收盘：收盘仍在这条线下方，就减仓保护本金，不要硬扛。`
+                    : `今日走势平稳修复中，现价高于安心保护价 ${l(i)} 元，整笔卖出保本价 ${l(beShow)} 元，不用急着频繁买卖，耐心持有观察。`;
             return `<div class="elder-card">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n      </div>`;
           })
           .join("")));
@@ -2085,11 +2090,9 @@
             }
             const se = S ? M + I : w ? k + E : f + b;
             ((e.fillStyle = o.cMuted), (e.font = '10px "JetBrains Mono", Consolas, monospace'), (e.textAlign = "center"));
-            const ae = Math.min(5, i.length);
-            for (let t = 0; t < ae; t++) {
-              const s = 1 === ae ? 0 : Math.round((t / (ae - 1)) * (i.length - 1));
+            GCC.axisLabelIndexes(i.length, i.length > 1 ? J(i.length - 1) - J(0) : 0, 64).forEach((s) => {
               e.fillText(i[s].d.slice(2), J(s), n - 7);
-            }
+            });
             if (tac) {
               const t = GCC.splitByRange(tac.lines, D, j, a.px);
               GCC.runLayers(

@@ -1,0 +1,662 @@
+/* 观潮 · 简洁外壳
+ * 目的只有一个：找股票、看走势这两件事，一步到位。
+ *   - 全局搜索：任何页面按 / 或点顶栏搜索框，持仓、最近看过、自选排在最前，池外的代码也能直接接入。
+ *   - 周期快捷栏：分时 / 五日 / 日K / 周K / 月K / 分钟 一排，驱动原有的「模式」「周期」两组按钮。
+ *   - 其余开关（均线、筹码、副图、复权、缩放、浮窗）收进「图表设置」；次要页签收进「更多」；顶栏工具收进菜单。
+ * 不改动任何行情与计划的计算，只是把原有控件重新摆放；「专业布局」可一键换回全部展开的旧版。 */
+(function (root) {
+  "use strict";
+
+  var QUICK_PRIMARY = [
+    { key: "minute", label: "分时" },
+    { key: "5d", label: "五日" },
+    { key: "day", label: "日K" },
+    { key: "week", label: "周K" },
+    { key: "month", label: "月K" },
+  ];
+  var QUICK_MINUTES = [
+    { key: "15m", label: "15分" },
+    { key: "30m", label: "30分" },
+    { key: "60m", label: "60分" },
+  ];
+  var PERIOD_KEYS = ["5d", "day", "week", "month", "15m", "30m", "60m"];
+
+  function quickKey(cmode, period) {
+    if (cmode === "minute") return "minute";
+    return PERIOD_KEYS.indexOf(period) >= 0 ? period : "day";
+  }
+  function quickActions(key) {
+    if (key === "minute") return [{ group: "cmode", value: "minute" }];
+    if (PERIOD_KEYS.indexOf(key) < 0) return [];
+    return [
+      { group: "cmode", value: "kline" },
+      { group: "period", value: key },
+    ];
+  }
+  function quickLabel(key) {
+    var all = QUICK_PRIMARY.concat(QUICK_MINUTES);
+    for (var i = 0; i < all.length; i++) if (all[i].key === key) return all[i].label;
+    return "";
+  }
+  function pushRecent(list, code, max) {
+    var out = Array.isArray(list) ? list.slice() : [];
+    if (!code) return out;
+    out = out.filter(function (c) {
+      return c !== code;
+    });
+    out.unshift(code);
+    return out.slice(0, max || 8);
+  }
+
+  /* 搜索排序：命中方式优先（代码全等 > 代码前缀 > 名称开头 > 名称包含 > 代码包含 > 板块），
+   * 同一档内 持仓 > 最近看过 > 自选 > 其余，再按池内原顺序。 */
+  function rankSearch(query, pool, ctx, limit) {
+    var q = String(query == null ? "" : query)
+      .trim()
+      .toLowerCase();
+    var max = limit || 12;
+    ctx = ctx || {};
+    var holdings = ctx.holdings || [],
+      stars = ctx.stars || [],
+      recent = ctx.recent || [];
+    pool = pool || [];
+    function groupOf(code) {
+      if (holdings.indexOf(code) >= 0) return "持仓";
+      if (recent.indexOf(code) >= 0) return "最近看过";
+      if (stars.indexOf(code) >= 0) return "自选";
+      return "";
+    }
+    function tier(code) {
+      var g = groupOf(code);
+      return g === "持仓" ? 0 : g === "最近看过" ? 1 : g === "自选" ? 2 : 3;
+    }
+    function row(it, match) {
+      return { type: "stock", code: it.code, name: it.name, sector: it.sector || "", group: groupOf(it.code), match: match };
+    }
+    if (!q) {
+      var byCode = {};
+      pool.forEach(function (it) {
+        byCode[it.code] = it;
+      });
+      var seen = {},
+        out = [];
+      holdings
+        .concat(recent, stars)
+        .forEach(function (code) {
+          if (seen[code] || !byCode[code]) return;
+          seen[code] = 1;
+          out.push(row(byCode[code], "recent"));
+        });
+      return out.slice(0, max);
+    }
+    var hits = [];
+    pool.forEach(function (it, idx) {
+      var code = String(it.code || "").toLowerCase(),
+        name = String(it.name || "").toLowerCase(),
+        sector = String(it.sector || "").toLowerCase();
+      var rank = -1,
+        match = "";
+      if (code === q) (rank = 0), (match = "code");
+      else if (code.indexOf(q) === 0) (rank = 1), (match = "code");
+      else if (name.indexOf(q) === 0) (rank = 2), (match = "name");
+      else if (name.indexOf(q) > 0) (rank = 3), (match = "name");
+      else if (code.indexOf(q) > 0) (rank = 4), (match = "code");
+      else if (sector && sector.indexOf(q) >= 0) (rank = 5), (match = "sector");
+      if (rank < 0) return;
+      // 名称开头与名称包含算同一档，避免「医」把「医药X」硬排到常看的票前面
+      hits.push({ it: it, rank: rank === 3 ? 2 : rank, tier: tier(it.code), idx: idx, match: match });
+    });
+    if (!hits.length) {
+      if (/^\d{6}$/.test(q)) return [{ type: "add", query: q }];
+      if (!/^\d+$/.test(q) && q.length >= 2) return [{ type: "add", query: String(query).trim() }];
+      return [];
+    }
+    hits.sort(function (a, b) {
+      return a.rank - b.rank || a.tier - b.tier || a.idx - b.idx;
+    });
+    return hits.slice(0, max).map(function (h) {
+      return row(h.it, h.match);
+    });
+  }
+
+  var core = {
+    QUICK_PRIMARY: QUICK_PRIMARY,
+    QUICK_MINUTES: QUICK_MINUTES,
+    quickKey: quickKey,
+    quickActions: quickActions,
+    quickLabel: quickLabel,
+    pushRecent: pushRecent,
+    rankSearch: rankSearch,
+  };
+  var api = { core: core };
+  root.GuanChaoShell = api;
+  var doc = root.document;
+  if (!doc || !doc.documentElement) return;
+
+  /* ------------------------------ 浏览器部分 ------------------------------ */
+  var html = doc.documentElement;
+  var KEY_MODE = "guanchao_shell_v1";
+  var KEY_RECENT = "guanchao_recent_v1";
+  var ls = {
+    get: function (k) {
+      try {
+        return root.localStorage.getItem(k);
+      } catch (e) {
+        return null;
+      }
+    },
+    set: function (k, v) {
+      try {
+        root.localStorage.setItem(k, v);
+      } catch (e) {}
+    },
+  };
+  function $(id) {
+    return doc.getElementById(id);
+  }
+  function el(tag, attrs, text) {
+    var n = doc.createElement(tag);
+    if (attrs)
+      Object.keys(attrs).forEach(function (k) {
+        n.setAttribute(k, attrs[k]);
+      });
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function isSimple() {
+    return html.classList.contains("gc-simple");
+  }
+  function setClass(node, name, on) {
+    if (node && node.classList.contains(name) !== !!on) node.classList.toggle(name, !!on);
+  }
+  var revealAt = 0;
+  function closePopovers(except) {
+    ["gc-topctl-open", "gc-tabmore-open", "gc-minmenu-open"].forEach(function (c) {
+      if (c !== except) setClass(html, c, false);
+    });
+  }
+
+  function setMode(mode) {
+    var simple = mode !== "pro";
+    setClass(html, "gc-simple", simple);
+    ls.set(KEY_MODE, simple ? "simple" : "pro");
+    closePopovers();
+    placeStatus();
+    var t = $("gcShellToggle");
+    if (t) t.textContent = simple ? "专业布局（全部展开）" : "简洁布局";
+    try {
+      root.dispatchEvent(new root.Event("resize"));
+    } catch (e) {}
+  }
+  api.setMode = setMode;
+  api.getMode = function () {
+    return isSimple() ? "simple" : "pro";
+  };
+  setClass(html, "gc-simple", ls.get(KEY_MODE) !== "pro");
+
+  /* ---- 数据来源：只读主程序现有状态 ---- */
+  function appState() {
+    try {
+      return root.LanShuApp && root.LanShuApp.getState ? root.LanShuApp.getState() : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function readRecent() {
+    try {
+      var v = JSON.parse(ls.get(KEY_RECENT) || "[]");
+      return Array.isArray(v) ? v : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function searchInputs() {
+    var s = appState() || {};
+    var wl = (s.data && s.data.watchlist) || [];
+    try {
+      // 带现价与涨跌幅的派生行（与左栏同源）；拿不到就退回原始池，只是不显示报价
+      var sim = root.LanShuApp.getSim();
+      if (sim && Array.isArray(sim.stocks) && sim.stocks.length) wl = sim.stocks;
+    } catch (e) {}
+    var pool = wl.map(function (w) {
+      return { code: w.code, name: w.name, sector: w.sw_industry || w.sector || "", px: w.px, pct: w.ret1 };
+    });
+    var holdings = (s.holdings || [])
+      .filter(function (h) {
+        return h && Number(h.shares) > 0;
+      })
+      .map(function (h) {
+        return h.code;
+      });
+    var stars = s.stars ? Array.from(s.stars) : [];
+    return { pool: pool, ctx: { holdings: holdings, stars: stars, recent: readRecent() } };
+  }
+
+  /* ---- 全局搜索 ---- */
+  var search = { open: false, rows: [], idx: 0, quotes: {} };
+  function buildSearch() {
+    var ov = el("div", { id: "gcSearchOverlay", role: "dialog", "aria-label": "搜索股票", hidden: "" });
+    var box = el("div", { class: "gc-search-box" });
+    var head = el("div", { class: "gc-search-head" });
+    var inp = el("input", {
+      id: "gcSearchInput",
+      type: "text",
+      class: "gc-search-input",
+      placeholder: "输入代码或名称，回车直达",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+      maxlength: "28",
+    });
+    var close = el("button", { type: "button", class: "gc-search-close", id: "gcSearchClose" }, "取消");
+    head.appendChild(inp);
+    head.appendChild(close);
+    var list = el("div", { class: "gc-search-list", id: "gcSearchList" });
+    var foot = el("div", { class: "gc-search-foot" }, "↑↓ 选择 · 回车打开 · Esc 关闭 · 任何页面按 / 唤出");
+    box.appendChild(head);
+    box.appendChild(list);
+    box.appendChild(foot);
+    ov.appendChild(box);
+    doc.body.appendChild(ov);
+    inp.addEventListener("input", renderSearch);
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!search.rows.length) return;
+        search.idx = (search.idx + (e.key === "ArrowDown" ? 1 : -1) + search.rows.length) % search.rows.length;
+        paintActive();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        pick(search.rows[search.idx]);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeSearch();
+      }
+    });
+    close.addEventListener("click", closeSearch);
+    ov.addEventListener("mousedown", function (e) {
+      if (e.target === ov) closeSearch();
+    });
+    list.addEventListener("click", function (e) {
+      var r = e.target.closest("[data-gc-row]");
+      if (r) pick(search.rows[Number(r.getAttribute("data-gc-row"))]);
+    });
+  }
+  function fmtPct(v) {
+    return typeof v === "number" && isFinite(v) ? (v >= 0 ? "+" : "") + v.toFixed(2) + "%" : "--";
+  }
+  function renderSearch() {
+    var list = $("gcSearchList"),
+      inp = $("gcSearchInput");
+    if (!list || !inp) return;
+    var src = searchInputs();
+    var byCode = {};
+    src.pool.forEach(function (p) {
+      byCode[p.code] = p;
+    });
+    search.rows = rankSearch(inp.value, src.pool, src.ctx);
+    search.idx = 0;
+    list.textContent = "";
+    if (!search.rows.length) {
+      list.appendChild(
+        el("div", { class: "gc-search-empty" }, inp.value.trim() ? "池内没有匹配。输入完整 6 位代码可以直接接入。" : "还没有持仓、自选或最近看过的股票。输入代码或名称开始。"),
+      );
+      return;
+    }
+    var lastGroup = null,
+      showGroups = !inp.value.trim();
+    search.rows.forEach(function (r, i) {
+      if (r.type === "add") {
+        var a = el("button", { type: "button", class: "gc-search-row gc-search-add", "data-gc-row": String(i) });
+        a.appendChild(el("span", { class: "gc-sr-name" }, "接入并查看「" + r.query + "」"));
+        a.appendChild(el("span", { class: "gc-sr-sub" }, "不在当前股票池，回车后向行情源核验再加入"));
+        list.appendChild(a);
+        return;
+      }
+      if (showGroups && r.group !== lastGroup) {
+        lastGroup = r.group;
+        list.appendChild(el("div", { class: "gc-search-group" }, r.group));
+      }
+      var p = byCode[r.code] || {};
+      var b = el("button", { type: "button", class: "gc-search-row", "data-gc-row": String(i) });
+      var left = el("span", { class: "gc-sr-main" });
+      left.appendChild(el("span", { class: "gc-sr-name" }, r.name));
+      left.appendChild(el("span", { class: "gc-sr-code num" }, r.code + (r.sector ? " · " + r.sector : "")));
+      b.appendChild(left);
+      if (!showGroups && r.group) b.appendChild(el("span", { class: "gc-sr-tag" }, r.group));
+      var right = el("span", { class: "gc-sr-quote num" });
+      right.appendChild(el("span", { class: "gc-sr-px" }, typeof p.px === "number" ? p.px.toFixed(2) : "--"));
+      var pct = el("span", { class: "gc-sr-pct " + (p.pct > 0 ? "up" : p.pct < 0 ? "down" : "") }, fmtPct(p.pct));
+      right.appendChild(pct);
+      b.appendChild(right);
+      list.appendChild(b);
+    });
+    paintActive();
+  }
+  function paintActive() {
+    var rows = doc.querySelectorAll("#gcSearchList [data-gc-row]");
+    for (var i = 0; i < rows.length; i++) {
+      var on = Number(rows[i].getAttribute("data-gc-row")) === search.idx;
+      setClass(rows[i], "active", on);
+      if (on && rows[i].scrollIntoView) rows[i].scrollIntoView({ block: "nearest" });
+    }
+  }
+  function openSearch(prefill) {
+    var ov = $("gcSearchOverlay"),
+      inp = $("gcSearchInput");
+    if (!ov || !inp) return;
+    closePopovers();
+    ov.hidden = false;
+    search.open = true;
+    inp.value = prefill || "";
+    renderSearch();
+    inp.focus();
+  }
+  function closeSearch() {
+    var ov = $("gcSearchOverlay");
+    if (ov) ov.hidden = true;
+    search.open = false;
+  }
+  function showCenterPane() {
+    var b = doc.querySelector('#mobileNav [data-mob="paneCenter"]');
+    if (b && !b.classList.contains("active")) b.click();
+    try {
+      root.scrollTo(0, 0);
+    } catch (e) {}
+  }
+  function pick(row) {
+    if (!row) return;
+    closeSearch();
+    if (row.type === "add") {
+      var inp = $("inpAddCode"),
+        btn = $("btnAddStock");
+      if (inp && btn) {
+        inp.value = row.query;
+        btn.click();
+      }
+      showCenterPane();
+      return;
+    }
+    if (root.LanShuApp && root.LanShuApp.jumpTo) root.LanShuApp.jumpTo(row.code);
+    showCenterPane();
+  }
+  api.openSearch = openSearch;
+  api.closeSearch = closeSearch;
+
+  /* ---- 周期快捷栏 ---- */
+  function currentQuickKey() {
+    var m = doc.querySelector("#chartModeGroup .active[data-cmode]"),
+      p = doc.querySelector("#periodGroup .active[data-period]");
+    return quickKey(m ? m.getAttribute("data-cmode") : "kline", p ? p.getAttribute("data-period") : "day");
+  }
+  function runQuick(key) {
+    quickActions(key).forEach(function (a) {
+      var sel = a.group === "cmode" ? '#chartModeGroup [data-cmode="' + a.value + '"]' : '#periodGroup [data-period="' + a.value + '"]';
+      var b = doc.querySelector(sel);
+      if (b && !b.classList.contains("active")) b.click();
+    });
+    syncQuick();
+  }
+  function syncQuick() {
+    var bar = $("gcQuickBar");
+    if (!bar) return;
+    var key = currentQuickKey();
+    var btns = bar.querySelectorAll("[data-gc-quick]");
+    for (var i = 0; i < btns.length; i++) setClass(btns[i], "active", btns[i].getAttribute("data-gc-quick") === key);
+    var mm = $("gcMinBtn");
+    if (mm) {
+      var isMin = QUICK_MINUTES.some(function (x) {
+        return x.key === key;
+      });
+      setClass(mm, "active", isMin);
+      var want = (isMin ? quickLabel(key) : "分钟") + " ▾";
+      if (mm.textContent !== want) mm.textContent = want;
+    }
+  }
+  function buildQuickBar() {
+    var header = doc.querySelector("#viewChart .chart-header"),
+      tools = header && header.querySelector(".ch-tools");
+    if (!header || !tools) return;
+    var bar = el("div", { id: "gcQuickBar", class: "gc-quick-bar" });
+    var seg = el("div", { class: "gc-quick-seg", role: "group", "aria-label": "周期" });
+    QUICK_PRIMARY.forEach(function (q) {
+      seg.appendChild(el("button", { type: "button", class: "gc-quick-btn", "data-gc-quick": q.key }, q.label));
+    });
+    var minWrap = el("span", { class: "gc-min-wrap" });
+    minWrap.appendChild(el("button", { type: "button", class: "gc-quick-btn", id: "gcMinBtn", "aria-haspopup": "true" }, "分钟 ▾"));
+    var minMenu = el("div", { class: "gc-min-menu", id: "gcMinMenu" });
+    QUICK_MINUTES.forEach(function (q) {
+      minMenu.appendChild(el("button", { type: "button", class: "gc-quick-btn", "data-gc-quick": q.key }, q.label));
+    });
+    minWrap.appendChild(minMenu);
+    seg.appendChild(minWrap);
+    bar.appendChild(seg);
+    bar.appendChild(el("button", { type: "button", class: "gc-tools-btn", id: "gcToolsBtn", "aria-expanded": "false" }, "图表设置"));
+    header.insertBefore(bar, tools);
+    bar.addEventListener("click", function (e) {
+      var q = e.target.closest("[data-gc-quick]");
+      if (q) {
+        runQuick(q.getAttribute("data-gc-quick"));
+        setClass(html, "gc-minmenu-open", false);
+        return;
+      }
+      if (e.target.closest("#gcMinBtn")) {
+        var open = !html.classList.contains("gc-minmenu-open");
+        closePopovers();
+        setClass(html, "gc-minmenu-open", open);
+        return;
+      }
+      if (e.target.closest("#gcToolsBtn")) {
+        var on = !html.classList.contains("gc-tools-open");
+        setClass(html, "gc-tools-open", on);
+        $("gcToolsBtn").setAttribute("aria-expanded", on ? "true" : "false");
+        try {
+          root.dispatchEvent(new root.Event("resize"));
+        } catch (err) {}
+      }
+    });
+    if (root.MutationObserver) {
+      var mo = new root.MutationObserver(syncQuick);
+      ["chartModeGroup", "periodGroup"].forEach(function (id) {
+        var g = $(id);
+        if (g) mo.observe(g, { attributes: true, subtree: true, attributeFilter: ["class"] });
+      });
+    }
+    syncQuick();
+  }
+
+  /* ---- 页签「更多」 ---- */
+  var PRIMARY_VIEWS = ["viewChart", "viewPortfolio", "viewV10"];
+  function tabLabel(t) {
+    var s = "";
+    for (var i = 0; i < t.childNodes.length; i++) if (t.childNodes[i].nodeType === 3) s += t.childNodes[i].textContent;
+    return s.trim();
+  }
+  function syncTabs() {
+    var btn = $("gcTabMoreBtn");
+    if (!btn) return;
+    var act = doc.querySelector("#gcTabMorePanel .c-tab.active");
+    setClass(btn, "active", !!act);
+    var want = (act ? tabLabel(act) : "更多") + " ▾";
+    if (btn.textContent !== want) btn.textContent = want;
+  }
+  function buildTabs() {
+    var tabs = $("centerTabs");
+    if (!tabs) return;
+    var panel = el("div", { id: "gcTabMorePanel", class: "gc-tab-more-panel" });
+    var rest = [];
+    for (var i = 0; i < tabs.children.length; i++) {
+      var c = tabs.children[i];
+      if (c.classList.contains("c-tab") && PRIMARY_VIEWS.indexOf(c.getAttribute("data-view")) < 0) rest.push(c);
+    }
+    if (!rest.length) return;
+    var wrap = el("span", { class: "gc-tab-more-wrap" });
+    var btn = el("button", { type: "button", class: "c-tab gc-tab-more-btn", id: "gcTabMoreBtn", "aria-haspopup": "true" }, "更多 ▾");
+    tabs.insertBefore(wrap, rest[0]);
+    wrap.appendChild(btn);
+    rest.forEach(function (c) {
+      panel.appendChild(c);
+    });
+    // 仍留在 #centerTabs 里：主程序按 "#centerTabs .c-tab" 切换高亮、按委托处理点击，都不用改
+    wrap.appendChild(panel);
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var open = !html.classList.contains("gc-tabmore-open");
+      closePopovers();
+      setClass(html, "gc-tabmore-open", open);
+    });
+    if (root.MutationObserver) {
+      new root.MutationObserver(syncTabs).observe(panel, { attributes: true, subtree: true, attributeFilter: ["class"] });
+    }
+    syncTabs();
+  }
+
+  /* ---- 顶栏：搜索入口 + 工具菜单 ---- */
+  function buildTopbar() {
+    var bar = doc.querySelector("header.topbar"),
+      brand = bar && bar.querySelector(".brand-cluster"),
+      ctl = bar && bar.querySelector(".top-controls");
+    if (!bar || !ctl) return;
+    var sb = el("button", { type: "button", id: "gcSearchBtn", class: "gc-search-btn", title: "搜索股票（快捷键 /）" });
+    sb.appendChild(el("span", { class: "gc-search-ico", "aria-hidden": "true" }, "⌕"));
+    sb.appendChild(el("span", { class: "gc-search-ph" }, "搜索股票 · 代码 / 名称"));
+    sb.appendChild(el("kbd", { class: "gc-search-kbd" }, "/"));
+    if (brand && brand.nextSibling) bar.insertBefore(sb, brand.nextSibling);
+    else bar.insertBefore(sb, bar.firstChild);
+    sb.addEventListener("click", function () {
+      openSearch("");
+    });
+    var mb = el("button", { type: "button", id: "gcMenuBtn", class: "ctrl-btn gc-menu-btn", "aria-haspopup": "true", title: "教程、主题、刷新频率等" }, "菜单");
+    bar.appendChild(mb);
+    mb.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var open = !html.classList.contains("gc-topctl-open");
+      closePopovers();
+      setClass(html, "gc-topctl-open", open);
+    });
+    var elder = $("btnElderMode");
+    if (elder) bar.insertBefore(elder, mb);
+    var tg = el("button", { type: "button", id: "gcShellToggle", class: "ctrl-btn gc-shell-toggle" }, isSimple() ? "专业布局（全部展开）" : "简洁布局");
+    ctl.appendChild(tg);
+    tg.addEventListener("click", function () {
+      setMode(isSimple() ? "pro" : "simple");
+    });
+  }
+
+  /* ---- 手机上把「数据状态」「大盘闸门」并进指数条，顶栏只占两行；桌面放回原位 ---- */
+  var homes = {};
+  function placeStatus() {
+    var tape = $("indexTape"),
+      pill = $("btnManualSync"),
+      gate = $("topGateBadge");
+    if (!tape || !pill || !gate) return;
+    if (!homes.pill) {
+      homes.pill = { parent: pill.parentNode, next: pill.nextSibling };
+      homes.gate = { parent: gate.parentNode, next: gate.nextSibling };
+    }
+    var phone = isSimple() && root.matchMedia && root.matchMedia("(max-width: 860px)").matches;
+    if (phone) {
+      if (pill.parentNode !== tape) tape.insertBefore(pill, tape.firstChild);
+      if (gate.parentNode !== tape) tape.appendChild(gate);
+    } else {
+      if (pill.parentNode !== homes.pill.parent) homes.pill.parent.insertBefore(pill, homes.pill.next);
+      if (gate.parentNode !== homes.gate.parent) homes.gate.parent.insertBefore(gate, homes.gate.next);
+    }
+  }
+
+  /* ---- 标题可点：点股票名直接换股 ---- */
+  function watchTitle() {
+    var name = $("chName");
+    if (!name) return;
+    name.setAttribute("role", "button");
+    name.setAttribute("tabindex", "0");
+    name.setAttribute("title", "点击换一只股票（快捷键 /）");
+    name.addEventListener("click", function () {
+      if (isSimple()) openSearch("");
+    });
+    var last = "";
+    function record() {
+      var s = appState();
+      var code = s && s.activeCode;
+      if (!code || code === last || !/^\d{6}$/.test(code)) return;
+      last = code;
+      ls.set(KEY_RECENT, JSON.stringify(pushRecent(readRecent(), code, 8)));
+    }
+    if (root.MutationObserver) new root.MutationObserver(record).observe(name, { childList: true, characterData: true, subtree: true });
+    record();
+    // 标题旁那行「状态 · 低吸 · 止损」与下方计划条重复，简洁布局里不显示；周期不可用之类的提示照常显示
+    var meta = $("chMeta");
+    function classifyMeta() {
+      setClass(meta, "gc-meta-plan", /·\s*低吸\s.*·\s*止损\s|·\s*RSI14\s/.test(meta.textContent || ""));
+    }
+    if (meta) {
+      if (root.MutationObserver) new root.MutationObserver(classifyMeta).observe(meta, { childList: true, characterData: true, subtree: true });
+      classifyMeta();
+    }
+  }
+
+  /* ---- 教程 / 讲堂要高亮的控件若被收起，先展开；快捷栏可代替原模式组 ---- */
+  api.resolveTarget = function (selector) {
+    var t = null;
+    try {
+      t = doc.querySelector(selector);
+    } catch (e) {
+      return null;
+    }
+    if (!t || !isSimple() || !t.closest) return t;
+    if (selector === "#chartModeGroup" && !html.classList.contains("gc-tools-open")) return $("gcQuickBar") || t;
+    if (t.closest(".ch-tools")) setClass(html, "gc-tools-open", true);
+    else if (t.closest(".top-controls")) {
+      setClass(html, "gc-topctl-open", true);
+      revealAt = Date.now();
+    } else if (t.closest("#gcTabMorePanel")) {
+      setClass(html, "gc-tabmore-open", true);
+      revealAt = Date.now();
+    }
+    return t;
+  };
+
+  function isTyping(t) {
+    if (!t) return false;
+    var tag = (t.tagName || "").toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || t.isContentEditable;
+  }
+  function init() {
+    if ($("gcSearchOverlay")) return;
+    buildTopbar();
+    buildQuickBar();
+    buildTabs();
+    buildSearch();
+    watchTitle();
+    placeStatus();
+    if (root.matchMedia) {
+      var mq = root.matchMedia("(max-width: 860px)");
+      if (mq.addEventListener) mq.addEventListener("change", placeStatus);
+      else if (mq.addListener) mq.addListener(placeStatus);
+    }
+    doc.addEventListener("click", function (e) {
+      if (Date.now() - revealAt < 120) return;
+      var t = e.target;
+      if (t.closest && t.closest("#gcTabMorePanel")) {
+        setClass(html, "gc-tabmore-open", false);
+        return;
+      }
+      if (t.closest && (t.closest(".top-controls") || t.closest("#gcMenuBtn") || t.closest("#gcTabMoreBtn") || t.closest("#gcMinBtn"))) {
+        // 菜单里的普通按钮点完即收；下拉框留着让人选
+        if (t.closest(".top-controls") && !t.closest("select") && !t.closest("#gcShellToggle")) setClass(html, "gc-topctl-open", false);
+        return;
+      }
+      closePopovers();
+    });
+    doc.addEventListener("keydown", function (e) {
+      if (search.open) return;
+      var k = e.key;
+      if ((k === "/" && !isTyping(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) || ((e.ctrlKey || e.metaKey) && (k === "k" || k === "K"))) {
+        e.preventDefault();
+        openSearch("");
+      } else if (k === "Escape") closePopovers();
+    });
+  }
+  if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);
+  else init();
+})(typeof globalThis !== "undefined" ? globalThis : this);
