@@ -1337,6 +1337,505 @@
     }
     return out({ status: status, bias: bias, score: score, label: label, tone: tone, detail: legTxt + "。" + missTxt + tail, script: script });
   }
+  /* ---------------- 集合竞价时钟 ----------------
+   * 只按北京时间的周一到周五判断；法定节假日这里不知道，照实说。 */
+  var AUCTION_PHASES = [
+    { key: "PRE", from: 0, label: "盘前 · 09:15 开始竞价", auction: false, cancelable: null, note: "09:15 开始接受申报。" },
+    { key: "OPEN_CANCEL", from: 9 * 3600 + 15 * 60, label: "开盘集合竞价 · 可撤单", auction: true, cancelable: true, note: "09:20 之后不能撤单；在这之前挂出来的高开、低开都可以撤掉，不算数。" },
+    { key: "OPEN_LOCKED", from: 9 * 3600 + 20 * 60, label: "开盘集合竞价 · 不可撤单", auction: true, cancelable: false, note: "现在的挂单撤不掉，09:25 撮合出开盘价。" },
+    { key: "OPEN_MATCH", from: 9 * 3600 + 25 * 60, label: "开盘价已撮合 · 09:30 开盘", auction: false, cancelable: null, note: "09:25 的撮合价就是开盘价；09:25–09:30 的申报留到开盘后成交。" },
+    { key: "AM", from: 9 * 3600 + 30 * 60, label: "上午连续竞价", auction: false, cancelable: null, note: "" },
+    { key: "LUNCH", from: 11 * 3600 + 30 * 60, label: "午间休市", auction: false, cancelable: null, note: "" },
+    { key: "PM", from: 13 * 3600, label: "下午连续竞价", auction: false, cancelable: null, note: "14:57 进入收盘集合竞价。" },
+    { key: "CLOSE_CALL", from: 14 * 3600 + 57 * 60, label: "收盘集合竞价 · 不可撤单", auction: true, cancelable: false, note: "14:57–15:00 的申报不能撤，15:00 一次撮合出收盘价。" },
+    { key: "CLOSED_GAP", from: 15 * 3600, label: "已收盘", auction: false, cancelable: null, note: "15:05 起科创板、创业板有盘后固定价格交易。" },
+    { key: "AFTER_FIXED", from: 15 * 3600 + 5 * 60, label: "盘后固定价格交易（科创板 / 创业板）", auction: false, cancelable: null, note: "15:05–15:30 按当日收盘价成交。" },
+    { key: "CLOSED", from: 15 * 3600 + 30 * 60, label: "已收盘", auction: false, cancelable: null, note: "" },
+  ];
+  function pad2(v) {
+    return (v < 10 ? "0" : "") + v;
+  }
+  function easternHm(ms) {
+    try {
+      var parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms));
+      var h = "";
+      var m = "";
+      parts.forEach(function (p) {
+        if (p.type === "hour") h = p.value;
+        if (p.type === "minute") m = p.value;
+      });
+      return h && m ? h + ":" + m : null;
+    } catch (_e) {
+      return null;
+    }
+  }
+  function auctionClock(nowMs) {
+    var ms = num(nowMs);
+    if (ms === null) ms = Date.now();
+    var d = new Date(ms + 8 * 3600 * 1000);
+    var sod = d.getUTCHours() * 3600 + d.getUTCMinutes() * 60 + d.getUTCSeconds();
+    var date = d.toISOString().slice(0, 10);
+    var dow = d.getUTCDay();
+    var et = easternHm(ms);
+    var base = { date: date, hms: pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes()) + ":" + pad2(d.getUTCSeconds()), et: et, etLabel: et ? "美东 " + et : "", calendarNote: "法定节假日休市以交易所公告为准，这里只按周一到周五判断。" };
+    if (dow === 0 || dow === 6) return deepFreeze(Object.assign(base, { phase: "CLOSED", label: "周末休市", isAuction: false, cancelable: null, note: "", nextPhase: null, secondsToNext: null }));
+    var idx = 0;
+    for (var i = 0; i < AUCTION_PHASES.length; i++) if (sod >= AUCTION_PHASES[i].from) idx = i;
+    var p = AUCTION_PHASES[idx];
+    var nx = AUCTION_PHASES[idx + 1] || null;
+    return deepFreeze(Object.assign(base, { phase: p.key, label: p.label, isAuction: p.auction, cancelable: p.cancelable, note: p.note, nextPhase: nx ? nx.key : null, secondsToNext: nx ? nx.from - sod : null }));
+  }
+  /* ---------------- 竞价读数 ----------------
+   * 腾讯 L1 在集合竞价时：买一价 = 卖一价 = 虚拟匹配价，买一量 = 匹配量，买二量 / 卖二量 = 未匹配量。
+   * trail 由页面传进来（本函数不存任何状态）：[{ ms, px, matched, ub, us }]，连续竞价时段的样本带 continuous: true。 */
+  var AUCTION = { TRAP_GAP_SHARE: 0.15, TRAP_DROP: 0.5, CLOSE_DEV_SHARE: 0.1 };
+  function quoteMs(q) {
+    var raw = q && q.timeRaw ? String(q.timeRaw) : "";
+    if (!/^\d{14}$/.test(raw)) return null;
+    var ms = Date.parse(raw.slice(0, 4) + "-" + raw.slice(4, 6) + "-" + raw.slice(6, 8) + "T" + raw.slice(8, 10) + ":" + raw.slice(10, 12) + ":" + raw.slice(12, 14) + "+08:00");
+    return isFinite(ms) ? ms : null;
+  }
+  function r2(v) {
+    return Math.round(v * 100) / 100;
+  }
+  function pc1(v) {
+    return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%";
+  }
+  function pc2(v) {
+    return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2) + "%";
+  }
+  function auctionRead(input) {
+    input = input || {};
+    var q = input.quote || null;
+    var nowMs = num(input.nowMs);
+    if (nowMs === null) nowMs = Date.now();
+    var clock = auctionClock(nowMs);
+    var res = { status: "UNVERIFIED", phase: clock.phase, label: "竞价数据未核验", virtualPx: null, gapPct: null, openGapPct: null, matchedLots: null, unmatchedBuyLots: null, unmatchedSellLots: null, committeeDiff: null, committeeRatio: null, cancelable: clock.cancelable, cancelTrap: null, trapChecked: false, closing: null, fixedPrice: null, lines: [], asOf: null, source: "腾讯行情 L1" };
+    var out = function (o) {
+      return deepFreeze(Object.assign(res, o));
+    };
+    if (!q) return out({ lines: ["行情没有取到。"] });
+    var qms = quoteMs(q);
+    if (qms === null) return out({ lines: ["行情没有带时间，不当成竞价数据。"] });
+    var qc = auctionClock(qms);
+    var stamp = qc.date + " " + qc.hms;
+    res.asOf = stamp;
+    var prev = num(q.prevClose);
+    var code = String(q.code || "");
+    var dp = priceDecimals(code, q.name);
+    var band = limitPct(code, q.name) || 0.1;
+    var sameDay = qc.date === clock.date;
+    if (!clock.isAuction) {
+      var open = num(q.open);
+      res.status = "OFF_WINDOW";
+      res.label = "非竞价时段 · 最近快照截至 " + (sameDay ? qc.hms : stamp);
+      if (sameDay && open !== null && open > 0 && prev !== null && prev > 0) res.openGapPct = r2((open / prev - 1) * 100);
+      if (clock.phase === "AFTER_FIXED") {
+        var eligible = /^(688|689|300|301|302)/.test(code.replace(/\D/g, "").slice(-6));
+        var close = num(q.price);
+        res.fixedPrice = eligible
+          ? { eligible: true, px: close, rule: "盘后固定价格交易 15:05–15:30：按今天收盘价" + (close !== null && close > 0 ? " " + close.toFixed(dp) : "") + " 成交，时间优先，可以撤单；只有科创板和创业板有。" }
+          : { eligible: false, px: null, rule: "主板没有盘后固定价格交易，15:00 之后今天不能再成交。" };
+        res.lines.push(res.fixedPrice.rule);
+      }
+      return out({});
+    }
+    var openSession = clock.phase !== "CLOSE_CALL";
+    var inSession = sameDay && (openSession ? qc.phase === "OPEN_CANCEL" || qc.phase === "OPEN_LOCKED" : qc.phase === "CLOSE_CALL");
+    if (!inSession) return out({ label: "行情停在 " + stamp + "，不是这一场竞价的数据", lines: ["行情时间 " + stamp + " 不在这一场竞价里，虚拟价不出数。"] });
+    var b = Array.isArray(q.bids) ? q.bids : [];
+    var a = Array.isArray(q.asks) ? q.asks : [];
+    var b1 = b[0] ? num(b[0].px) : null;
+    var a1 = a[0] ? num(a[0].px) : null;
+    if (b1 === null || a1 === null || b1 <= 0 || Math.abs(b1 - a1) > 1e-9 || prev === null || prev <= 0) return out({ label: "盘口不是竞价形态（买一价 ≠ 卖一价），虚拟价未核验", lines: ["买一价和卖一价不相等，这不是集合竞价的盘口，不出虚拟价。"] });
+    var ub = b[1] ? Math.max(0, Math.round(num(b[1].vol) || 0)) : 0;
+    var us = a[1] ? Math.max(0, Math.round(num(a[1].vol) || 0)) : 0;
+    var gap = r2((b1 / prev - 1) * 100);
+    Object.assign(res, { status: "OK", phase: qc.phase, cancelable: qc.cancelable, label: qc.label, virtualPx: b1, gapPct: gap, matchedLots: Math.max(0, Math.round(num(b[0].vol) || 0)), unmatchedBuyLots: ub, unmatchedSellLots: us, committeeDiff: ub - us, committeeRatio: ub + us > 0 ? r2(((ub - us) / (ub + us)) * 100) : null });
+    var dayStart = Date.parse(qc.date + "T00:00:00+08:00");
+    var trail = (Array.isArray(input.trail) ? input.trail : []).filter(function (s) {
+      return s && num(s.ms) !== null && num(s.px) !== null && s.ms >= dayStart && s.ms < qms;
+    });
+    if (qc.phase === "OPEN_CANCEL") {
+      res.lines.push("09:20 前的挂单可以撤：现在的虚拟" + (gap >= 0 ? "高开 " : "低开 ") + pc2(gap) + " 不算数，09:20 之后再看。");
+      return out({});
+    }
+    if (qc.phase === "OPEN_LOCKED") {
+      var lockAt = dayStart + (9 * 3600 + 20 * 60) * 1000;
+      var pre = trail.filter(function (s) {
+        return s.ms >= dayStart + (9 * 3600 + 15 * 60) * 1000 && s.ms < lockAt;
+      });
+      if (!pre.length) {
+        res.lines.push("没有 09:20 前的样本，无法判断有没有撤单；只看现在：虚拟价 " + b1.toFixed(dp) + "（" + pc2(gap) + "）。");
+        return out({});
+      }
+      res.trapChecked = true;
+      var gaps = pre.map(function (s) {
+        return r2((s.px / prev - 1) * 100);
+      });
+      var maxGap = Math.max.apply(null, gaps);
+      var minGap = Math.min.apply(null, gaps);
+      var peakUb = Math.max.apply(null, pre.map(function (s) { return num(s.ub) || 0; }));
+      var peakUs = Math.max.apply(null, pre.map(function (s) { return num(s.us) || 0; }));
+      var th = r2(AUCTION.TRAP_GAP_SHARE * band * 100);
+      if (maxGap - gap >= th && peakUb > 0 && ub <= peakUb * (1 - AUCTION.TRAP_DROP)) {
+        res.cancelTrap = { kind: "PULLED_BIDS", peakGapPct: maxGap, nowGapPct: gap, peakUnmatchedBuyLots: peakUb, nowUnmatchedBuyLots: ub, text: "09:20 前虚拟价最高挂到 " + pc1(maxGap) + "、买方未匹配 " + thousands(peakUb) + " 手；不能撤单之后只剩 " + pc1(gap) + "、" + thousands(ub) + " 手：高开是挂出来又撤掉的，今天不追这个高开。" };
+        res.lines.push(res.cancelTrap.text);
+      } else if (gap - minGap >= th && peakUs > 0 && us <= peakUs * (1 - AUCTION.TRAP_DROP)) {
+        res.cancelTrap = { kind: "PULLED_OFFERS", peakGapPct: minGap, nowGapPct: gap, peakUnmatchedSellLots: peakUs, nowUnmatchedSellLots: us, text: "09:20 前虚拟价最低压到 " + pc1(minGap) + "、卖方未匹配 " + thousands(peakUs) + " 手；不能撤单之后回到 " + pc1(gap) + "、" + thousands(us) + " 手：低开是挂出来又撤掉的，不因为它卖出。" };
+        res.lines.push(res.cancelTrap.text);
+      } else res.lines.push("09:20 之后买卖挂单没有撤：虚拟价 " + b1.toFixed(dp) + "（" + pc2(gap) + "）是撤不掉的真实挂单撮出来的。");
+      return out({});
+    }
+    var callAt = dayStart + (14 * 3600 + 57 * 60) * 1000;
+    var ref = trail.filter(function (s) {
+      return s.ms < callAt && s.ms >= dayStart + 13 * 3600 * 1000 && s.px > 0;
+    });
+    if (!ref.length) {
+      res.lines.push("没有 14:57 前的成交价，尾盘偏离不计算；虚拟收盘价 " + b1.toFixed(dp) + "。");
+      return out({});
+    }
+    var refPx = ref[ref.length - 1].px;
+    var dev = r2((b1 / refPx - 1) * 100);
+    var cth = r2(AUCTION.CLOSE_DEV_SHARE * band * 100);
+    if (dev <= -cth && us > ub) res.closing = { kind: "DUMP", devPct: dev, thresholdPct: cth, refPx: refPx, text: "尾盘砸盘：虚拟收盘价 " + b1.toFixed(dp) + " 比 14:57 前的 " + Number(refPx).toFixed(dp) + " 低 " + pc2(dev) + "，卖方未匹配 " + thousands(us) + " 手多于买方 " + thousands(ub) + " 手。收盘价会被砸低，止损只看 15:00 的收盘价。" };
+    else if (dev >= cth && ub > us) res.closing = { kind: "GRAB", devPct: dev, thresholdPct: cth, refPx: refPx, text: "尾盘抢筹：虚拟收盘价 " + b1.toFixed(dp) + " 比 14:57 前的 " + Number(refPx).toFixed(dp) + " 高 " + pc2(dev) + "，买方未匹配 " + thousands(ub) + " 手多于卖方 " + thousands(us) + " 手。现在追进去今天卖不掉，明天开盘才见分晓。" };
+    res.lines.push(res.closing ? res.closing.text : "收盘集合竞价：虚拟收盘价 " + b1.toFixed(dp) + "，相对 14:57 前 " + pc2(dev) + "，在 ±" + cth.toFixed(1) + "% 以内。");
+    return out({});
+  }
+  /* ---------------- 快讯标签：龙虎榜 / 席位 / 资金 / 风险提示 ----------------
+   * 只看标题里逐字出现的词，不推断席位是谁。 */
+  var FLASH_TAGS = [
+    ["DRAGON_TIGER", /龙虎榜/],
+    ["SEAT_QUANT", /量化/],
+    ["SEAT_HOT_MONEY", /游资|营业部/],
+    ["SEAT_INSTITUTION", /机构(专用|席位|净买|净卖)/],
+    ["NORTHBOUND", /[沪深]股通|北向/],
+    ["NET_INFLOW", /净买入|净流入/],
+    ["NET_OUTFLOW", /净卖出|净流出/],
+    ["REDUCE", /减持/],
+    ["ABNORMAL", /异常波动|异动公告/],
+    ["INQUIRY", /问询函|关注函|监管函|立案/],
+    ["LIFT_BAN", /解禁/],
+  ];
+  var FLASH_TAG_TEXT = { DRAGON_TIGER: "龙虎榜", SEAT_QUANT: "量化席位", SEAT_HOT_MONEY: "游资营业部", SEAT_INSTITUTION: "机构席位", NORTHBOUND: "北向资金", NET_INFLOW: "净买入", NET_OUTFLOW: "净卖出", REDUCE: "减持", ABNORMAL: "异常波动", INQUIRY: "监管问询", LIFT_BAN: "解禁" };
+  function catalystTags(list) {
+    var has = {};
+    var latest = {};
+    FLASH_TAGS.forEach(function (t) {
+      has[t[0]] = false;
+    });
+    if (!Array.isArray(list)) return deepFreeze({ status: "UNVERIFIED", items: [], has: has, latest: latest });
+    var items = list
+      .filter(function (it) {
+        return it && typeof it.title === "string" && it.title && typeof it.time === "string" && it.time;
+      })
+      .map(function (it) {
+        var tags = FLASH_TAGS.filter(function (t) {
+          return t[1].test(it.title);
+        }).map(function (t) {
+          return t[0];
+        });
+        return { title: it.title, time: it.time, tags: tags };
+      })
+      .sort(function (x, y) {
+        return x.time < y.time ? 1 : x.time > y.time ? -1 : 0;
+      });
+    items.forEach(function (it) {
+      it.tags.forEach(function (t) {
+        has[t] = true;
+        if (!latest[t]) latest[t] = it;
+      });
+    });
+    return deepFreeze({ status: items.length ? "OK" : "EMPTY", items: items, has: has, latest: latest });
+  }
+  /* 次日竞价分歧剧本：只在有席位 / 资金 / 风险提示快讯时才出，每一行都带那条快讯的原标题和时间。 */
+  var AUCTION_PB = { WINDOW_MS: 80 * 3600 * 1000, GAP_SHARE: 0.3 };
+  function auctionPlaybook(input) {
+    input = input || {};
+    var tags = input.tags || catalystTags(null);
+    var res = { status: "NONE", code: String(input.code || ""), name: String(input.name || ""), lines: [] };
+    if (tags.status === "UNVERIFIED") return deepFreeze(Object.assign(res, { status: "UNVERIFIED" }));
+    var nowMs = num(input.nowMs);
+    if (nowMs === null) nowMs = Date.now();
+    var fresh = tags.items.filter(function (it) {
+      var ms = noticeMs(it.time);
+      return ms !== null && ms <= nowMs && nowMs - ms <= AUCTION_PB.WINDOW_MS;
+    });
+    var prev = num(input.prevClose);
+    var code = res.code;
+    var dp = priceDecimals(code, res.name);
+    var band = limitPct(code, res.name) || 0.1;
+    var shares = Math.max(0, Math.round(num(input.shares) || 0));
+    var avail = Math.max(0, Math.round(num(input.availableShares) || 0));
+    var half = halfShares(avail, code);
+    var holder = shares > 0;
+    var gapPct = r2(AUCTION_PB.GAP_SHARE * band * 100);
+    var gapPx = prev !== null && prev > 0 ? (prev * (1 + AUCTION_PB.GAP_SHARE * band)).toFixed(dp) : null;
+    var evOf = function (it) {
+      return { title: it.title, time: it.time };
+    };
+    var add = function (tag, when, then, it) {
+      res.lines.push({ tag: tag, when: when, then: then, evidence: evOf(it) });
+    };
+    var seat = fresh.filter(function (it) {
+      return it.tags.indexOf("DRAGON_TIGER") >= 0 && (it.tags.indexOf("SEAT_QUANT") >= 0 || it.tags.indexOf("SEAT_HOT_MONEY") >= 0);
+    })[0];
+    var sellTxt = avail <= 0 ? "今天买入的卖不了，不加仓" : half > 0 ? "卖出一半：" + thousands(half) + " 股" : "卖出全部可卖的 " + thousands(avail) + " 股";
+    if (seat && gapPx) {
+      var seatName = seat.tags.indexOf("SEAT_QUANT") >= 0 ? "量化席位" : "游资营业部";
+      var runner = input.lifeState === "RUNNER" ? "奔跑仓也一样：" : "";
+      if (holder) {
+        add("SEAT", "09:25 开盘价在 " + gapPx + "（" + pc1(gapPct) + "）上方，开盘后 5 分钟内跌破开盘价", runner + sellTxt + "。龙虎榜上买入的是" + seatName + "，这类席位隔日就卖，冲高不封板就是它在走。", seat);
+        add("SEAT", "09:25 开盘价在昨收 " + prev.toFixed(dp) + " 下方", "不补仓，按原剧本的底线执行：" + seatName + "已经在集合竞价卖出。", seat);
+      } else {
+        add("SEAT", "09:25 开盘价在 " + gapPx + "（" + pc1(gapPct) + "）上方", "不追：龙虎榜上买入的是" + seatName + "，这类席位隔日就卖。", seat);
+        add("SEAT", "开盘后 30 分钟内跌破开盘价", "当天不买。", seat);
+      }
+    }
+    var flowOut = fresh.filter(function (it) {
+      return it !== seat && it.tags.indexOf("NET_OUTFLOW") >= 0;
+    })[0];
+    if (flowOut) add("FLOW", "明早竞价高开", (holder ? "高开是卖点不是买点：不加仓" + (half > 0 ? "，冲高回落到开盘价下方" + sellTxt : "") : "不买") + "。", flowOut);
+    var flowIn = fresh.filter(function (it) {
+      return it !== seat && it.tags.indexOf("NET_INFLOW") >= 0 && (it.tags.indexOf("SEAT_INSTITUTION") >= 0 || it.tags.indexOf("NORTHBOUND") >= 0);
+    })[0];
+    if (flowIn && prev !== null && prev > 0) add("FLOW", "明早竞价低开但开盘价不低于 " + (prev * (1 - AUCTION_PB.GAP_SHARE * band)).toFixed(dp) + "（" + pc1(-gapPct) + "）", (holder ? "不因为低开卖出，底线仍按原剧本。" : "不抢开盘，等收盘站稳买入区再说。"), flowIn);
+    fresh
+      .filter(function (it) {
+        return it.tags.some(function (t) {
+          return t === "REDUCE" || t === "ABNORMAL" || t === "INQUIRY" || t === "LIFT_BAN";
+        });
+      })
+      .slice(0, 2)
+      .forEach(function (it) {
+        var what = it.tags
+          .filter(function (t) {
+            return t === "REDUCE" || t === "ABNORMAL" || t === "INQUIRY" || t === "LIFT_BAN";
+          })
+          .map(function (t) {
+            return FLASH_TAG_TEXT[t];
+          })
+          .join("、");
+        add("RISK", "明早竞价，不论高开低开", (holder ? "不加仓；持仓按原剧本的底线执行" : "不买入") + "（" + what + "）。", it);
+      });
+    return deepFreeze(Object.assign(res, { status: res.lines.length ? "OK" : "NONE" }));
+  }
+  /* ---------------- 昨涨停溢价率 / 昨炸板闷杀率 ----------------
+   * 溢价率 = 上一交易日涨停的票今天涨跌幅的平均；闷杀率 = 上一交易日炸板的票今天跌 5% 以上的占比。
+   * 行情覆盖不到一半、或不足 3 只：不出数。 */
+  var PREMIUM = { MIN_COVERED: 3, MIN_SHARE: 0.5, KILL_PCT: -5 };
+  function cohortRead(cohort, quotes) {
+    var list = Array.isArray(cohort) ? cohort : [];
+    var pcts = [];
+    var promoted = 0;
+    list.forEach(function (m) {
+      var q = m && quotes ? quotes[String(m.code)] : null;
+      var p = q ? num(q.pct) : null;
+      if (p === null) return;
+      pcts.push(p);
+      var lim = num(q.limitPct);
+      if (lim === null) lim = (limitPct(m.code, m.name) || 0.1) * 100;
+      if (p >= lim - 0.15) promoted += 1;
+    });
+    var enough = pcts.length >= PREMIUM.MIN_COVERED && pcts.length / list.length >= PREMIUM.MIN_SHARE;
+    return { count: list.length, covered: pcts.length, pcts: pcts, promoted: promoted, enough: enough, note: enough ? "" : list.length ? "只取到 " + pcts.length + "/" + list.length + " 只的行情，不出数。" : "上一交易日的名单没有取到。" };
+  }
+  function premiumMeter(input) {
+    input = input || {};
+    var zt = cohortRead(input.ztCohort, input.quotes);
+    var zb = cohortRead(input.zbCohort, input.quotes);
+    var mean = function (arr) {
+      return arr.reduce(function (s, v) { return s + v; }, 0) / arr.length;
+    };
+    var share = function (arr, fn) {
+      return Math.round((arr.filter(fn).length / arr.length) * 100);
+    };
+    var date = isDate(input.cohortDate) ? input.cohortDate : null;
+    return deepFreeze({
+      status: date && (zt.enough || zb.enough) ? "OK" : "UNVERIFIED",
+      cohortDate: date,
+      label: date ? "上一交易日（" + date + "）涨停 / 炸板的票，今天的表现" : "上一交易日名单未核验",
+      zt: { count: zt.count, covered: zt.covered, premiumPct: zt.enough ? r2(mean(zt.pcts)) : null, upSharePct: zt.enough ? share(zt.pcts, function (v) { return v > 0; }) : null, promoted: zt.enough ? zt.promoted : null, note: zt.note },
+      zb: { count: zb.count, covered: zb.covered, killRatePct: zb.enough ? share(zb.pcts, function (v) { return v <= PREMIUM.KILL_PCT; }) : null, avgPct: zb.enough ? r2(mean(zb.pcts)) : null, note: zb.note },
+      asOf: input.asOf || null,
+      source: input.source || null,
+    });
+  }
+  /* ---------------- 唯一的盘中情绪温度 ----------------
+   * 指数分（60%）：6 个宽基里每个 = 50 × 日内位置 + 0.5 × 涨跌分（涨跌幅 ±2.5% 对应 100 / 0）。
+   * 封板分（40%）：封板家数 ÷ (封板 + 炸板)。两融是 T-1 数据，只带日期展示，不进分数。 */
+  var TEMP = { MIN_INDICES: 3, MIN_BOARDS: 10, W_INDEX: 0.6, W_BOARD: 0.4, SHAPE_MOVE: 0.005, SHAPE_EDGE: 0.25, PM_FROM: 13 * 60, PM_TO: 15 * 60 + 5 };
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+  function signedYi(v) {
+    return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + " 亿";
+  }
+  function marketTemperature(input) {
+    input = input || {};
+    var idx = (Array.isArray(input.indices) ? input.indices : [])
+      .map(function (x) {
+        var px = num(x && x.price);
+        var hi = num(x && x.high);
+        var lo = num(x && x.low);
+        var pct = num(x && x.pct);
+        if (px === null || hi === null || lo === null || pct === null || px <= 0 || !(hi > lo) || lo <= 0) return null;
+        var pos = clamp((px - lo) / (hi - lo), 0, 1);
+        var prev = num(x.prevClose);
+        return { sym: x.sym, name: x.name, pos: pos, pct: pct, score: 50 * pos + 0.5 * clamp(50 + pct * 20, 0, 100), upMove: prev > 0 ? hi / prev - 1 : null, downMove: prev > 0 ? lo / prev - 1 : null, asOf: x.asOf || null };
+      })
+      .filter(Boolean);
+    var pulse = input.pulse || null;
+    var zt = pulse ? num(pulse.ztCount) : null;
+    var zb = pulse ? num(pulse.zbCount) : null;
+    var boardOk = zt !== null && zb !== null && zt + zb >= TEMP.MIN_BOARDS;
+    var m = input.margin || null;
+    var marginOk = !!(m && isDate(m.date) && num(m.balanceYi) !== null);
+    var idxOk = idx.length >= TEMP.MIN_INDICES;
+    var idxScore = idxOk ? Math.round((idx.reduce(function (s, x) { return s + x.score; }, 0) / idx.length) * 10) / 10 : null;
+    var boardScore = boardOk ? Math.round((zt / (zt + zb)) * 1000) / 10 : null;
+    var asOf = idx.map(function (x) { return x.asOf; }).filter(Boolean).sort().pop() || null;
+    var components = [
+      { key: "index", label: "宽基指数 · 日内位置与涨跌", value: idxOk ? idx.length + " 个指数，平均涨跌 " + pc2(idx.reduce(function (s, x) { return s + x.pct; }, 0) / idx.length) : "未核验（只取到 " + idx.length + " 个指数）", score: idxScore, weight: boardOk ? TEMP.W_INDEX : 1, used: idx.length, verified: idxOk, asOf: asOf, source: "腾讯行情 L1" },
+      { key: "board", label: "封板 / 炸板", value: boardOk ? "封板 " + zt + " / 炸板 " + zb : zt !== null && zb !== null ? "未核验（封板 " + zt + " / 炸板 " + zb + "，家数太少）" : "未核验（涨停炸板家数没有取到）", score: boardScore, weight: boardOk ? TEMP.W_BOARD : 0, verified: boardOk, asOf: pulse ? pulse.asOf || null : null, source: pulse ? pulse.source || null : null },
+      { key: "margin", label: "T-1 两融余额", value: marginOk ? m.date + " 余额 " + Number(m.balanceYi).toLocaleString("en-US", { maximumFractionDigits: 1 }) + " 亿" + (num(m.chgYi) !== null ? "（较前一日 " + signedYi(num(m.chgYi)) + "）" : "") : "未核验（没有取到交易所两融数据）", score: null, weight: 0, verified: marginOk, asOf: marginOk ? m.date : null, source: marginOk ? m.source || "交易所两融" : null },
+    ];
+    var res = { status: "UNVERIFIED", score: null, label: "未核验", tone: "muted", note: "", components: components, shape: null, shapeText: "", asOf: asOf };
+    if (!idxOk) return deepFreeze(Object.assign(res, { note: "宽基指数只取到 " + idx.length + " 个，不出温度。" }));
+    var score = boardOk ? Math.round(idxScore * TEMP.W_INDEX + boardScore * TEMP.W_BOARD) : Math.round(idxScore);
+    var label = score >= 75 ? "过热" : score >= 60 ? "偏暖" : score >= 40 ? "中性" : score >= 25 ? "偏冷" : "冰点";
+    var tone = score >= 75 ? "hot" : score >= 60 ? "warm" : score >= 40 ? "muted" : "cold";
+    var nowMs = num(input.nowMs);
+    var mins = nowMs === null ? null : beijing(nowMs).minutes;
+    if (mins !== null && mins >= TEMP.PM_FROM && mins <= TEMP.PM_TO) {
+      var inv = idx.filter(function (x) { return x.upMove !== null && x.upMove >= TEMP.SHAPE_MOVE && x.pos <= TEMP.SHAPE_EDGE; }).length;
+      var vr = idx.filter(function (x) { return x.downMove !== null && x.downMove <= -TEMP.SHAPE_MOVE && x.pos >= 1 - TEMP.SHAPE_EDGE; }).length;
+      if (inv >= TEMP.MIN_INDICES) {
+        res.shape = "INVERTED_V";
+        res.shapeText = "午后冲高回落：" + idx.length + " 个指数里 " + inv + " 个盘中涨过 +0.5%，现在落在当日振幅最低的四分之一。今天不开新仓，不追下午的拉升。";
+      } else if (vr >= TEMP.MIN_INDICES) {
+        res.shape = "V_REVERSAL";
+        res.shapeText = "午后探底回升：" + idx.length + " 个指数里 " + vr + " 个盘中跌过 −0.5%，现在回到当日振幅最高的四分之一。已有的止损单不撤，新仓等收盘确认。";
+      }
+    }
+    return deepFreeze(Object.assign(res, { status: boardOk ? "OK" : "PARTIAL", score: score, label: label, tone: tone, note: boardOk ? "" : "涨停炸板家数未核验，只按指数算。" }));
+  }
+  /* ---------------- 四条外盘传导链（双向） ----------------
+   * 外盘只给方向，国内板块的实时涨跌决定是「确认」还是「背离」。 */
+  var CHAINS = [
+    { key: "CHIP", title: "费城半导体 + 韩国芯片 → A 股芯片 / 存储", legs: LEAD_LEGS, th: LEAD.TH, home: /半导体|芯片|存储/, homeName: "芯片 / 存储板块" },
+    { key: "AI", title: "纳斯达克 100 → A 股算力 / 光模块", legs: [{ key: "NDX", name: "纳斯达克 100", side: "US", w: 1 }], th: LEAD.TH, home: /算力|光模块|CPO|光通信|人工智能|AI/, homeName: "算力 / 光模块板块" },
+    { key: "FX", title: "离岸人民币 → 沪深 300 核心资产", legs: [{ key: "USDCNH", name: "美元兑离岸人民币", side: "FX", w: 1 }], th: 0.3, invert: true, homeName: "沪深 300" },
+    { key: "VIX", title: "VIX 恐慌指数 → 单票仓位上限", legs: [{ key: "VIX", name: "VIX", side: "US", w: 1 }], th: 0 },
+  ];
+  var INSULATED_RX = /银行|电力|煤炭|公用事业|水务|高速公路|食品饮料|白酒|中药/;
+  var HOME_TH = 0.5;
+  function transmission(input) {
+    input = input || {};
+    var nowMs = num(input.nowMs);
+    if (nowMs === null) nowMs = Date.now();
+    var byKey = {};
+    (Array.isArray(input.items) ? input.items : []).forEach(function (it) {
+      if (it && it.key) byKey[it.key] = it;
+    });
+    var boards = Array.isArray(input.boards)
+      ? input.boards.filter(function (b) {
+          return b && typeof b.name === "string" && num(b.pct) !== null;
+        })
+      : null;
+    var insulated = boards
+      ? boards
+          .filter(function (b) {
+            return INSULATED_RX.test(b.name);
+          })
+          .slice(0, 4)
+          .map(function (b) {
+            return { name: b.name, pct: num(b.pct) };
+          })
+      : [];
+    var legOf = function (L) {
+      var it = byKey[L.key];
+      var leg = { key: L.key, name: L.name, weight: L.w, side: L.side, chgPct: null, price: null, asOf: null, used: false, note: "" };
+      if (!it) return Object.assign(leg, { note: "未取到" });
+      var chg = num(it.chgPct);
+      var ms = typeof it.asOf === "string" ? Date.parse(it.asOf) : NaN;
+      if (chg === null) return Object.assign(leg, { note: "没有涨跌幅" });
+      leg.chgPct = chg;
+      leg.price = num(it.price);
+      if (!isFinite(ms)) return Object.assign(leg, { note: "没有行情时间" });
+      leg.asOf = bjShort(ms);
+      var age = (nowMs - ms) / 3600000;
+      if (age > LEAD.MAX_AGE_H || age < -1) return Object.assign(leg, { note: "已过期（" + Math.round(age) + " 小时前）" });
+      leg.used = true;
+      return leg;
+    };
+    var chains = CHAINS.map(function (C) {
+      var legs = C.legs.map(legOf);
+      var used = legs.filter(function (l) { return l.used; });
+      var res = { key: C.key, title: C.title, status: "UNVERIFIED", lead: { bias: null, score: null, legs: legs }, home: { pct: null, names: [] }, relation: null, text: "", script: [], insulated: [], capFactor: null };
+      var missing = legs.filter(function (l) { return !l.used; }).map(function (l) { return l.name + "：" + l.note; }).join("；");
+      if (C.key === "VIX") {
+        var v = used[0];
+        if (!v || v.price === null || v.price <= 0) return Object.assign(res, { text: "VIX 未核验（" + (missing || "没有点位") + "），仓位上限不因它改变。" });
+        var cap = v.price >= 30 ? 0 : v.price >= 22 ? 0.5 : 1;
+        var lvl = String(+v.price.toFixed(2));
+        return Object.assign(res, { status: "OK", capFactor: cap, lead: { bias: cap < 1 ? "HEADWIND" : "FLAT", score: v.chgPct, legs: legs }, relation: cap === 0 ? "NO_NEW" : cap === 0.5 ? "HALF" : "NORMAL", text: "VIX " + lvl + "（" + pc1(v.chgPct) + "，" + v.asOf + "）：" + (cap === 0 ? "≥ 30，今天不开新仓，已有仓位按剧本底线执行。" : cap === 0.5 ? "在 22–30 之间，单只股票的仓位上限减半。" : "低于 22，单票仓位上限按正常值；回落到 22 以下才恢复，升破 22 立刻减半。") });
+      }
+      var okLead = C.key === "CHIP" ? used.some(function (l) { return l.side === "US"; }) || used.filter(function (l) { return l.side === "KR"; }).length >= 2 : used.length === C.legs.length;
+      if (!okLead) return Object.assign(res, { text: C.title.split(" → ")[0] + "未核验（" + missing + "），这条链不给方向。" });
+      var w = 0;
+      var s = 0;
+      used.forEach(function (l) {
+        w += l.weight;
+        s += l.weight * l.chgPct;
+      });
+      var raw = Math.round((s / w) * 100) / 100;
+      var eff = C.invert ? -raw : raw;
+      var bias = eff >= C.th ? "TAILWIND" : eff <= -C.th ? "HEADWIND" : "FLAT";
+      var homePct = null;
+      var names = [];
+      if (C.key === "FX") {
+        homePct = num(input.csi300Pct);
+        names = ["沪深300"];
+      } else if (boards) {
+        var hit = boards.filter(function (b) { return C.home.test(b.name); });
+        if (hit.length) {
+          homePct = r2(hit.reduce(function (acc, b) { return acc + num(b.pct); }, 0) / hit.length);
+          names = hit.slice(0, 5).map(function (b) { return b.name; });
+        }
+      }
+      var legTxt = used.map(function (l) { return l.name + " " + pc1(l.chgPct) + (C.key === "FX" && l.price !== null ? "（" + String(+l.price.toFixed(4)) + "）" : "") + "（" + l.asOf + "）"; }).join("、");
+      var leadTxt = (bias === "HEADWIND" ? "外盘偏弱" : bias === "TAILWIND" ? "外盘偏强" : "外盘没有方向") + "：" + legTxt + (C.key === "FX" ? (raw > 0 ? "，人民币走弱" : raw < 0 ? "，人民币走强" : "") : "") + (missing ? "（" + missing + "）" : "");
+      var relation;
+      var tail;
+      var script = [];
+      if (bias === "FLAT") {
+        relation = "NO_LEAD";
+        tail = "在 ±" + C.th + "% 以内，不因为它改任何单子。";
+      } else if (homePct === null) {
+        relation = "PENDING";
+        tail = C.homeName + "的实时涨跌还没有，开盘后再对。";
+        script = bias === "HEADWIND"
+          ? [
+              { when: "09:25 " + C.homeName + "竞价低开，09:45 前收不回昨收", then: "当天不买这条线上的票；持仓按各自剧本的底线执行。" },
+              { when: "09:25 低开后 30 分钟内翻红", then: "外盘利空没有传进来：按原剧本做，不因为外盘卖出。" },
+            ]
+          : [
+              { when: "09:25 " + C.homeName + "竞价高开超过 +2%", then: "不追高开，等回踩到买入区再看。" },
+              { when: "高开后 30 分钟内跌破开盘价", then: "外盘利好不接：当天不买这条线上的票。" },
+            ];
+      } else if (bias === "HEADWIND") {
+        relation = homePct <= -HOME_TH ? "CONFIRMED_DOWN" : homePct >= HOME_TH ? "HOME_DEFIES_HEADWIND" : "NOT_YET";
+        tail = C.homeName + "（" + names.join("、") + "）现在 " + pc2(homePct) + "：" + (relation === "CONFIRMED_DOWN" ? "利空已经传进来，当天不买这条线上的票。" : relation === "HOME_DEFIES_HEADWIND" ? "国内独立走强，外盘利空没有传进来；按各自剧本做，不因为外盘卖出。" : "还没有反应，等它选边再动。");
+      } else {
+        relation = homePct >= HOME_TH ? "CONFIRMED_UP" : homePct <= -HOME_TH ? "HOME_FADES_TAILWIND" : "NOT_YET";
+        tail = C.homeName + "（" + names.join("、") + "）现在 " + pc2(homePct) + "：" + (relation === "CONFIRMED_UP" ? "利好已经兑现在价格里，高开不追，等回踩。" : relation === "HOME_FADES_TAILWIND" ? "外盘利好国内不接，有人借利好卖出；当天不买这条线上的票。" : "还没有反应，等它选边再动。");
+      }
+      return Object.assign(res, { status: "OK", lead: { bias: bias, score: raw, legs: legs }, home: { pct: homePct, names: names }, relation: relation, text: leadTxt + "。" + tail, script: script, insulated: bias === "HEADWIND" ? insulated : [] });
+    });
+    return deepFreeze({ chains: chains, insulatedNote: "绝缘板块：营收和估值都不跟这条外盘链走的行业，数字是它们现在的实时涨跌。" });
+  }
   function decide(input, dep) {
     input = input || {};
     var engine = (dep && dep.engine) || root.SwingQuantEngine;
@@ -1485,7 +1984,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, elderNote: elderNote, plainZh: plainZh, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
+  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, elderNote: elderNote, plainZh: plainZh, auctionClock: auctionClock, auctionRead: auctionRead, catalystTags: catalystTags, auctionPlaybook: auctionPlaybook, premiumMeter: premiumMeter, marketTemperature: marketTemperature, transmission: transmission, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */
