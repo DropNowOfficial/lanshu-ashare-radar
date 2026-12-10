@@ -65,15 +65,22 @@
     return { pct, warn: pct > 90, sample: xs.length, text: "近 " + xs.length + " 日成交占比分位 " + pct + "%" + (pct > 90 ? " · 高于 90%，拥挤" : "") };
   }
   /* 拥挤度单元格文案：代理口径必须写明用的是哪只 ETF */
-  function crowdingLabel(resp) {
+  function crowdingLabel(resp, nowMs) {
     const r = resp || {};
     const out = crowdingPercentile(r.shareHistory, r.shareToday);
+    // 最后一根是北京时间当天、且还没到 15:05：这是盘中的半天数，和历史上的全天数不完全可比
+    out.intraday = false;
+    if (Number.isFinite(nowMs) && typeof r.lastDate === "string") {
+      const bj = new Date(nowMs + 8 * 3600 * 1000);
+      out.intraday = bj.toISOString().slice(0, 10) === r.lastDate && bj.getUTCHours() * 60 + bj.getUTCMinutes() < 15 * 60 + 5;
+    }
     if (r.mode === "etf_proxy") {
       const p = r.proxy || {};
       const code = String(p.symbol || "").replace(/^[a-z]{2}/, "");
       out.proxy = p;
       out.text += "（ETF 口径：" + (p.nameVerified && p.name ? p.name + " " : "") + code + (p.nameVerified ? "" : "，名称未核对") + "）";
     }
+    if (out.intraday && out.pct !== null) out.text += " · 盘中数，收盘后才算数";
     return out;
   }
   function crowdingError(err) {
@@ -508,7 +515,7 @@
       const r = await fetch(base + "/api/boards/crowding?code=" + encodeURIComponent(code) + "&name=" + encodeURIComponent((item && item.name) || ""));
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "http_" + r.status);
-      ui.crowd[code] = crowdingLabel(j);
+      ui.crowd[code] = crowdingLabel(j, Date.now());
     } catch (e) {
       ui.crowd[code] = crowdingError(e);
     }
