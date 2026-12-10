@@ -23,7 +23,7 @@ const FROZEN = ["重磅政策研报", "海关总署", "量子概念", "1.56万�
     const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
     const p = await ctx.newPage();
     const errs = [];
-    p.on("pageerror", (e) => errs.push(String(e.message).slice(0, 160)));
+    require("./page_errors.js").watchErrors(p, errs);
     await p.addInitScript(() => {
       window.__spoken = [];
       window.SpeechSynthesisUtterance = function (t) {

@@ -1735,6 +1735,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 @media (max-width: 780px) {
   .elder-sub { display: none; }
   .elder-header { flex-wrap: wrap; }
+  .elder-top-actions { flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
   .elder-nav { overflow-x: auto; justify-content: flex-start; }
 }
 

@@ -28,7 +28,7 @@ async function open(browser, ctxOpts, hms, opt) {
   const page = await ctx.newPage();
   const errors = [];
   const writes = [];
-  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  require("./page_errors.js").watchErrors(page, errors);
   const world = { lines: Object.assign({}, o.lines || {}), pulse: o.pulse === undefined ? "ok" : o.pulse, hms };
   const stats = await installBriefScenario(page, { now: iso(hms), market: { quotes: {} } });
   const json = (route, body, status) => route.fulfill({ status: status || 200, contentType: "application/json; charset=utf-8", body: JSON.stringify(body) });

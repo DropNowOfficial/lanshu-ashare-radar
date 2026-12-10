@@ -33,7 +33,7 @@ async function open(browser, ctxOpts, hms, opt) {
   const page = await ctx.newPage();
   const errors = [];
   const hits = { crowd: [], concept: 0, writes: 0 };
-  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  require("./page_errors.js").watchErrors(page, errors);
   await installBriefScenario(page, { now: iso(hms), market: { quotes: {} } });
   const json = (route, body, status) => route.fulfill({ status: status || 200, contentType: "application/json; charset=utf-8", body: JSON.stringify(body) });
   const now = new Date(iso(hms)).toISOString();

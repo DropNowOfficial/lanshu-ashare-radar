@@ -37,6 +37,7 @@ const M = [
   ["assets/vault_client.js", "return Boolean(t) && t.account === account && t.epoch === epoch;", "return Boolean(t);", "unit_vault_client.js", "代次围栏：切换用户后在途请求作废"],
   ["assets/vault_client.js", "        lockKnown = true;\n        clearCaches();", "        lockKnown = true;", "unit_vault_client.js", "401 必须清本机账本缓存"],
   ["assets/vault_client.js", "      epoch += 1;\n      storage.set(ACCOUNT_KEY, next);", "      storage.set(ACCOUNT_KEY, next);", "unit_vault_client.js", "切换用户代次 +1"],
+  ["assets/vault_client.js", "if (res.ok && (storage.get(PIN_KEY) || \"\") === pin) setStatus(", "if (res.ok) setStatus(", "unit_vault_client.js", "锁定后才回来的旧请求不能把状态改回已解锁"],
   // Worker（测试读 _worker.js）
   ["_worker.js", "if (existing && baseRev !== null && baseRev < prevRev) {", "if (false) {", "unit_worker_v410.js", "baseRev 落后 → 412"],
   ["_worker.js", "if (clean.holdings.length === 0 && existingHoldings.length > 0 && body.confirmEmpty !== true) {", "if (false) {", "unit_worker_v410.js", "防空覆盖 → 409"],

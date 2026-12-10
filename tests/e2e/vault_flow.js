@@ -55,7 +55,7 @@ async function newPage(browser, base, ctxOpts) {
   const page = await ctx.newPage();
   const errors = [];
   const puts = [];
-  page.on("pageerror", (e) => errors.push(String(e.message || e).slice(0, 200)));
+  require("./page_errors.js").watchErrors(page, errors);
   page.on("request", (r) => {
     if (r.method() !== "GET" && /\/api\/portfolio\?/.test(r.url())) {
       let body = null;
@@ -202,6 +202,13 @@ const pick = async (page, key) => {
     let st = await state(page);
     ok(st.codes.length === 0 && st.status === "LOCKED", "locked: no holdings on screen, a calm banner instead of a pop-up (" + st.status + ")");
     ok((await page.locator("#gcPinInput").count()) === 0, "the page does not throw a prompt at the visitor on load");
+    await page.evaluate(() => { location.hash = "#/elder"; });
+    await page.waitForFunction(() => document.body.classList.contains("elder-active"), null, { timeout: 4000 });
+    const elderBanner = page.locator("#gcVaultBannerElder:not([hidden]) [data-vault=unlock]");
+    ok((await elderBanner.count()) === 1 && (await elderBanner.isVisible()), "locked on the large-type page: the same banner and unlock button are visible there (not hidden with the standard shell)");
+    ok((await page.evaluate(() => { const b = document.getElementById("gcVaultBannerElder"); return b ? parseFloat(getComputedStyle(b).fontSize) : 0; })) >= 18, "the large-type banner is set in large type");
+    await page.click("#btnExitElder");
+    await page.waitForFunction(() => !document.body.classList.contains("elder-active"), null, { timeout: 4000 });
     await page.click("#gcVaultBanner [data-vault=unlock]");
     await page.waitForSelector("#gcPinInput", { timeout: 4000 });
     await page.fill("#gcPinInput", "0000");
@@ -227,6 +234,13 @@ const pick = async (page, key) => {
     }, MASTER_CODES.concat(ELDER_CODES));
     ok(st.codes.length === 0 && st.status === "LOCKED", "lock this device: holdings leave the screen at once");
     ok(!left.pin && left.codes.length === 0, "lock this device: no PIN and no cached holdings left in local storage (" + left.codes.join(",") + " in " + left.keys.join(",") + ")");
+    const shown = await page.evaluate(() => window.LanShuApp.getState().activeCode);
+    ok(MASTER_CODES.concat(ELDER_CODES).indexOf(shown) < 0, "lock this device: the chart no longer sits on one of the ledger's holdings (now " + shown + ")");
+    await page.evaluate(() => window.LanShuApp.switchView("viewChart"));
+    await page.evaluate(() => window.LanShuApp.rerender());
+    await sleep(400);
+    const trace = await page.evaluate((codes) => Object.keys(localStorage).filter((k) => codes.some((c) => (localStorage.getItem(k) || "").indexOf(c) >= 0)), MASTER_CODES.concat(ELDER_CODES));
+    ok(trace.length === 0, "lock this device: nothing writes a holding's code back into local storage afterwards (" + trace.join(",") + ")");
     ok(errors.length === 0, "no page errors (PIN server): " + errors.slice(0, 3).join(" | "));
     await ctx.close();
   }

@@ -157,7 +157,7 @@
         localStorage.setItem("lanshu_elder_mode", s.elderMode ? "1" : "0"));
     } catch (e) {}
   }
-  s.activeCode = s.selectedStock = (((s.data && s.data.watchlist) || []).find((w) => w && w.code && "688121" !== w.code) || { code: "" }).code;
+  s.activeCode = s.selectedStock = neutralCode();
   !(function () {
     try {
       const e = localStorage.getItem("lanshu_pro_stars");
@@ -283,6 +283,13 @@
     const first = s.holdings.find((h) => h && Number(h.shares) > 0 && h.code);
     !s.userPickedStock && first && ((s.activeCode = first.code), (s.selectedStock = first.code));
   }
+  function neutralCode() {
+    return (((s.data && s.data.watchlist) || []).find((w) => w && w.code && "688121" !== w.code) || { code: "" }).code;
+  }
+  function lockLedger() {
+    ((s.vaultLocked = !0), (s.cloudReadyFor = null), applyLedger(null), (s.userPickedStock = !1), (s.activeCode = s.selectedStock = neutralCode()));
+    (setSyncText("● 账本已上锁 · 输入口令后可见", !1), A());
+  }
   function ledgerBody(acct) {
     return Object.assign(
       {
@@ -354,7 +361,7 @@
     const res = await VAULT.loadLedger(tok, { interactive: Boolean(e) });
     if (res.stale) return;
     if (res.locked) {
-      ((s.vaultLocked = !0), (s.cloudReadyFor = null), (s.ledgerOwner = n), applyLedger(null), A(), setSyncText("● 账本已上锁 · 输入口令后可见", !1));
+      ((s.ledgerOwner = n), lockLedger());
       return void refreshConflictBtn();
     }
     s.vaultLocked = !1;
@@ -3949,7 +3956,7 @@
     switchAccount: switchAccount,
     reloadLedger: () => p(!1),
     onVaultLocked: () => {
-      ((s.vaultLocked = !0), (s.cloudReadyFor = null), applyLedger(null), setSyncText("● 账本已上锁 · 输入口令后可见", !1), A());
+      lockLedger();
     },
     onUserProfileChanged: () => {
       (applyUserProfile(VAULT.account(), !0), window.GuanChaoV10 && window.GuanChaoV10.onUserProfile && window.GuanChaoV10.onUserProfile(), A());

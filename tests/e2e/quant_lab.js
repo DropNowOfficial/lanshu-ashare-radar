@@ -23,7 +23,7 @@ async function open(browser, ctxOpts) {
   const page = await ctx.newPage();
   const errors = [];
   let writes = 0;
-  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  require("./page_errors.js").watchErrors(page, errors);
   await installBriefScenario(page, { now: NOW, market: { quotes: {} } });
   page.on("request", (req) => { if (/\/api\/portfolio/.test(req.url()) && req.method() !== "GET") writes++; });
   await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });

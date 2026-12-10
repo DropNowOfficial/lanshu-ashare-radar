@@ -1,0 +1,9 @@
+style audit · all registered states × viewports (node tests/e2e/style_audit.js --all --mobile-dark --gate)
+states: brief, brief-drawers, macro, themes, news, chart, screener, quant, backtest, portfolio, risk, v10, stress, search, menu, menu-closed, tutorial, tutorial-chart, tutorial-launcher, coach, elder, elder-off-brief
+
+desktop/light: 22 states · text under 12px 0 · horizontal overflow px 0 · page errors 0 · foreign requests 0 · max DOM nodes 4994
+desktop/dark: 22 states · text under 12px 0 · horizontal overflow px 0 · page errors 0 · foreign requests 0 · max DOM nodes 4994
+mobile/light: 22 states · text under 12px 0 · horizontal overflow px 0 · page errors 0 · foreign requests 0 · max DOM nodes 4995
+mobile/dark: 22 states · text under 12px 0 · horizontal overflow px 0 · page errors 0 · foreign requests 0 · max DOM nodes 4995
+
+total: 88 state renders · under-12px 0 · overflow 0 · errors 0

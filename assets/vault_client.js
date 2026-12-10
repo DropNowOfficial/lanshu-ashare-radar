@@ -106,7 +106,7 @@
         const pin = storage.get(PIN_KEY) || "";
         const res = await send(pathAndQuery, init, pin);
         if (res.status !== 401) {
-          if (res.ok) setStatus(pin && lockKnown ? "UNLOCKED" : lockKnown ? status : "OPEN");
+          if (res.ok && (storage.get(PIN_KEY) || "") === pin) setStatus(pin && lockKnown ? "UNLOCKED" : lockKnown ? status : "OPEN");
           return res;
         }
         lockKnown = true;

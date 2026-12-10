@@ -160,6 +160,25 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   }
 
   {
+    /* 锁定时还有一个带着旧口令的读取在路上：它回来以后不能把状态改回「已解锁」，也不能把账本写回本机缓存 */
+    const srv = fakeServer({ pin: "tide", users: [{ key: "aaa", label: "甲" }], regRev: 2, ledgers: { aaa: { account: "aaa", rev: 3, holdings: DEMO.masterHoldings(), stars: [] } } });
+    const store = memStorage();
+    const vault = make(srv, store);
+    await vault.unlock("tide");
+    vault.switchTo("aaa");
+    const release = srv.hold((c) => c.path === "/api/portfolio" && c.method === "GET");
+    const tok = vault.token();
+    const flying = vault.loadLedger(tok, { interactive: false });
+    await Promise.resolve();
+    vault.lockDevice();
+    release();
+    const res = await flying;
+    ok(vault.status() === "LOCKED", "a read that was in flight when the device was locked cannot flip the status back to unlocked (" + vault.status() + ")");
+    ok(!vault.isCurrent(tok) && (res.stale === true || res.locked === true || res.ok === false), "that late answer is marked stale for its caller");
+    ok(vault.readCache("aaa") === null && store.get("guanchao_admin_pin_v1") === null, "and it leaves no cached ledger and no pin behind");
+  }
+
+  {
     const srv = fakeServer({ users: [{ key: "aaa", label: "甲" }], regRev: 4 });
     const vault = make(srv, memStorage());
     ok(vault.account() === "lanshu-master", "with nothing stored the legacy default account is used");

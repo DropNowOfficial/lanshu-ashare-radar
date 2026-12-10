@@ -51,7 +51,7 @@ function probe(min) {
     sizes.set(k, (sizes.get(k) || 0) + 1);
     if (fs < min - 0.01) small.push({ fs, text: own.slice(0, 18), sel: el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : "") });
   }
-  return { nodes: all.length, inView, textEls, small: small.length, smallSample: small.slice(0, 12), distinctSizes: sizes.size, sizes: Object.fromEntries(Array.from(sizes.entries()).sort((a, b) => Number(a[0]) - Number(b[0]))) };
+  return { nodes: all.length, inView, textEls, overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth), layoutW: innerWidth, small: small.length, smallSample: small.slice(0, 12), distinctSizes: sizes.size, sizes: Object.fromEntries(Array.from(sizes.entries()).sort((a, b) => Number(a[0]) - Number(b[0]))) };
 }
 (async () => {
   const br = await chromium.launch();
@@ -63,7 +63,7 @@ function probe(min) {
       const pg = await ctx.newPage();
       const errs = [];
       const foreign = [];
-      pg.on("pageerror", (e) => errs.push(String(e).slice(0, 160)));
+      require("./page_errors.js").watchErrors(pg, errs);
       pg.on("request", (r) => { if (/workers\.dev|pages\.dev|github\.io/.test(r.url())) foreign.push(r.url()); });
       await pg.addInitScript((t) => { try { localStorage.setItem("guanchao_theme_v1", t); localStorage.setItem("lanshu_theme", t === "dark" ? "ink" : "paper"); } catch (e) {} }, theme);
       await require("./mock_market.js").installMarket(pg, { live: !process.argv.includes("--offline") });
@@ -79,7 +79,7 @@ function probe(min) {
         const row = Object.assign({ viewport: vp.name, theme, state: st.name, pageErrors: errs.length, foreignRequests: foreign.length }, m);
         out.push(row);
         if (shots) { fs.mkdirSync(shots, { recursive: true }); await pg.screenshot({ path: path.join(shots, [vp.name, theme, st.name].join("-") + ".png") }); }
-        console.log([row.viewport, row.theme, row.state].join("/") + " nodes=" + row.nodes + " inView=" + row.inView + " textEls=" + row.textEls + " <" + MIN + "px=" + row.small + " sizes=" + row.distinctSizes + " errors=" + row.pageErrors + " foreign=" + row.foreignRequests);
+        console.log([row.viewport, row.theme, row.state].join("/") + " nodes=" + row.nodes + " inView=" + row.inView + " textEls=" + row.textEls + " <" + MIN + "px=" + row.small + " sizes=" + row.distinctSizes + " overflowX=" + row.overflowX + " errors=" + row.pageErrors + " foreign=" + row.foreignRequests);
         if (args.includes("--verbose") && row.small) console.log("   " + row.smallSample.map((s) => s.fs + "px " + s.sel + " “" + s.text + "”").join("\n   "));
       }
       await ctx.close();
@@ -88,6 +88,7 @@ function probe(min) {
   await br.close();
   const j = opt("--json", "");
   if (j) fs.writeFileSync(j, JSON.stringify(out, null, 1));
-  const bad = out.filter((r) => r.small > 0 || r.pageErrors > 0 || r.foreignRequests > 0);
+  /* 页面比视口宽（手机上会整体缩小显示），或布局宽度被撑得比设备宽，都算不过关 */
+  const bad = out.filter((r) => r.small > 0 || r.pageErrors > 0 || r.foreignRequests > 0 || r.overflowX > 1 || (r.viewport === "mobile" && r.layoutW !== 390));
   if (args.includes("--gate") && bad.length) { console.error("STYLE AUDIT GATE FAILED on " + bad.length + " state(s)"); process.exit(1); }
 })();

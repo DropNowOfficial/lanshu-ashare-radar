@@ -74,11 +74,12 @@
         '</span><span class="gc-user-caret">▾</span></button>' +
         (open ? menuHtml() : "");
     });
-    const banner = $("gcVaultBanner");
-    if (banner) {
+    ["gcVaultBanner", "gcVaultBannerElder"].forEach((id) => {
+      const banner = $(id);
+      if (!banner) return;
       banner.hidden = !locked;
       banner.innerHTML = locked ? '<span>账本已上锁：没有口令，这台设备上不显示任何持仓。</span><button type="button" class="gc-user-act" data-vault="unlock">输入口令</button>' : "";
-    }
+    });
   }
 
   function modal(html) {

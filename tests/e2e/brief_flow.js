@@ -24,7 +24,7 @@ async function open(browser, ctxOpts, scenario) {
   const ctx = await browser.newContext(ctxOpts);
   const page = await ctx.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  require("./page_errors.js").watchErrors(page, errors);
   // mock_market 接管所有非本机请求：行情用真实样本回放，其余一律掐掉（stats.foreign 记的就是被掐掉的）
   const stats = await installBriefScenario(page, scenario);
   await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
