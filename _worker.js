@@ -1154,6 +1154,213 @@ return jsonResponse(Object.assign({}, last, { stale: true, tried, note: "实时�
 }
 return jsonResponse({ ok: false, kind: kindParam, items: [], tried, error: "upstream_unavailable" }, 502);
 }
+// ---- /api/market-pulse：当日涨停池 / 炸板池、上一交易日名单 + 批量行情、两融 ----
+// 只给原始行，带来源和时间；溢价率、闷杀率、温度都在前端内核算。取不到的字段给 null，不补数。
+const PULSE_UT = "7eea3edcaed734bea9cbfc24409ed989";
+const PULSE_WALK_BACK = 10;
+function bjParts(ms) {
+const d = new Date(ms + 8 * 3600 * 1000);
+return { date: d.toISOString().slice(0, 10), dow: d.getUTCDay(), minutes: d.getUTCHours() * 60 + d.getUTCMinutes() };
+}
+function prevWeekday(dateStr) {
+let t = Date.parse(dateStr + "T00:00:00Z") - 86400000;
+for (;;) {
+const dow = new Date(t).getUTCDay();
+if (dow !== 0 && dow !== 6) return new Date(t).toISOString().slice(0, 10);
+t -= 86400000;
+}
+}
+function poolHms(v) {
+const num = Number(v);
+if (!Number.isFinite(num) || num <= 0) return null;
+const s = String(Math.round(num)).padStart(6, "0");
+return /^\d{6}$/.test(s) ? s.slice(0, 2) + ":" + s.slice(2, 4) + ":" + s.slice(4, 6) : null;
+}
+async function emLimitPool(kind, dateStr) {
+const u = "https://push2ex.eastmoney.com/getTopic" + kind + "Pool?ut=" + PULSE_UT + "&dpt=wz.ztzt&Pageindex=0&Pagesize=200&sort=fbt:asc&date=" + dateStr.replace(/-/g, "");
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, Referer: "https://quote.eastmoney.com/ztb/detail", Accept: "application/json,text/plain,*/*" } }, 6000);
+if (!r.ok) throw new Error("http_" + r.status);
+const j = await r.json();
+const pool = j && j.data && Array.isArray(j.data.pool) ? j.data.pool : null;
+if (!pool) return null;
+return pool.filter((x) => x && x.c && x.n).map((x) => ({
+code: String(x.c), name: String(x.n),
+pct: numOrNull(x.zdp) === null ? null : Math.round(x.zdp * 100) / 100,
+price: numOrNull(x.p) === null ? null : x.p / 1000,
+firstSealTime: poolHms(x.fbt), lastSealTime: poolHms(x.lbt),
+breakCount: numOrNull(x.zbc), streak: numOrNull(x.lbc),
+industry: x.hybk ? String(x.hybk) : null, sealAmount: numOrNull(x.fund)
+}));
+}
+function boardBand(code, name) {
+const six = String(code || "").replace(/\D/g, "").slice(-6);
+if (/^(688|689|300|301|302)/.test(six)) return 0.2;
+if (/^(8|4|92)/.test(six)) return 0.3;
+if (/ST/i.test(String(name || ""))) return 0.05;
+return 0.1;
+}
+async function sinaLimitScan() {
+const zt = [];
+const zb = [];
+let truncated = false;
+for (let page = 1; page <= 2; page++) {
+const u = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?page=" + page + "&num=80&sort=changepercent&asc=0&node=hs_a";
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, Referer: "https://vip.stock.finance.sina.com.cn/mkt/" } }, 6000);
+if (!r.ok) throw new Error("sina_http_" + r.status);
+const text = (await r.text()).trim();
+let rows;
+try {
+rows = JSON.parse(text);
+} catch (_e) {
+rows = JSON.parse(text.replace(/([{,])\s*([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":'));
+}
+if (!Array.isArray(rows)) throw new Error("sina_bad_payload");
+if (!rows.length) break;
+let lastAtLimit = false;
+for (const x of rows) {
+const code = String((x && x.code) || "");
+const prev = sinaNum(x && x.settlement);
+const px = sinaNum(x && x.trade);
+const high = sinaNum(x && x.high);
+if (!/^\d{6}$/.test(code) || prev === null || px === null || prev <= 0 || px <= 0) continue;
+const limitPx = Math.round(prev * (1 + boardBand(code, x.name)) * 100) / 100;
+const row = { code, name: String(x.name || code), pct: sinaNum(x.changepercent) === null ? null : Math.round(sinaNum(x.changepercent) * 100) / 100, price: px, firstSealTime: null, lastSealTime: null, breakCount: null, streak: null, industry: null, sealAmount: null };
+lastAtLimit = px >= limitPx - 1e-9;
+if (lastAtLimit) zt.push(row);
+else if (high !== null && high >= limitPx - 1e-9) zb.push(row);
+}
+if (page === 2 && lastAtLimit) truncated = true;
+if (rows.length < 80) break;
+}
+return { zt, zb, truncated };
+}
+async function tencentCohortQuotes(codes) {
+const syms = Array.from(new Set(codes.map((c) => toMarketCode(c)).filter(Boolean)));
+const out = {};
+for (let i = 0; i < syms.length; i += 80) {
+const r = await fetchWithTimeout("https://qt.gtimg.cn/q=" + syms.slice(i, i + 80).join(","), { headers: { "User-Agent": BOARD_UA, Referer: "https://gu.qq.com/" } }, 6000);
+if (!r.ok) throw new Error("tencent_http_" + r.status);
+const text = new TextDecoder("gbk").decode(await r.arrayBuffer());
+const re = /v_([a-z]{2})(\d{6})="([^"]*)";/g;
+let m;
+while ((m = re.exec(text)) !== null) {
+const f = m[3].split("~");
+const price = Number(f[3]);
+const prev = Number(f[4]);
+const pct = Number(f[32]);
+if (!Number.isFinite(prev) || prev <= 0 || !Number.isFinite(pct) || !/^\d{14}$/.test(f[30] || "")) continue;
+out[m[2]] = { price: Number.isFinite(price) && price > 0 ? price : null, prevClose: prev, pct, time: f[30] };
+}
+}
+return out;
+}
+async function marginBalance() {
+const u = "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_RZRQ_LSHJ&columns=ALL&source=WEB&sortColumns=DIM_DATE&sortTypes=-1&pageNumber=1&pageSize=2";
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, Referer: "https://data.eastmoney.com/rzrq/total.html" } }, 6000);
+if (!r.ok) throw new Error("http_" + r.status);
+const j = await r.json();
+const rows = j && j.result && Array.isArray(j.result.data) ? j.result.data : [];
+const read = (x) => {
+const date = x && typeof x.DIM_DATE === "string" ? x.DIM_DATE.slice(0, 10) : "";
+const bal = numOrNull(x && x.RZRQYE);
+return isIsoDate(date) && bal !== null && bal >= 3e11 && bal <= 1e13 ? { date, bal } : null;
+};
+const a = read(rows[0]);
+if (!a) return null;
+const b = read(rows[1]);
+return { date: a.date, balanceYi: Math.round(a.bal / 1e7) / 10, chgYi: b ? Math.round((a.bal - b.bal) / 1e7) / 10 : null, source: "东方财富数据中心 · 交易所两融余额" };
+}
+function pulseSectors(zt, zb) {
+const by = new Map();
+const slot = (name) => by.get(name) || (by.set(name, { name, ztCount: 0, zbCount: 0, members: [] }), by.get(name));
+zt.forEach((x) => { if (x.industry) { const s = slot(x.industry); s.ztCount += 1; s.members.push(x); } });
+zb.forEach((x) => { if (x.industry && by.has(x.industry)) by.get(x.industry).zbCount += 1; });
+return Array.from(by.values())
+.sort((a, b) => b.ztCount - a.ztCount || (a.name < b.name ? -1 : 1))
+.map((s) => ({
+name: s.name, ztCount: s.ztCount, zbCount: s.zbCount,
+leaders: s.members.slice().sort((a, b) => (b.streak || 0) - (a.streak || 0) || String(a.firstSealTime || "99") .localeCompare(String(b.firstSealTime || "99"))).slice(0, 3).map((x) => ({ code: x.code, name: x.name, streak: x.streak, firstSealTime: x.firstSealTime }))
+}));
+}
+async function handleMarketPulse(env) {
+const now = Date.now();
+const bj = bjParts(now);
+const kv = eodKv(env);
+const tried = [];
+const weekend = bj.dow === 0 || bj.dow === 6;
+let emUp = true;
+let session = null;
+let sessionNote = "";
+if (weekend) sessionNote = "周末休市，没有当日涨停池。";
+else {
+try {
+const [zt, zb] = await Promise.all([emLimitPool("ZT", bj.date), emLimitPool("ZB", bj.date)]);
+const empty = !zt || !zt.length;
+session = { date: bj.date, source: "eastmoney_zt_pool", degraded: false, note: "", empty, zt: zt || [], zb: zb || [], ztCount: empty ? null : zt.length, zbCount: empty ? null : (zb || []).length };
+if (empty) sessionNote = "今天的涨停池还没有数据（未开盘、刚开盘或休市）。";
+} catch (e) {
+emUp = false;
+tried.push("eastmoney pool " + String(e && e.message ? e.message : e));
+try {
+const s = await sinaLimitScan();
+session = { date: bj.date, source: "sina_hs_a", degraded: true, note: "东财涨停池不可用，改用新浪涨幅榜按各板涨跌幅限制推算；没有连板数、行业和封单金额。" + (s.truncated ? "涨停家数超过榜单长度，实际更多。" : ""), empty: false, truncated: s.truncated, zt: s.zt, zb: s.zb, ztCount: s.zt.length, zbCount: s.zb.length };
+} catch (e2) {
+tried.push("sina hs_a " + String(e2 && e2.message ? e2.message : e2));
+sessionNote = "东财涨停池和新浪涨幅榜都取不到。";
+}
+}
+}
+let prev = null;
+let prevNote = "";
+let d = prevWeekday(bj.date);
+for (let i = 0; i < PULSE_WALK_BACK && !prev; i++, d = prevWeekday(d)) {
+if (emUp) {
+try {
+const zt = await emLimitPool("ZT", d);
+if (zt && zt.length) {
+const zb = (await emLimitPool("ZB", d)) || [];
+prev = { date: d, source: "eastmoney_zt_pool", zt: zt.map((x) => ({ code: x.code, name: x.name })), zb: zb.map((x) => ({ code: x.code, name: x.name })) };
+}
+continue;
+} catch (e) {
+emUp = false;
+tried.push("eastmoney pool " + d + " " + String(e && e.message ? e.message : e));
+}
+}
+const saved = kv ? await eodReadJson(kv, "pulse:cohort:" + d, null) : null;
+if (saved && saved.date === d && Array.isArray(saved.zt) && saved.zt.length) prev = { date: d, source: "kv_cohort", zt: saved.zt, zb: Array.isArray(saved.zb) ? saved.zb : [] };
+}
+if (!prev) prevNote = "上一交易日的涨停 / 炸板名单没有取到" + (emUp ? "。" : "：东财不可用，本站也没有存过。");
+else {
+prev.quotes = {};
+prev.quoteSource = "tencent_l1";
+prev.quoteNote = "";
+try {
+prev.quotes = await tencentCohortQuotes(prev.zt.slice(0, 120).concat(prev.zb.slice(0, 60)).map((x) => x.code));
+} catch (e) {
+tried.push("tencent quotes " + String(e && e.message ? e.message : e));
+prev.quoteNote = "腾讯批量行情没有取到，名单在，今天的涨跌未核验。";
+}
+}
+let margin = null;
+try {
+margin = await marginBalance();
+} catch (e) {
+tried.push("margin " + String(e && e.message ? e.message : e));
+}
+if (kv && session && !session.degraded && !session.empty && bj.minutes >= 15 * 60 + 5) {
+const key = "pulse:cohort:" + session.date;
+try {
+if (!(await kv.get(key))) await kv.put(key, JSON.stringify({ date: session.date, zt: session.zt.map((x) => ({ code: x.code, name: x.name })), zb: session.zb.map((x) => ({ code: x.code, name: x.name })) }));
+} catch (_e) {}
+}
+const failed = !session && !prev && !weekend;
+return jsonResponse(
+{ ok: !failed, version: VERSION, asOf: new Date(now).toISOString(), today: bj.date, session, sessionNote, prev, prevNote, sectors: session && !session.degraded ? pulseSectors(session.zt, session.zb) : [], margin, tried, ...(failed ? { error: "upstream_unavailable" } : {}) },
+failed ? 502 : 200,
+{ "Cache-Control": failed ? "no-store" : "public, max-age=15" }
+);
+}
 // 拥挤度原料：板块成交额 / 两市成交额（上证 + 深成）的逐日比例。分位在前端算，接口只给真实序列。
 async function emDailyAmounts(secid, lmt) {
 const q = "/api/qt/stock/kline/get?secid=" + secid + "&klt=101&fqt=0&lmt=" + lmt + "&end=20500101&fields1=f1,f2,f3&fields2=f51,f57";
@@ -1439,6 +1646,7 @@ if (path === "/api/eod" || path === "/api/eod/status") return handleEod(request,
 if (path === "/api/boards/crowding") return handleBoardCrowding(url);
 if (path === "/api/catalyst") return handleCatalyst(request, url);
 if (path === "/api/boards") return handleBoards(url, env);
+if (path === "/api/market-pulse") return handleMarketPulse(env);
 if (path === "/api/deals") return handleDeals(url);
 if (path === "/api/flashes") return handleFlashes();
 if (path === "/elder" || path === "/elder/") {
