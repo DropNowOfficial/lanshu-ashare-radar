@@ -120,6 +120,8 @@ const DAY_203 = { d: "2026-12-10", o: 17.2, h: 20.74, l: 17.2, c: 20.74, v: 2212
   const t1 = allText(p1);
   ok(/21\.40/.test(t1) && /23\.00/.test(t1) && /19\.50/.test(t1), "exact triggers: spike zone 21.40–23.00, hold line 19.50");
   ok(/1,?500 股/.test(t1) && /均价线/.test(t1), "spike that loses the session VWAP → sell half of what is left (1,500 shares)");
+  ok(p1.lines.map((l) => l.slot).join(",") === "OPEN30,CLOSE,CLOSE", "each line says when in the session it is checked: morning spike → OPEN30, the two close conditions → CLOSE");
+  ok(core.SLOTS && core.SLOTS.OPEN30.bj === "09:30–10:00" && core.SLOTS.CLOSE.bj === "14:50–15:00" && core.SLOTS.INTRADAY.bj === "09:30–15:00", "slot clock table is exported (Beijing time)");
   ok(p1.lines.length >= 3 && p1.lines.every((l) => l.when && l.then && /\d/.test(l.when)) && p1.lines.some((l) => l.kind === "sell") && p1.lines.some((l) => l.kind === "hold"), "every line is an If with a number and a Then");
   ok(p1.invalidation && /16\.50|成本/.test(p1.invalidation) && /\d+\.\d\d/.test(p1.invalidation), "script names its invalidation level");
   ok(p1.basis.some((b) => /20\.74/.test(b) && /20%/.test(b)), "basis shows how the numbers were derived (limit close 20.74, 20% band)");
@@ -147,6 +149,7 @@ const DAY_203 = { d: "2026-12-10", o: 17.2, h: 20.74, l: 17.2, c: 20.74, v: 2212
   const t3 = allText(p3);
   ok(p3.tag === "BROKEN" && p3.anchor.board === "BROKEN" && /25\.98/.test(t3) && /30 分钟/.test(t3), "broken board: the session VWAP 25.98 is the line to reclaim in the first 30 minutes");
   ok(/600 股/.test(t3) && /不补仓/.test(t3) && p3.lines.some((l) => l.kind === "exit"), "fails to reclaim → sell the 600 sellable shares on the bounce, no averaging down");
+  ok(p3.lines.map((l) => l.slot).join(",") === "OPEN30,CLOSE,CLOSE", "broken-board script: first 30 minutes, then two close checks");
   ok(t3.indexOf(d3.levels.stop.toFixed(2)) >= 0 && !BANNED.test(t3), "the hard stop is in the script; no clichés");
   const p3flat = core.playbook(core.decide({ code: "000034", name: "神州数码", bars: bars034, nowMs: T_AFTER, quote: { px: 25.59, pct: 2.2, live: true }, holding: null, tape: Q("sz000034"), catalysts: FIX.catalysts.sz000034.type2 }));
   ok(p3flat.tag === "BROKEN" && /不买/.test(allText(p3flat)) && /25\.98/.test(allText(p3flat)) && !p3flat.lines.some((l) => l.kind === "exit"), "broken board, no position: do not buy until 25.98 is reclaimed");

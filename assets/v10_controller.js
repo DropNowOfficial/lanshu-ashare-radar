@@ -723,6 +723,61 @@
     pushSizing();
     if (visible()) renderAll();
   };
+  /* 给「今晚简报」的只读摘要：全部来自上面各个引擎，这里只拼装、不另算。拿不到的字段是 null。 */
+  api.summary = () => {
+    const s = appState();
+    const acct = accountId();
+    const p = profileFor(acct, st);
+    const plans = plansByCode();
+    const positions = buildPositions(s ? s.holdings : [], plans);
+    const realized = num(st.manual.realizedPnlYuan);
+    const budget = OS.computeRiskBudget(p, Object.assign({ positions }, realized === null ? {} : { realizedPnlCents: Math.round(realized * 100) }));
+    const floor = OS.computeFloorPlan(p, {});
+    const star = OS.computeStarQualification(p, {});
+    const clock = OP.sessionClock(Date.now());
+    const quotes = {};
+    Object.keys(plans).forEach((c) => {
+      const q = quoteOf(c);
+      if (q) quotes[c] = { last: q.px, prevClose: num(q.prevClose) !== null ? q.prevClose : undefined };
+    });
+    const sheet = OP.buildConditionalOrders({
+      plans, holdings: (s && s.holdings) || [], quotes, candidates: [],
+      tradingDate: (clock.phase && clock.phase.beijingDate) || clock.beijing.date,
+      permissionCheck: (code) => ({ permitted: OS.isPermitted(p, code) !== false, note: OS.isPermitted(p, code) === false ? "权限未开 · 仅观察" : "" }),
+    });
+    const rows = (sheet && sheet.rows) || [];
+    const liveQ = (s && s.liveQuotes) || {};
+    const trig = VOS.detectCrisisTriggers(buildCrisisInput(liveQ, st.manual, null));
+    const triage = VOS.triageCrisis({ triggers: trig, facts: {} });
+    const contracts = {};
+    (st.valueContracts || []).forEach((c) => {
+      if (c && c.code && VOS.isContractLocked(c)) contracts[c.code] = { thesis: c.anchorThesis || "", falsifiers: (c.falsifiers || c.falsificationConditions || []).slice(0, 3) };
+    });
+    return {
+      accountId: acct,
+      label: (OS.getAccountMeta(acct) || {}).label || acct,
+      configured: !!budget.configured,
+      mode: p.mode,
+      principalYuan: num(p.principalCents) !== null ? p.principalCents / 100 : null,
+      floorYuan: budget.floor && budget.floor.enforced ? budget.floor.floorCents / 100 : null,
+      worstCaseYuan: budget.floor && budget.floor.enforced ? budget.floor.worstCaseAssetsCents / 100 : null,
+      cushionYuan: budget.floor && budget.floor.enforced ? budget.floor.cushionCents / 100 : null,
+      pierced: !!(budget.floor && budget.floor.pierced),
+      budgetYuan: budget.configured ? budget.budgetCents / 100 : null,
+      usedYuan: budget.configured ? budget.usedCents / 100 : null,
+      remainingYuan: budget.configured ? budget.remainingCents / 100 : null,
+      stateLabel: budget.stateLabel || "",
+      canOpenNew: budget.canOpenNew !== false,
+      starPermitted: OS.isPermitted(p, "688001") !== false,
+      star: { daysRecorded: star.daysRecorded, windowDays: star.windowDays, qualified: !!star.qualified, avgYuan: star.currentAvgCents === null ? null : star.currentAvgCents / 100 },
+      moneyEtfYuan: floor.lockedCents / 100,
+      moneyEtfLines: floor.lines || [],
+      clock: { bj: clock.beijing.hhmm, et: clock.eastern.hhmm, etAbbr: clock.eastern.abbr || "", etDst: !!clock.eastern.isDst },
+      orders: { total: rows.length, ready: rows.filter((r) => r.status === "READY").length },
+      crisis: { status: trig.status, title: triage.title || "", headline: triage.headline || "" },
+      contracts,
+    };
+  };
   api.render = renderAll;
   api.getState = () => st;
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);

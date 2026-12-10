@@ -825,6 +825,19 @@
     var half = Math.floor(avail / 2 / 100) * 100;
     return half >= minSell && avail - half > 0 ? half : 0;
   }
+  /* 一条线在交易日的哪个时段看。条件文字是本模块自己写的，这里按同一套措辞归类（测试钉住每种剧本的归类）：
+   * 提到「收盘」的在收盘前看；「开盘后 30 分钟 / 早盘 / 开盘在」的在开盘半小时看；其余盘中随时。 */
+  var SLOTS = deepFreeze({
+    OPEN30: { label: "开盘 30 分钟", bj: "09:30–10:00" },
+    INTRADAY: { label: "盘中", bj: "09:30–15:00" },
+    CLOSE: { label: "收盘前", bj: "14:50–15:00" },
+  });
+  function slotOf(when) {
+    var w = String(when || "");
+    if (/收盘/.test(w)) return "CLOSE";
+    if (/开盘后 30 分钟|早盘|开盘在/.test(w)) return "OPEN30";
+    return "INTRADAY";
+  }
   function playbook(decision) {
     var d = decision || {};
     var code = String(d.code || "");
@@ -847,7 +860,7 @@
     var lines = [];
     var basis = [];
     var add = function (kind, when, then, hit) {
-      lines.push({ kind: kind, when: when, then: then, hit: hit === undefined ? null : hit });
+      lines.push({ kind: kind, when: when, then: then, hit: hit === undefined ? null : hit, slot: slotOf(when) });
     };
     var day = A ? A.date.slice(5) : "";
     var tag;
@@ -1373,7 +1386,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
+  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */

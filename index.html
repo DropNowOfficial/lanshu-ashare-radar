@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="assets/terminal.css">
 <link rel="stylesheet" href="assets/guanchao_v400.css">
 <link rel="stylesheet" href="assets/simple_shell.css">
+<link rel="stylesheet" href="assets/brief.css">
 </head>
 <body>
 <div class="app-shell" id="proShell">
@@ -110,6 +111,7 @@
 <section class="pane mob-active" id="paneCenter">
 <div class="center-tabs">
 <div class="tab-group" id="centerTabs">
+<button type="button" class="c-tab" data-view="viewBrief">今晚简报</button>
 <button type="button" class="c-tab active" data-view="viewChart">行情图表</button>
 <button type="button" class="c-tab" data-view="viewPortfolio">我的持仓 <span class="tab-pill num" id="portTabCount">2</span></button>
 <button type="button" class="c-tab" data-view="viewV10">账户与双舱</button>
@@ -136,6 +138,7 @@
 <button type="button" class="ctrl-btn" id="btnCopyBrief">复制简报</button>
 </div>
 </div>
+<div class="view-panel" id="viewBrief" aria-label="今晚简报"></div>
 <div class="view-panel active" id="viewChart">
 <div class="chart-header">
 <div class="ch-title-row">
@@ -839,6 +842,8 @@
 <script src="assets/conditional_order_planner.js"></script>
 <script src="assets/stress_replay_engine.js"></script>
 <script src="assets/v10_controller.js"></script>
+<script src="assets/tonight_brief.js"></script>
+<script src="assets/brief_view.js"></script>
 <script src="assets/coach_daxiao.js"></script>
 <script src="assets/spotlight_tutorial.js"></script>
 <script src="assets/v330_controller.js"></script>
