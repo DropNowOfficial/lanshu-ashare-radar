@@ -491,8 +491,13 @@
         avgPx = +avgPxRaw.toFixed(dp);
       } else if (amountWan > 0) {
         const calcAvg = (amountWan * 10000) / (vol * 100);
-        if (Number.isFinite(calcAvg) && calcAvg > 0 && (!Number.isFinite(low) || low <= 0 || (calcAvg >= low * 0.92 && calcAvg <= high * 1.08))) {
+        // 科创板这一栏的成交量单位是「股」不是「手」：按手算出来落不进当日高低价之间时，按股再算一次
+        const calcAvgShares = (amountWan * 10000) / vol;
+        const inRange = (v) => Number.isFinite(v) && v > 0 && Number.isFinite(low) && low > 0 && v >= low * 0.92 && v <= high * 1.08;
+        if (Number.isFinite(calcAvg) && calcAvg > 0 && (!Number.isFinite(low) || low <= 0 || inRange(calcAvg))) {
           avgPx = +calcAvg.toFixed(dp);
+        } else if (inRange(calcAvgShares)) {
+          avgPx = +calcAvgShares.toFixed(dp);
         }
       }
     }

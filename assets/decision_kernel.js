@@ -614,6 +614,324 @@
     }
     return p;
   }
+  /* ---------------- 持仓生命周期 ----------------
+   * FLAT 空仓 → ENTRY 建仓当日（全部 T+1 锁定）→ HOLD 持有 → TRIMMED 获利卖出不到一半 → RUNNER 获利卖出一半以上（奔跑仓）→ EXIT 清仓。
+   * 转移表是唯一事实来源：lifecycleNext 按表走，表里没有的转移一律抛错；docs/v10/statechart.md 由 scripts/gen_statechart.js 从这张表生成。 */
+  var RUNNER_FRACTION = 0.5;
+  var LIFECYCLE = deepFreeze({
+    states: ["FLAT", "ENTRY", "HOLD", "TRIMMED", "RUNNER", "EXIT"],
+    labels: { FLAT: "空仓", ENTRY: "建仓当日 · T+1 未解锁", HOLD: "持有", TRIMMED: "已减仓", RUNNER: "奔跑仓", EXIT: "已清仓" },
+    events: { BUY: "买入", SETTLE: "T+1 解锁", TRIM: "获利卖出一部分", REDUCE: "亏损卖出一部分", CLOSE: "全部卖出", RESET: "开始新一轮" },
+    transitions: [
+      { from: "FLAT", event: "BUY", to: "ENTRY" },
+      { from: "ENTRY", event: "BUY", to: "ENTRY" },
+      { from: "ENTRY", event: "SETTLE", to: "HOLD" },
+      { from: "HOLD", event: "BUY", to: "HOLD" },
+      { from: "HOLD", event: "TRIM", to: "TRIMMED", guard: "累计获利卖出 < 50%" },
+      { from: "HOLD", event: "TRIM", to: "RUNNER", guard: "累计获利卖出 ≥ 50%" },
+      { from: "HOLD", event: "REDUCE", to: "HOLD" },
+      { from: "HOLD", event: "CLOSE", to: "EXIT" },
+      { from: "TRIMMED", event: "TRIM", to: "TRIMMED", guard: "累计获利卖出 < 50%" },
+      { from: "TRIMMED", event: "TRIM", to: "RUNNER", guard: "累计获利卖出 ≥ 50%" },
+      { from: "TRIMMED", event: "REDUCE", to: "TRIMMED" },
+      { from: "TRIMMED", event: "BUY", to: "HOLD" },
+      { from: "TRIMMED", event: "CLOSE", to: "EXIT" },
+      { from: "RUNNER", event: "TRIM", to: "RUNNER" },
+      { from: "RUNNER", event: "REDUCE", to: "RUNNER" },
+      { from: "RUNNER", event: "BUY", to: "HOLD" },
+      { from: "RUNNER", event: "CLOSE", to: "EXIT" },
+      { from: "EXIT", event: "BUY", to: "ENTRY" },
+      { from: "EXIT", event: "RESET", to: "FLAT" },
+    ],
+  });
+  function lifecycleNext(state, event, ctx) {
+    if (LIFECYCLE.states.indexOf(state) < 0) throw new Error("生命周期：未知状态 " + state);
+    if (!LIFECYCLE.events[event]) throw new Error("生命周期：未知事件 " + event);
+    var cands = LIFECYCLE.transitions.filter(function (t) {
+      return t.from === state && t.event === event;
+    });
+    if (!cands.length) throw new Error("生命周期：非法转移 " + state + " --" + event + "-->（" + LIFECYCLE.labels[state] + "时不能" + LIFECYCLE.events[event] + (state === "ENTRY" ? "；当日买入的股份 T+1 才能卖" : "") + "）");
+    if (cands.length === 1) return cands[0].to;
+    var f = num(ctx && ctx.soldFraction);
+    if (f === null || !(f > 0)) throw new Error("生命周期：TRIM 需要 soldFraction（累计获利卖出占本轮峰值的比例）");
+    return f >= RUNNER_FRACTION ? "RUNNER" : "TRIMMED";
+  }
+  /* 从账本分笔记录回放出当前状态。记录对不上持仓时不编历史：按「持有」处理并标未核验。 */
+  function lifecycle(holding) {
+    var h = holding || null;
+    var total = h ? Math.max(0, Math.round(Number(h.shares || h.totalShares || 0))) : 0;
+    var avail = h ? Math.max(0, Math.round(Number(h.availableShares === undefined ? total : h.availableShares))) : 0;
+    var locked = h ? Math.max(0, Math.round(Number(h.lockedBuyShares) || 0)) : 0;
+    var cost = h && Number(h.cost) > 0 ? Number(h.cost) : null;
+    var lots = h && Array.isArray(h.lots) ? h.lots : [];
+    var res = { state: "FLAT", label: LIFECYCLE.labels.FLAT, detail: "", verified: true, shares: total, availableShares: avail, lockedShares: locked, peakShares: 0, soldProfitShares: 0, reducedAtLossShares: 0, soldFractionPct: 0, avgSellYuan: null, lockedProfitYuan: null, costYuan: cost, path: ["FLAT"] };
+    var done = function (o) {
+      Object.assign(res, o);
+      res.label = LIFECYCLE.labels[res.state] + (res.state === "RUNNER" || res.state === "TRIMMED" ? " · 已获利卖出 " + res.soldFractionPct + "%" : "");
+      return deepFreeze(res);
+    };
+    if (!h || (!total && !lots.length)) return done({});
+    var fallback = function (why) {
+      return done({ state: total > 0 ? (avail === 0 ? "ENTRY" : "HOLD") : "FLAT", verified: false, peakShares: total, path: ["FLAT", total > 0 ? (avail === 0 ? "ENTRY" : "HOLD") : "FLAT"].filter(function (x, i, a) { return i === 0 || x !== a[i - 1]; }), detail: why });
+    };
+    if (!lots.length) return fallback("没有分笔记录，生命周期按「持有」处理，未核验。");
+    var state = "FLAT";
+    var shares = 0;
+    var peak = 0;
+    var soldProfit = 0;
+    var soldLoss = 0;
+    var sellValue = 0;
+    var path = ["FLAT"];
+    var go = function (to) {
+      if (to !== state) path.push(to);
+      state = to;
+    };
+    try {
+      for (var i = 0; i < lots.length; i++) {
+        var lot = lots[i] || {};
+        var type = String(lot.type || "").toUpperCase();
+        var q = Math.max(0, Math.round(Number(lot.shares) || 0));
+        var price = Number(lot.priceCents) / 100;
+        if (type === "ANCHOR") {
+          // 手动校准：以这一笔为准重新开始
+          shares = q;
+          peak = q;
+          soldProfit = soldLoss = sellValue = 0;
+          go(q > 0 ? "HOLD" : "FLAT");
+        } else if (type === "BUY") {
+          if (!q) continue;
+          go(lifecycleNext(state, "BUY"));
+          shares += q;
+          peak = shares;
+          soldProfit = soldLoss = sellValue = 0;
+        } else if (type === "SELL") {
+          if (!q) continue;
+          if (state === "ENTRY") go(lifecycleNext(state, "SETTLE")); // 能卖出，说明已经过了 T+1
+          if (q >= shares) {
+            go(lifecycleNext(state, "CLOSE"));
+            shares = 0;
+          } else {
+            shares -= q;
+            if (cost !== null && price > cost) {
+              soldProfit += q;
+              sellValue += q * price;
+              go(lifecycleNext(state, "TRIM", { soldFraction: soldProfit / peak }));
+            } else {
+              soldLoss += q;
+              go(lifecycleNext(state, "REDUCE"));
+            }
+          }
+        }
+      }
+    } catch (e) {
+      return fallback("分笔记录回放不通（" + e.message + "），生命周期按「持有」处理，未核验。");
+    }
+    if (shares !== total) return fallback("分笔记录合计 " + thousands(shares) + " 股，与持仓 " + thousands(total) + " 股对不上，生命周期按「持有」处理，未核验。");
+    if (state === "ENTRY" && avail > 0) go(lifecycleNext(state, "SETTLE"));
+    var pct = peak > 0 ? Math.round((soldProfit / peak) * 1000) / 10 : 0;
+    var avgSell = soldProfit > 0 ? Math.round((sellValue / soldProfit) * 1000) / 1000 : null;
+    var detail =
+      state === "RUNNER" || state === "TRIMMED"
+        ? "本轮最多 " + thousands(peak) + " 股，获利卖出 " + thousands(soldProfit) + " 股（" + pct + "%，均价 " + avgSell.toFixed(2) + "），剩 " + thousands(total) + " 股。"
+        : state === "EXIT"
+          ? "本轮已全部卖出。"
+          : state === "ENTRY"
+            ? "今天买入的 " + thousands(total) + " 股明天才能卖。"
+            : "持有 " + thousands(total) + " 股" + (soldLoss > 0 ? "（本轮亏损卖出过 " + thousands(soldLoss) + " 股）" : "") + (locked > 0 ? "，其中 " + thousands(locked) + " 股今天买入、明天才能卖" : "") + "。";
+    return done({ state: state, peakShares: peak, soldProfitShares: soldProfit, reducedAtLossShares: soldLoss, soldFractionPct: pct, avgSellYuan: avgSell, lockedProfitYuan: soldProfit > 0 && cost !== null ? Math.round((sellValue - soldProfit * cost) * 100) / 100 : null, path: path, detail: detail });
+  }
+  /* 涨跌幅限制：主板 10%，创业板 / 科创板 20%，北交所 30%，主板 ST 5%。基金不在这里猜（行情里有就用行情的）。 */
+  function limitPct(code, name) {
+    if (instrumentKind(code, name) !== "STOCK") return null;
+    var six = String(code || "").replace(/\D/g, "").slice(-6);
+    if (/^(688|689|300|301|302)/.test(six)) return 0.2;
+    if (/^(8|4|92)/.test(six)) return 0.3;
+    if (/ST/i.test(String(name || ""))) return 0.05;
+    return 0.1;
+  }
+  function limitUpFrom(prevClose, pct) {
+    return Math.round(prevClose * (1 + pct) * 100 + 1e-6) / 100;
+  }
+  function bandOf(limitUp, prevClose, code, name) {
+    var r = limitUp > 0 && prevClose > 0 ? limitUp / prevClose - 1 : null;
+    if (r === null) return limitPct(code, name);
+    var steps = [0.05, 0.1, 0.2, 0.3];
+    var best = steps[0];
+    for (var i = 1; i < steps.length; i++) if (Math.abs(steps[i] - r) < Math.abs(best - r)) best = steps[i];
+    return best;
+  }
+  /* 剧本的锚：最近一个已经走完的交易日。优先用已收盘日线；收盘后日线还没更新时用当日最终行情快照。
+   * 盘中的行情不当锚（否则剧本里的价位会跟着跳），只用来标记哪一条被触发。 */
+  function sessionAnchor(tradable, tape, event, nowMs, code, name) {
+    var dp = priceDecimals(code, name);
+    var tick = dp === 3 ? 0.001 : 0.01;
+    var eq = function (a, b) {
+      return Math.abs(a - b) < tick / 2;
+    };
+    var today = beijing(nowMs);
+    var last = tradable.length ? tradable[tradable.length - 1] : null;
+    var prev = tradable.length >= 2 ? tradable[tradable.length - 2] : null;
+    var anchor = null;
+    if (last) {
+      var lp = limitPct(code, name);
+      var up = lp !== null && prev ? limitUpFrom(Number(prev.c), lp) : null;
+      anchor = { date: last.d, source: "bar", o: Number(last.o), h: Number(last.h), l: Number(last.l), c: Number(last.c), prevClose: prev ? Number(prev.c) : null, limitUp: up, band: lp, vwap: null, board: up === null ? "UNVERIFIED" : eq(Number(last.c), up) ? "SEALED" : eq(Number(last.h), up) ? "BROKEN" : "NONE" };
+    }
+    var live = null;
+    if (tape && event && event.state !== "UNVERIFIED" && event.tradeDate) {
+      var final = event.tradeDate < today.date || nowMs >= settleMs(event.tradeDate);
+      var vw = num(tape.avgPx);
+      if (anchor && event.tradeDate === anchor.date) {
+        if (vw > 0) anchor.vwap = vw; // 同一天：四价用日线，均价用行情
+      } else if (!anchor || event.tradeDate > anchor.date) {
+        if (final) {
+          var band = bandOf(num(tape.limitUp), num(tape.prevClose), code, name);
+          anchor = { date: event.tradeDate, source: "tape", o: num(tape.open), h: num(tape.high), l: num(tape.low), c: num(tape.price), prevClose: num(tape.prevClose), limitUp: num(tape.limitUp), band: band, vwap: vw > 0 ? vw : null, board: event.state === "SEALED" || event.state === "AT_LIMIT" ? "SEALED" : event.state === "BROKEN" ? "BROKEN" : "NONE" };
+        } else {
+          var stamp = bjStamp(tape.timeRaw || tape.exchangeTs);
+          live = { date: event.tradeDate, px: num(tape.price), high: num(tape.high), low: num(tape.low), vwap: vw > 0 ? vw : null, minutes: stamp ? Number(stamp.slice(11, 13)) * 60 + Number(stamp.slice(14, 16)) : null };
+        }
+      }
+    }
+    if (anchor) {
+      var wd = new Date(nowMs + 8 * 3600 * 1000).getUTCDay();
+      anchor.forSession = today.date > anchor.date && wd !== 0 && wd !== 6 && today.minutes < 15 * 60 ? "本交易日" : "下一交易日";
+    }
+    return { anchor: anchor, live: live };
+  }
+  /* 奔跑仓：不再给固定止盈位，只守一条跟踪线（止损线与 MA10 取高；获利减过仓以后止损线已经抬到成本）。 */
+  function applyRunner(plan, life, trail, dp) {
+    var p = Object.assign({}, plan);
+    var fx = function (v) {
+      return Number(v).toFixed(dp);
+    };
+    var under = plan.px < trail.line;
+    p.state = "RUNNER_TRAIL";
+    p.stateLabel = under ? "奔跑仓 · 现价在跟踪线 " + fx(trail.line) + " 下方" : "奔跑仓 · 收盘守住 " + fx(trail.line) + " 就继续拿";
+    p.badgeTone = under ? "warn" : "ok";
+    p.trimLots = 0;
+    p.trimRuleText = "减仓：已获利卖出 " + life.soldFractionPct + "%（" + thousands(life.soldProfitShares) + " / " + thousands(life.peakShares) + " 股），剩余 " + thousands(life.shares) + " 股是奔跑仓——不设固定止盈位，收盘跌破 " + fx(trail.line) + " 元（" + trail.basis + "）卖出全部。";
+    p.actionHeadline = "奔跑仓：剩 " + thousands(life.shares) + " 股" + (life.costYuan ? "，成本 " + fx(life.costYuan) + " 元" : "") + "，现价 " + fx(plan.px) + " 元。只守一条线：收盘跌破 " + fx(trail.line) + " 元全部卖出；" + (under ? "现在已经在线下，今天收盘收不回就执行。" : "没破就拿着，不猜顶。");
+    return p;
+  }
+  /* ---------------- 次日 If-Then 剧本 ----------------
+   * 输入是一份决策（decide 的结果）。每一行都是「如果 <带价位的条件> → 就 <带股数的动作>」，另有一条作废线。
+   * 价位只来自 levels（已收盘日线）和 anchor（最近一个走完的交易日）；盘中行情只决定 hit。 */
+  var SPIKE_LOW = 0.16;
+  var SPIKE_HIGH = 0.545;
+  var HOLD_BACK = 0.3;
+  function halfShares(avail, code) {
+    var minSell = /^68[89]/.test(String(code || "").replace(/\D/g, "").slice(-6)) ? 200 : 100;
+    var half = Math.floor(avail / 2 / 100) * 100;
+    return half >= minSell && avail - half > 0 ? half : 0;
+  }
+  function playbook(decision) {
+    var d = decision || {};
+    var code = String(d.code || "");
+    var dp = priceDecimals(code, d.name);
+    var fx = function (v) {
+      return Number(v).toFixed(dp);
+    };
+    if (d.status !== "OK" || !d.levels) return deepFreeze({ status: "UNVERIFIED", tag: "UNVERIFIED", title: "日线未就绪 · 剧本未核验", forSession: "", lines: [], invalidation: "", basis: [d.reason || "没有足够的已收盘日线。"], anchor: null });
+    var L = d.levels;
+    var life = d.lifecycle || lifecycle(null);
+    var A = d.anchor || null;
+    var live = d.live || null;
+    var plan = d.plan || {};
+    var holder = life.shares > 0;
+    var avail = life.availableShares;
+    var half = halfShares(avail, code);
+    var sh = function (n) {
+      return thousands(n) + " 股";
+    };
+    var lines = [];
+    var basis = [];
+    var add = function (kind, when, then, hit) {
+      lines.push({ kind: kind, when: when, then: then, hit: hit === undefined ? null : hit });
+    };
+    var day = A ? A.date.slice(5) : "";
+    var tag;
+    var title;
+    var invalidation;
+    var sellAllTxt = avail > 0 ? "卖出全部可卖的 " + sh(avail) : "今天买入的明天才能卖，明天开盘卖出";
+    basis.push("止损 " + fx(L.stop) + "、买入区 " + fx(L.buyLow) + "~" + fx(L.buyHigh) + (life.state === "RUNNER" ? "" : "、减仓位 " + fx(L.trim1Low)) + " 来自截至 " + L.lastClosedDate + " 的 " + L.bars + " 根已收盘日线（MA20 " + fx(L.ma20) + "，ATR14 " + fx(L.atr14) + "）。");
+    if (A && A.board === "BROKEN") {
+      var reclaim = A.vwap !== null ? A.vwap : Math.round(((A.h + A.l) / 2) * (dp === 3 ? 1000 : 100)) / (dp === 3 ? 1000 : 100);
+      var rcName = A.vwap !== null ? "炸板日均价" : "炸板日振幅中点";
+      basis.push(day + " 最高 " + fx(A.h) + " 触及涨停后收在 " + fx(A.c) + "（炸板）。分水岭取" + (A.vwap !== null ? "当日成交均价 " + fx(reclaim) + "（成交额 ÷ 成交量）" : "当日振幅中点 (" + fx(A.h) + " + " + fx(A.l) + ") ÷ 2 = " + fx(reclaim) + "（日线里没有成交均价）") + "：站不回这里，说明炸板当天追进去的人整体被套。");
+      tag = "BROKEN";
+      title = day + " 炸板 · 先看能不能收回 " + fx(reclaim);
+      var lateEnough = live && live.minutes !== null && live.minutes >= 10 * 60;
+      if (holder) {
+        add("exit", "开盘后 30 分钟内站不回 " + fx(reclaim) + "（" + rcName + "）", "趁反弹" + sellAllTxt + "，不补仓。", lateEnough ? live.px < reclaim : null);
+        add("hold", "收盘站回 " + fx(reclaim) + " 上方", "继续持有，止损仍是收盘跌破 " + fx(L.stop) + "。");
+        add("exit", "任何一天收盘跌破 " + fx(L.stop), sellAllTxt + "。");
+        invalidation = "收盘跌破 " + fx(L.stop) + "：这一轮结束，不找理由留。";
+      } else {
+        add("avoid", "价格站不回 " + fx(reclaim) + "（" + rcName + "）", "不买，也不挂买单。", lateEnough ? live.px < reclaim : null);
+        add("buy", "收盘站回 " + fx(reclaim) + " 上方", "解除禁买；之后价格回到买入区 " + fx(L.buyLow) + "~" + fx(L.buyHigh) + " 且收盘站稳才买，买入后收盘跌破 " + fx(L.stop) + " 卖出。");
+        invalidation = "收盘跌破炸板日最低价 " + fx(A.l) + "：本轮不再看这只票。";
+      }
+    } else if (A && A.board === "SEALED" && holder && A.band) {
+      var P = A.c;
+      var z1 = P * (1 + SPIKE_LOW * A.band);
+      var z2 = P * (1 + SPIKE_HIGH * A.band);
+      var ma5Ref = L.lastClosedDate === A.date ? L.ma5 : d.ma5WithAnchor;
+      var holdLine = Math.max(P * (1 - HOLD_BACK * A.band), ma5Ref || 0);
+      var runner = life.state === "RUNNER";
+      tag = runner ? "RUNNER" : "SEALED";
+      title = (runner ? "奔跑仓 · " : "持有 · ") + sh(life.shares) + " · " + day + " 涨停收盘 " + fx(P);
+      basis.push(day + " 收在涨停价 " + fx(P) + "，涨跌幅限制 " + Math.round(A.band * 100) + "%。冲高区 = 收盘价上方 " + (SPIKE_LOW * A.band * 100).toFixed(1) + "% ~ " + (SPIKE_HIGH * A.band * 100).toFixed(1) + "%（涨停幅度的 16% ~ 54.5%）；守线 = 收盘价下方 " + (HOLD_BACK * A.band * 100).toFixed(0) + "%（涨停幅度的 30%）与 MA5" + (ma5Ref ? " " + fx(ma5Ref) : "") + " 取高。");
+      var spiked = live && live.high !== null && live.vwap !== null ? live.high >= z1 - 1e-9 && live.px < live.vwap : null;
+      add("sell", "早盘冲到 " + fx(z1) + "–" + fx(z2) + " 后跌破当日均价线", half > 0 ? "卖出" + (runner || life.state === "TRIMMED" ? "剩余的" : "") + "一半：" + sh(half) + "。" : "只有一手，不拆；按下面的守线处理。", spiked);
+      add("hold", "收盘守住 " + fx(holdLine), "继续持有，不设止盈位。");
+      var floor = d.trail ? d.trail.line : L.stop;
+      add("sell", "收盘跌破 " + fx(holdLine), half > 0 ? "卖出" + (runner || life.state === "TRIMMED" ? "剩余的" : "") + "一半：" + sh(half) + "（当天冲高时已经卖过就不再卖）；其余守 " + fx(floor) + "。" : sellAllTxt + "。");
+      invalidation = runner ? "收盘跌破 " + fx(floor) + "（" + (d.trail ? d.trail.basis : "止损线") + "；成本 " + fx(life.costYuan) + "）：清仓，这一轮结束。" : "收盘跌破 " + fx(L.stop) + "：" + sellAllTxt + "，这一轮结束。";
+    } else if (holder && life.state === "RUNNER" && d.trail) {
+      tag = "RUNNER";
+      title = "奔跑仓 · " + sh(life.shares) + " · 跟踪线 " + fx(d.trail.line);
+      basis.push("跟踪线 = 止损线 " + fx(L.stop) + " 与 MA10 " + (L.ma10 !== null ? fx(L.ma10) : "--") + " 取高（" + d.trail.basis + "）。");
+      var ext = L.lastClose + 2 * L.atr14;
+      add("hold", "收盘守住 " + fx(d.trail.line), "继续持有，不设止盈位。");
+      add("sell", "盘中冲过 " + fx(ext) + "（昨收 + 2 倍 ATR）后跌破当日均价线", half > 0 ? "卖出剩余的一半：" + sh(half) + "。" : "只有一手，不拆。", live && live.high !== null && live.vwap !== null ? live.high >= ext && live.px < live.vwap : null);
+      add("exit", "收盘跌破 " + fx(d.trail.line), "卖出剩余全部 " + sh(avail) + "。");
+      invalidation = "收盘跌破 " + fx(d.trail.line) + "：清仓，这一轮结束。";
+    } else if (holder) {
+      tag = life.state;
+      title = LIFECYCLE.labels[life.state].split(" · ")[0] + " " + sh(life.shares) + (life.costYuan ? " · 成本 " + fx(life.costYuan) : "");
+      if (plan.state === "STOP_BREACH" && d.px !== null && d.px < L.stop) {
+        add("exit", "今天收盘仍在 " + fx(L.stop) + " 下方", sellAllTxt + "，不等反弹。", null);
+        add("hold", "今天收盘收回 " + fx(L.stop) + " 上方", "继续持有，止损不变。");
+      } else {
+        add("exit", "收盘跌破 " + fx(L.stop), sellAllTxt + "（只看收盘，盘中刺破不动）。");
+        if (half > 0) add("sell", "涨到 " + fx(L.trim1Low) + "~" + fx(L.trim1High), "卖出一半：" + sh(half) + "；剩下的止损抬到成本" + (life.costYuan ? " " + fx(life.costYuan) : "") + "。", live && live.high !== null ? live.high >= L.trim1Low : null);
+        else add("hold", "涨过 " + fx(L.trim1Low), "只有一手，不拆；之后收盘跌破 MA10" + (L.ma10 !== null ? " " + fx(L.ma10) : "") + " 再卖。");
+        if (d.buyLock) add("avoid", "价格回到 " + fx(L.buyLow) + "~" + fx(L.buyHigh), d.buyLock.short + "，当日不加仓。");
+        else if (plan.addLots > 0 && plan.state !== "VETO_TRAP") add("buy", "回落到 " + fx(L.buyLow) + "~" + fx(L.buyHigh) + " 且收盘站稳", "可以加仓，最多 " + sh(plan.addLots) + "；价格在买入区下方时不补。");
+      }
+      invalidation = "收盘跌破 " + fx(L.stop) + "：这一轮结束。";
+    } else {
+      tag = "WATCH";
+      if (plan.state === "VETO_TRAP") {
+        title = "观察 · 不建仓（" + plan.stateLabel + "）";
+        add("avoid", "价格在任何位置（买入区 " + fx(L.buyLow) + "~" + fx(L.buyHigh) + " 也一样）", "不建仓：" + plan.stateLabel + "。");
+        invalidation = "风险项解除之前不看买点。";
+      } else {
+        title = "观察 · 买入区 " + fx(L.buyLow) + "–" + fx(L.buyHigh);
+        var sealedNoPos = A && A.board === "SEALED" && A.band;
+        if (sealedNoPos) {
+          basis.push(day + " 收在涨停价 " + fx(A.c) + "：没有仓位就不追。");
+          add("avoid", "开盘在 " + fx(A.c) + " 上方", "不追高，不挂买单。");
+        }
+        if (d.buyLock) add("avoid", "价格在 " + fx(L.buyLow) + "~" + fx(L.buyHigh), d.buyLock.short + "，不买。");
+        else add("buy", "价格在 " + fx(L.buyLow) + "~" + fx(L.buyHigh) + " 且收盘站稳", (plan.addLots > 0 ? "分两笔买入，合计不超过 " + sh(plan.addLots) : "可以买入第一笔") + "；买入后收盘跌破 " + fx(L.stop) + " 卖出。", live && live.px !== null ? live.px >= L.buyLow && live.px <= L.buyHigh : null);
+        add("avoid", "价格高于 " + fx(L.buyHigh), "不追，等回到买入区。", live && live.px !== null ? live.px > L.buyHigh : null);
+        invalidation = "收盘跌破 " + fx(L.stop) + "：买入区作废，本轮不再考虑。";
+      }
+    }
+    return deepFreeze({ status: "OK", tag: tag, title: title, forSession: A ? A.forSession : "下一交易日", lines: lines, invalidation: invalidation, basis: basis, anchor: A ? { date: A.date, source: A.source, board: A.board, close: A.c, high: A.h, low: A.l, vwap: A.vwap, limitUp: A.limitUp, band: A.band } : null });
+  }
   function decide(input, dep) {
     input = input || {};
     var engine = (dep && dep.engine) || root.SwingQuantEngine;
@@ -631,6 +949,7 @@
     // 行情快照（input.tape）给了才判涨跌停事件；没给就是 null，不装作判过
     var event = input.tape !== undefined ? limitEvent({ code: code, name: name, quote: input.tape, catalysts: input.catalysts, nowMs: nowMs }) : null;
     var lock = buyLockFor(event);
+    var life = lifecycle(input.holding);
     var basis = version + "#" + hKey;
     var id = code + "@" + basis;
     // 引擎只认成交量大于 0 的交易日，这里用同一口径数根数
@@ -644,7 +963,7 @@
         : jumpAt
           ? jumpAt + " 的收盘价相对前一日跳变超过任何涨跌停幅度，疑似未复权或数据有误，买卖点与止损暂不出数。"
           : "已收盘日线只有 " + tradable.length + " 根，不足 " + MIN_CLOSED_BARS + " 根，买卖点与止损暂不出数。";
-      return deepFreeze({ kernel: VERSION, id: id, code: code, name: name, kind: kind, status: "UNVERIFIED", reason: reason, barsVersion: version, px: px, pct: pct, levels: null, event: event, buyLock: lock, zone: "UNVERIFIED", zoneLabel: "日线未就绪 · 价位未核验", tone: "muted", plan: unverifiedPlan(input, px, reason) });
+      return deepFreeze({ kernel: VERSION, id: id, code: code, name: name, kind: kind, status: "UNVERIFIED", reason: reason, barsVersion: version, px: px, pct: pct, levels: null, event: event, buyLock: lock, lifecycle: life, trail: null, anchor: null, live: null, ma5WithAnchor: null, zone: "UNVERIFIED", zoneLabel: "日线未就绪 · 价位未核验", tone: "muted", plan: unverifiedPlan(input, px, reason) });
     }
     var lastClose = Number(tradable[tradable.length - 1].c);
     var stock = { code: code, name: name, px: px !== null ? px : lastClose, ret1: pct !== null ? pct : 0, isStStock: !!(input.flags && input.flags.st), isActiveInvestigation: !!(input.flags && input.flags.investigation), unlock_freeze: !!(input.flags && input.flags.unlockFreeze) };
@@ -654,7 +973,14 @@
       return Math.round(Number(v) * m) / m;
     };
     var plan = engine.computeUnifiedSwingPlan(stock, tradable, input.holding || null, input.advisory || null, { mode: "SWING", closedBarsOnly: true, priceDecimals: dp });
-    if (lock) plan = applyBuyLock(plan, lock);
+    var sess = sessionAnchor(tradable, input.tape || null, event, nowMs, code, name);
+    // 锚来自行情快照时（收盘后日线还没更新），把当日收盘价并进去算一个 MA5
+    var ma5WithAnchor = null;
+    if (sess.anchor && sess.anchor.source === "tape" && tradable.length >= 4 && sess.anchor.c > 0) {
+      var sum5 = sess.anchor.c;
+      for (var k5 = tradable.length - 4; k5 < tradable.length; k5++) sum5 += Number(tradable[k5].c);
+      ma5WithAnchor = rp(sum5 / 5);
+    }
     var memoKey = code + "@" + basis;
     var levels = levelMemo[memoKey];
     if (!levels) {
@@ -681,6 +1007,13 @@
       });
       levelMemo[memoKey] = levels;
     }
+    var trail = null;
+    if (life.state === "RUNNER") {
+      var line = levels.ma10 !== null && levels.ma10 > levels.stop ? levels.ma10 : levels.stop;
+      trail = { line: line, basis: line === levels.stop ? (levels.stopBasis === "breakeven" ? "成本线" : "止损线") : "MA10" };
+      if (plan.state !== "VETO_TRAP" && plan.state !== "STOP_BREACH") plan = applyRunner(plan, life, trail, dp);
+    }
+    if (lock) plan = applyBuyLock(plan, lock);
     var hasPx = px !== null;
     return deepFreeze({
       kernel: VERSION,
@@ -697,6 +1030,11 @@
       levels: levels,
       event: event,
       buyLock: lock,
+      lifecycle: life,
+      trail: trail,
+      anchor: sess.anchor,
+      live: sess.live,
+      ma5WithAnchor: ma5WithAnchor,
       zone: hasPx ? plan.state : "UNVERIFIED",
       zoneLabel: hasPx ? plan.stateLabel : "没有现价 · 只给价位，不判断位置",
       tone: hasPx ? plan.badgeTone : "muted",
@@ -740,7 +1078,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan };
+  var core = { VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */
@@ -809,6 +1147,9 @@
   }
   function planFor(stock, holding, advisory) {
     return decisionFor(stock, holding, advisory).plan;
+  }
+  function playbookFor(stock, holding, advisory) {
+    return playbook(decisionFor(stock, holding, advisory));
   }
   /* 涨跌停事件 / 消息与盘面：视图要显示事件时用，不必为此再算一遍方案。碰了板的票顺手去取当日快讯。 */
   function eventFor(stock) {
@@ -916,6 +1257,7 @@
   api.apiBase = apiBase;
   api.decisionFor = decisionFor;
   api.eventFor = eventFor;
+  api.playbookFor = playbookFor;
   api.newsTapeFor = newsTapeFor;
   api.planFor = planFor;
   api.stopFor = stopFor;
