@@ -452,17 +452,13 @@
     const rawCostVal = raw.cost !== undefined ? raw.cost : (Number.isFinite(Number(raw.mwaCostCents)) ? Number(raw.mwaCostCents) / 100 : 0);
     const rawCost = Number.isFinite(Number(rawCostVal)) && Number(rawCostVal) > 0 ? Number(rawCostVal) : 0;
 
-    // Auto-upgrade legacy 000400 (300 shares @ 26.29 or 25.85) to the verified 3-lot 26.29 ledger if no lots exist yet
-    if (code === "000400" && shares === 300 && (!Array.isArray(raw.lots) || raw.lots.length === 0) && (Math.abs(rawCost - 26.29) < 0.02 || Math.abs(rawCost - 25.85) < 0.02)) {
-      return buildXuJiDefaultHolding();
-    }
-    if (code === "002081" && shares === 2000 && (!Array.isArray(raw.lots) || raw.lots.length === 0) && Math.abs(rawCost - 4.48) < 0.02) {
-      return buildJinTangLangDefaultHolding();
-    }
+    // 无分笔明细的旧记录不再被内置默认整条替换（红线 1）：成本、已实现盈亏、可用股数、备注一律保留。
+    // 只有股数与成本和券商核对过的分笔完全一致时，才补上那几笔明细。
+    let rawLots = Array.isArray(raw.lots) ? raw.lots : [];
+    if (!rawLots.length && code === "000400" && shares === 300 && Math.abs(rawCost - 26.29) < 0.005) rawLots = buildXuJiDefaultHolding().lots;
+    if (!rawLots.length && code === "002081" && shares === 2000 && Math.abs(rawCost - 4.48) < 0.005) rawLots = buildJinTangLangDefaultHolding().lots || [];
 
-    const normLots = Array.isArray(raw.lots)
-      ? raw.lots.map((item, idx) => normalizeLotItem(item, idx, code)).filter(Boolean).slice(-50)
-      : [];
+    const normLots = rawLots.map((item, idx) => normalizeLotItem(item, idx, code)).filter(Boolean).slice(-50);
 
     let poolFromRaw = null;
     if (Number.isFinite(Number(raw.mwaCostPoolCents)) && Number(raw.mwaCostPoolCents) >= 0) {

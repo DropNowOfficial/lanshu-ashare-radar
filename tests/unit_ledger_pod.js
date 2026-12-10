@@ -28,6 +28,13 @@ ok(xj.pod === "SWING" && xj.lots.length === 3 && xj.lots.every((l) => l.feeCents
 const jtl = L.normalizeHoldingRecord({ code: "002081", name: "金螳螂", shares: 2000, cost: 4.48 });
 ok(jtl.pod === "SWING" && jtl.shares === 2000 && jtl.cost === 4.48, "002081 legacy upgrade: SWING, 2000 @ 4.48");
 ok(L.createDefaultHoldings().every((x) => x.pod === "SWING"), "default holdings are SWING");
+// 无分笔明细的两只实盘持仓：不再被内置默认整条替换，自带字段一律保留
+const xj2 = L.normalizeHoldingRecord({ code: "000400", name: "许继电气", shares: 300, cost: 25.85, availableShares: 200, realizedPnlCents: 12345, cycleSellNetCents: 500, note: "券商口径" });
+ok(xj2.cost === 25.85 && xj2.realizedPnlCents === 12345 && xj2.cycleSellNetCents === 500 && xj2.availableShares === 200 && xj2.note === "券商口径", "000400 @25.85 without lots keeps its own cost, P&L, availability and note");
+const xj3 = L.normalizeHoldingRecord({ code: "000400", name: "许继电气", shares: 300, cost: 26.29, realizedPnlCents: -800, note: "手记" });
+ok(xj3.lots.length === 3 && xj3.realizedPnlCents === -800 && xj3.note === "手记", "exact 300 @ 26.29 only gains the three verified lots; other fields stay");
+const jtl2 = L.normalizeHoldingRecord({ code: "002081", name: "金螳螂", shares: 2000, cost: 4.47, realizedPnlCents: 999, lockedBuyShares: 500 });
+ok(jtl2.cost === 4.47 && jtl2.realizedPnlCents === 999 && jtl2.availableShares === 1500, "002081 near-default record is not replaced by the built-in default");
 const xjV = L.normalizeHoldingRecord({ code: "000400", name: "许继电气", shares: 300, cost: 26.29, pod: "VALUE_CRISIS" });
 ok(xjV.pod === "VALUE_CRISIS" && xjV.lots.length === 3, "legacy upgrade respects an explicit pod");
 

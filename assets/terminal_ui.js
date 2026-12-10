@@ -247,7 +247,7 @@
     s.confirmEmptyOnce = !1;
     t && ((t.textContent = "↻ 自动同步中..."), t.classList.add("syncing"));
     try {
-      (await fetchPortfolioApi(n, {
+      const resp = await fetchPortfolioApi(n, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
@@ -261,16 +261,31 @@
               holdings: s.holdings,
               stars: Array.from(s.stars),
               elderMode: s.elderMode,
+              // 带上读到的云端版本号：云端已被别的设备更新时边缘端返回 412，不会覆盖新成交
+              baseRev: Number(s.cloudRev) || 0,
             },
             emptyOk ? { confirmEmpty: !0 } : {},
             // V10 扩展（账户档案 / 价值契约 / 底盘登记）；控制器未加载时不带，边缘端会沿用已存值
             window.GuanChaoV10 && window.GuanChaoV10.cloudExtras ? window.GuanChaoV10.cloudExtras() : {},
           ),
         ),
-      }),
-        t && ((t.textContent = "● 云端与本地已自动同步"), t.classList.remove("syncing")),
+      });
+      try {
+        const saved = await resp.json();
+        saved && Number.isFinite(saved.rev) && (s.cloudRev = saved.rev);
+      } catch (_e) {}
+      (t && ((t.textContent = "● 云端与本地已自动同步"), t.classList.remove("syncing")),
         e || i(`记忆持仓已同步至云端（配对码 ${n}）。`));
     } catch (n) {
+      if ("http_412" === String((n && n.message) || "")) {
+        // 版本冲突：本机这次改动另存为冲突备份，然后载入云端最新账本
+        try {
+          localStorage.setItem("guanchao_conflict_backup_v1", JSON.stringify({ at: new Date().toISOString(), account: s.accountKey, holdings: s.holdings, stars: Array.from(s.stars) }));
+        } catch (_e) {}
+        t && ((t.textContent = "● 云端已被其他设备更新 · 已重新载入"), t.classList.remove("syncing"));
+        i("这个账本刚在另一台设备上更新过：已载入云端最新版本，本机这次的改动没有上传，已另存为冲突备份。");
+        return void (await p(!1));
+      }
       const refused = /^http_(409|413)$/.test(String((n && n.message) || ""));
       (t && ((t.textContent = refused ? "● 云端未接受这次保存 · 仅保存在本机" : "● 本地自动记忆已保存"), t.classList.remove("syncing")),
         (!e || refused) && i(refused ? "云端没有接受这次保存（为防误清空或内容超限），改动只在本机。" : "已自动保存至本地持久记忆库。"));
@@ -292,7 +307,7 @@
     try {
       const t = await fetchPortfolioApi(n, { method: "GET" }),
         l = await t.json();
-      l && Array.isArray(l.holdings) && (s.cloudReadyFor = n);
+      l && Array.isArray(l.holdings) && ((s.cloudReadyFor = n), (s.cloudRev = Number(l.rev) || 0));
       l && Array.isArray(l.holdings) && 0 === l.holdings.length && window.GuanChaoV10 && window.GuanChaoV10.onCloudLoaded && window.GuanChaoV10.onCloudLoaded(l);
       l && Array.isArray(l.holdings) && l.holdings.length > 0
         ? ((s.holdings = LG ? l.holdings.map(LG.normalizeHoldingRecord).filter(Boolean) : l.holdings),

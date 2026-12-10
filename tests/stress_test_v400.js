@@ -22,7 +22,7 @@ async function run() {
 
   // 2. HTML rebrand & Portfolio vs Risk separation
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-  ok(html.includes("观潮 · A股波段雷达 v4.0") && !html.includes("澜枢"), "index.html completely rebranded to 观潮 with zero 澜枢 residue");
+  ok(html.includes("观潮 · A股波段雷达 v4.1") && !html.includes("澜枢"), "index.html completely rebranded to 观潮 with zero 澜枢 residue");
   const portStart = html.indexOf('id="viewPortfolio"');
   const riskStart = html.indexOf('id="viewRisk"');
   const themeStart = html.indexOf('id="viewThemes"');

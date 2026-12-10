@@ -523,6 +523,11 @@ return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }
 }
 }
 }
+// 多设备并发：带 baseRev 的写入若落后于云端版本就拒收，防止旧标签页覆盖别处的新成交。
+// 不带 baseRev 的旧版前端照常放行（兼容）。
+if (existing && Number.isFinite(body.baseRev) && body.baseRev < prevRev) {
+return jsonResponse({ ok: false, error: "rev_conflict", currentRev: prevRev, baseRev: body.baseRev, hint: "云端账本已被其他设备更新，请先重新载入再保存" }, 412);
+}
 const existingHoldings = existing && Array.isArray(existing.holdings) ? existing.holdings : [];
 // 请求体里没带的字段沿用已存值：旧版前端不认识 V10 字段，不能因此把它们抹掉。
 const merged = Object.assign({}, body);
@@ -719,12 +724,25 @@ return raw ? JSON.parse(raw) : fallback;
 return fallback;
 }
 }
+// 北京时间 15:30 之前取到的「当天那根」还没收盘，不能当日线写进归档。
+const EOD_SETTLE_MIN = 15 * 60 + 30;
+function eodSettledBars(bars, asOf) {
+const t = Date.parse(asOf);
+if (!Array.isArray(bars) || !Number.isFinite(t)) return Array.isArray(bars) ? bars : [];
+const bj = new Date(t + 8 * 3600e3);
+const day = bj.toISOString().slice(0, 10);
+const mins = bj.getUTCHours() * 60 + bj.getUTCMinutes();
+if (mins >= EOD_SETTLE_MIN) return bars;
+return bars.filter((b) => !(b && b.d === day));
+}
 async function eodStore(kv, inst, fetched, asOf) {
 const key = "eod:" + inst.symbol;
 const prev = await eodReadJson(kv, key, null);
 // 复权口径变了就不与旧序列混拼
-const base = prev && prev.adj === fetched.adj ? prev.bars : [];
-const bars = eodMergeBars(base, fetched.bars);
+const base = prev && prev.adj === fetched.adj ? eodSettledBars(prev.bars, prev.asOf) : [];
+const settled = eodSettledBars(fetched.bars, asOf);
+if (!settled.length && !base.length) return null;
+const bars = eodMergeBars(base, settled);
 const rec = { symbol: inst.symbol, kind: inst.kind, adj: fetched.adj, asOf, lastBarDate: bars[bars.length - 1].d, bars };
 await kv.put(key, JSON.stringify(rec));
 return rec;
@@ -787,23 +805,27 @@ if (!inst) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
 const identity = { symbol: inst.symbol, kind: inst.kind };
 if (kv) {
 const rec = await eodReadJson(kv, "eod:" + inst.symbol, null);
-if (rec && Array.isArray(rec.bars) && rec.bars.length) {
-return jsonResponse(Object.assign({ ok: true }, identity, { adj: rec.adj, bars: rec.bars, asOf: rec.asOf, lastBarDate: rec.lastBarDate, source: "kv_eod" }));
+const bars = rec && Array.isArray(rec.bars) ? eodSettledBars(rec.bars, rec.asOf) : [];
+if (bars.length) {
+return jsonResponse(Object.assign({ ok: true }, identity, { adj: rec.adj, bars, asOf: rec.asOf, lastBarDate: bars[bars.length - 1].d, source: "kv_eod" }));
 }
 }
 try {
 const fetched = await eodFetchDaily(inst.symbol, 120);
-const asOf = new Date().toISOString();
-let rec = { adj: fetched.adj, bars: fetched.bars, asOf, lastBarDate: fetched.bars[fetched.bars.length - 1].d };
+const asOf = new Date(Date.now()).toISOString();
+const settled = eodSettledBars(fetched.bars, asOf);
+const pendingToday = settled.length < fetched.bars.length;
+if (!settled.length) throw new Error("no_settled_bars");
+let rec = { adj: fetched.adj, bars: settled, asOf, lastBarDate: settled[settled.length - 1].d };
 if (kv) {
-rec = await eodStore(kv, inst, fetched, asOf);
+rec = (await eodStore(kv, inst, fetched, asOf)) || rec;
 const watch = await eodReadJson(kv, "eod:watch", []);
 if (Array.isArray(watch) && !watch.includes(inst.symbol)) {
 watch.push(inst.symbol);
 await kv.put("eod:watch", JSON.stringify(watch.slice(-200)));
 }
 }
-return jsonResponse(Object.assign({ ok: true }, identity, { adj: rec.adj, bars: rec.bars, asOf: rec.asOf, lastBarDate: rec.lastBarDate, source: "on_demand" }));
+return jsonResponse(Object.assign({ ok: true }, identity, { adj: rec.adj, bars: rec.bars, asOf: rec.asOf, lastBarDate: rec.lastBarDate, pendingToday, source: "on_demand" }));
 } catch (e) {
 return jsonResponse(Object.assign({ ok: false }, identity, { bars: [], error: String(e && e.message ? e.message : e) }), 502);
 }
@@ -812,29 +834,116 @@ return jsonResponse(Object.assign({ ok: false }, identity, { bars: [], error: St
 function numOrNull(v) {
 return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
-async function handleBoards(url) {
-const kind = url.searchParams.get("kind") === "concept" ? "3" : "2";
-const upstream = "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=120&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m:90+t:" + kind + "&fields=f12,f14,f3,f62,f6,f8";
+// 东方财富 push2 对 Cloudflare 边缘出口时常直接拒绝（线上实测 502），依次换主机、换新浪资金流；
+// 全部失败时回放 KV 里上一次真实取到的快照并标 stale，绝不拿静态数字顶替。
+const EM_PUSH2_HOSTS = ["push2.eastmoney.com", "push2delay.eastmoney.com", "17.push2.eastmoney.com"];
+const BOARD_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+async function fetchWithTimeout(u, init, ms) {
+const opts = Object.assign({}, init || {});
+if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") opts.signal = AbortSignal.timeout(ms || 6000);
+return fetch(u, opts);
+}
+async function boardsFromEastmoney(kind) {
+const q = "/api/qt/clist/get?pn=1&pz=120&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m:90+t:" + kind + "&fields=f12,f14,f3,f62,f6,f8";
+const tried = [];
+for (const host of EM_PUSH2_HOSTS) {
 try {
-const r = await fetch(upstream, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://data.eastmoney.com/" } });
-if (!r.ok) throw new Error("upstream_http_" + r.status);
+const r = await fetchWithTimeout("https://" + host + q, { headers: { "User-Agent": BOARD_UA, Referer: "https://data.eastmoney.com/bkzj/hy.html", Accept: "application/json,text/plain,*/*" } }, 6000);
+if (!r.ok) throw new Error("http_" + r.status);
 const j = await r.json();
 const diff = j && j.data && Array.isArray(j.data.diff) ? j.data.diff : null;
 if (!diff) throw new Error("empty_payload");
 const items = diff.filter((x) => x && x.f12 && x.f14).map((x) => ({
-code: String(x.f12), name: String(x.f14), pct: numOrNull(x.f3), mainNetInflow: numOrNull(x.f62), amount: numOrNull(x.f6), turnover: numOrNull(x.f8)
+code: String(x.f12), name: String(x.f14), pct: numOrNull(x.f3), mainNetInflow: numOrNull(x.f62), netInflow: numOrNull(x.f62), amount: numOrNull(x.f6), turnover: numOrNull(x.f8)
 }));
-return jsonResponse({ ok: true, kind: kind === "3" ? "concept" : "industry", source: "eastmoney_clist", asOf: new Date().toISOString(), items }, 200, { "Cache-Control": "public, max-age=20" });
+if (!items.length) throw new Error("empty_payload");
+return { items, source: "eastmoney_clist", flowLabel: "主力净流入", tried };
 } catch (e) {
-return jsonResponse({ ok: false, items: [], error: String(e && e.message ? e.message : e) }, 502);
+tried.push(host + ":" + String(e && e.message ? e.message : e));
 }
+}
+const err = new Error("eastmoney_unreachable");
+err.tried = tried;
+throw err;
+}
+function sinaNum(v) {
+if (v === null || v === undefined || v === "" || v === "-") return null;
+const n = Number(v);
+return Number.isFinite(n) ? n : null;
+}
+async function boardsFromSina(kind) {
+// fenlei：0 = 新浪行业，1 = 概念
+const u = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_bkzj_bk?page=1&num=120&sort=netamount&asc=0&fenlei=" + (kind === "3" ? "1" : "0");
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, Referer: "https://vip.stock.finance.sina.com.cn/moneyflow/" } }, 6000);
+if (!r.ok) throw new Error("sina_http_" + r.status);
+const text = (await r.text()).trim();
+let rows;
+try {
+rows = JSON.parse(text);
+} catch (_e) {
+// 新浪这组接口的键名常不带引号
+rows = JSON.parse(text.replace(/([{,])\s*([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":'));
+}
+if (!Array.isArray(rows) || !rows.length) throw new Error("sina_empty_payload");
+const items = rows.filter((x) => x && x.name).map((x) => {
+const ratio = sinaNum(x.avg_changeratio);
+// avg_changeratio 是小数比例（0.0123 = 1.23%）；换算后超过 ±25% 说明口径不符，宁可留空
+const pct = ratio === null || Math.abs(ratio * 100) > 25 ? null : Math.round(ratio * 1e6) / 1e4;
+const amt = sinaNum(x.turnover);
+return { code: String(x.category || x.name), name: String(x.name), pct, mainNetInflow: null, netInflow: sinaNum(x.netamount), amount: amt !== null && amt >= 0 ? amt : null, turnover: null };
+});
+return { items, source: "sina_moneyflow", flowLabel: "资金净流入（新浪口径）" };
+}
+async function handleBoards(url, env) {
+const kindParam = url.searchParams.get("kind") === "concept" ? "concept" : "industry";
+const kind = kindParam === "concept" ? "3" : "2";
+const kv = eodKv(env);
+const cacheKey = "boards:last:" + kindParam;
+const tried = [];
+let got = null;
+try {
+got = await boardsFromEastmoney(kind);
+} catch (e) {
+(e.tried || [String(e.message || e)]).forEach((t) => tried.push("eastmoney " + t));
+}
+if (!got) {
+try {
+got = await boardsFromSina(kind);
+} catch (e) {
+tried.push("sina " + String(e && e.message ? e.message : e));
+}
+}
+if (got) {
+const payload = { ok: true, kind: kindParam, source: got.source, flowLabel: got.flowLabel, asOf: new Date(Date.now()).toISOString(), stale: false, tried, items: got.items };
+if (kv) {
+try {
+await kv.put(cacheKey, JSON.stringify(payload));
+} catch (_e) {}
+}
+return jsonResponse(payload, 200, { "Cache-Control": "public, max-age=20" });
+}
+const last = kv ? await eodReadJson(kv, cacheKey, null) : null;
+if (last && Array.isArray(last.items) && last.items.length) {
+return jsonResponse(Object.assign({}, last, { stale: true, tried, note: "实时上游均不可用，回放上一次真实取到的快照（时间见 asOf）" }), 200, { "Cache-Control": "public, max-age=10" });
+}
+return jsonResponse({ ok: false, kind: kindParam, items: [], tried, error: "upstream_unavailable" }, 502);
 }
 // 拥挤度原料：板块成交额 / 两市成交额（上证 + 深成）的逐日比例。分位在前端算，接口只给真实序列。
 async function emDailyAmounts(secid, lmt) {
-const u = "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + secid + "&klt=101&fqt=0&lmt=" + lmt + "&end=20500101&fields1=f1,f2,f3&fields2=f51,f57";
-const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://quote.eastmoney.com/" } });
+const q = "/api/qt/stock/kline/get?secid=" + secid + "&klt=101&fqt=0&lmt=" + lmt + "&end=20500101&fields1=f1,f2,f3&fields2=f51,f57";
+let j = null;
+let lastErr = null;
+for (const host of ["push2his.eastmoney.com", "63.push2his.eastmoney.com"]) {
+try {
+const r = await fetchWithTimeout("https://" + host + q, { headers: { "User-Agent": BOARD_UA, Referer: "https://quote.eastmoney.com/" } }, 6000);
 if (!r.ok) throw new Error("upstream_http_" + r.status);
-const j = await r.json();
+j = await r.json();
+break;
+} catch (e) {
+lastErr = e;
+}
+}
+if (!j) throw lastErr || new Error("upstream_unavailable");
 const kl = j && j.data && Array.isArray(j.data.klines) ? j.data.klines : null;
 if (!kl) throw new Error("empty_payload");
 const out = new Map();
@@ -970,7 +1079,7 @@ if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);
 if (path === "/api/eod" || path === "/api/eod/status") return handleEod(url, env);
 if (path === "/api/boards/crowding") return handleBoardCrowding(url);
-if (path === "/api/boards") return handleBoards(url);
+if (path === "/api/boards") return handleBoards(url, env);
 if (path === "/api/deals") return handleDeals(url);
 if (path === "/api/flashes") return handleFlashes();
 if (path === "/elder" || path === "/elder/") {
