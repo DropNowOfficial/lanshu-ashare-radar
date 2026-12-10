@@ -147,8 +147,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 
     vault.writeCache("aaa", { account: "aaa", holdings: DEMO.masterHoldings() });
     vault.writeCache("bbb", { account: "bbb", holdings: [] });
+    const TRACES = ["guanchao_recent_v1", "guanchao_last_active_code", "lanshu_pro_stars", "lanshu_memory_holdings_v3", "guanchao_conflict_backup_v1", "guanchao_v10_state_v1"];
+    TRACES.forEach((k) => store.set(k, JSON.stringify(["600036"])));
+    store.set("lanshu_pro_theme", "ink");
     const e0 = vault.epoch();
     vault.lockDevice();
+    ok(TRACES.every((k) => store.get(k) === null), "locking also wipes everything on the device that hints at positions (recents, last viewed, stars, drafts, pod state): " + TRACES.filter((k) => store.get(k) !== null).join(","));
+    ok(store.get("lanshu_pro_theme") === "ink" && store.get("lanshu_account_key") !== null, "appearance settings and the chosen user survive a lock");
     ok(store.get("guanchao_admin_pin_v1") === null && vault.readCache("aaa") === null && vault.readCache("bbb") === null, "locking the device forgets the pin and every cached ledger");
     ok(vault.status() === "LOCKED" && vault.epoch() === e0 + 1, "locking invalidates anything still in flight");
     ok(store.keys().every((k) => !/^guanchao_ledger_cache/.test(k)), "no cached ledger key survives a lock");

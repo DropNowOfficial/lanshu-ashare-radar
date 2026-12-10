@@ -57,7 +57,7 @@
       var ev = c.event ? '<p class="gb-ev e-' + e(c.event.tone) + '">' + e(c.event.label) + (c.news && c.news.label ? " · " + e(c.news.label) : "") + "</p>" : "";
       var permit = c.permitNote ? '<p class="gb-note warn">' + e(c.permitNote) + "</p>" : "";
       var det = evidence(c);
-      return '<article class="gb-art t-' + TONE[c.tag] + '" id="gbCard-' + e(c.code) + '">' + head + sub + ev + body + permit + (det ? '<details data-gb-key="ev-' + e(c.code) + '"><summary>依据与出处</summary><ul class="gb-evl">' + det + "</ul></details>" : "") + "</article>";
+      return '<article class="gb-art t-' + TONE[c.tag] + '" id="gbCard-' + e(c.code) + '">' + head + sub + ev + body + permit + (c.held && !c.value ? '<div class="gc-wx"><button type="button" class="gc-wx-btn" data-elder-note="' + e(c.code) + '">复制发微信长辈叮嘱</button></div>' : "") + (det ? '<details data-gb-key="ev-' + e(c.code) + '"><summary>依据与出处</summary><ul class="gb-evl">' + det + "</ul></details>" : "") + "</article>";
     };
 
     /* —— 隔夜传导 —— */

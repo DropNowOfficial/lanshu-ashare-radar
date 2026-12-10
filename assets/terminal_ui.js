@@ -1004,6 +1004,33 @@
       `\n      <div class="sec-title"><span>利空排雷与高危诱多拦截（严禁违纪）</span><span class="num cinnabar">风控红线</span></div>\n      <div style="display:flex;flex-direction:column;gap:5px;font-size:12px;">\n        ${a.trapAlertStocks.length ? a.trapAlertStocks.map((e) => `\n          <div class="sn-item" data-jump="${e.stock.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong class="cinnabar">[${e.tierBadge}] ${e.stock.name} (${e.stock.code})</strong>\n              <span class="num ${m(e.stock.ret1)}">${c(e.stock.ret1)} · ${e.stock.simLabel}</span>\n            </div>\n            <div class="muted" style="font-size:12px;">[${e.flashTime}] ${e.headline}</div>\n          </div>\n        `).join("") : i.map((e) => `\n          <div class="sn-item" data-jump="${e.code}">\n            <div style="display:flex;justify-content:space-between;">\n              <strong class="cinnabar">${e.name} (${e.code})</strong>\n              <span class="num">${e.simLabel}</span>\n            </div>\n            <div class="muted" style="font-size:12px;">Bias20 ${c(e.simBias, 1)} · PE ${e.pe > 0 ? l(e.pe, 1) + "x" : "亏损"} — 严禁借题材违纪追高</div>\n          </div>\n        `).join("")}\n      </div>\n    `;
   }
   const escH = (v) => String(null == v ? "" : v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  /* 一键复制长辈叮嘱：文字由内核给，这里只负责复制并把复制出去的原文摆在按钮下面。 */
+  function copyElderNote(btn) {
+    const code = btn.getAttribute("data-elder-note");
+    const G = window.GuanChaoKernel;
+    const hold = (s.holdings || []).find((h) => h && h.code === code);
+    if (!G || !G.elderNoteFor || !hold) return;
+    const sim = window.LanShuApp && window.LanShuApp.getSim ? window.LanShuApp.getSim() : null;
+    const row = (sim && (sim.stocks || []).find((k) => k.code === code)) || { code: code, name: hold.name };
+    const note = G.elderNoteFor(row, hold);
+    if (!note || !note.text) return;
+    const host = btn.parentNode;
+    let box = host.querySelector(".gc-wx-preview");
+    box || ((box = document.createElement("pre")), (box.className = "gc-wx-preview"), host.appendChild(box));
+    box.textContent = note.text;
+    const done = (okCopy) => {
+      btn.textContent = okCopy ? "已复制，去微信粘贴即可 ✓" : "复制没成功，请长按下面的文字手动复制";
+      setTimeout(() => {
+        btn.textContent = "复制发微信长辈叮嘱";
+      }, 4000);
+    };
+    navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(note.text).then(() => done(!0), () => done(!1)) : done(!1);
+  }
+  "undefined" != typeof document &&
+    document.addEventListener("click", (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest("[data-elder-note]") : null;
+      btn && copyElderNote(btn);
+    });
   /* 适老页持仓卡的“明天怎么做”：和今晚简报同一份内核剧本，一条不改。内核给不出剧本时只说保护价。 */
   function elderScript(stk, hold, stop, breakEven) {
     const G = window.GuanChaoKernel;
@@ -1125,7 +1152,7 @@
                   : px < i
                   ? `现价已经低于安心保护价 ${l(i)} 元。按计划只看收盘：收盘仍在这条线下方，就减仓保护本金，不要硬扛。`
                   : elderScript(n || { code: t.code, name: t.name, px: px, ret1: a }, t, i, beShow);
-            return `<div class="elder-card" data-elder-code="${t.code}">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n      </div>`;
+            return `<div class="elder-card" data-elder-code="${t.code}">\n        <div class="elder-card-head">\n          <div>\n            <strong style="font-size:1.22em;">${t.name}（代码 ${t.code}）</strong>\n            <span class="elder-tag up-tag" style="margin-left:10px;">记住持股：${t.shares.toLocaleString()} 股</span>\n          </div>\n          <strong class="num" style="font-size:1.32em;color:${d ? "#B91C1C" : "#15803D"};">${l(px)} 元（${c(a)}）</strong>\n        </div>\n        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin-bottom:10px;">\n          <div>当前持仓总市值：<strong class="num">¥${r(o, 2)} 元</strong></div>\n          <div>券商含佣成本：<strong class="num">${l(costShow)} 元</strong>（保本 ${l(beShow)} 元）</div>\n          <div>安心防守保护价：<strong class="num" style="color:#B91C1C;">${l(i)} 元</strong></div>\n        </div>\n        <div style="background:#F5F2EA;padding:10px 14px;border-radius:8px;"><strong>大白话持仓建议：</strong>${m}</div>\n        <div class="gc-wx"><button type="button" class="gc-wx-btn" data-elder-note="${t.code}">复制发微信长辈叮嘱</button></div>\n      </div>`;
           })
           .join("")));
     document.getElementById("elderBluechipGrid").innerHTML = ["600941", "601857", "300760", "000333", "600036", "601668"]

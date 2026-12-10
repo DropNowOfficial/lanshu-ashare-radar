@@ -6,6 +6,7 @@
   "use strict";
   const PIN_KEY = "guanchao_admin_pin_v1";
   const ACCOUNT_KEY = "lanshu_account_key";
+  const DEVICE_TRACE_KEYS = ["guanchao_recent_v1", "guanchao_last_active_code", "lanshu_pro_stars", "lanshu_memory_holdings_v3", "guanchao_conflict_backup_v1", "guanchao_v10_state_v1"];
   const CACHE_PREFIX = "guanchao_ledger_cache_v1:";
   const DEFAULT_ACCOUNT = "lanshu-master";
   const FINAL_STATUS = { 400: 1, 401: 1, 403: 1, 404: 1, 405: 1, 409: 1, 412: 1, 413: 1, 422: 1 };
@@ -147,6 +148,7 @@
     function lockDevice() {
       storage.remove(PIN_KEY);
       clearCaches();
+      DEVICE_TRACE_KEYS.forEach((k) => storage.remove(k));
       epoch += 1;
       status = lockKnown ? "LOCKED" : "OPEN";
       emit();

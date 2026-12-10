@@ -2,7 +2,7 @@
   "use strict";
   const V = window.GuanChaoVault;
   if (!V || typeof document === "undefined") return;
-  const MOUNTS = ["gcUserSwitch", "gcUserSwitchPort"];
+  const MOUNTS = ["gcUserSwitch", "gcUserSwitchPort", "gcUserSwitchElder"];
   const esc = (v) => String(v === null || v === undefined ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const app = () => window.LanShuApp || null;
   const $ = (id) => document.getElementById(id);
@@ -11,9 +11,11 @@
   let editing = null;
   let lastSwitchMs = null;
 
+  const FALLBACK_LABELS = { "lanshu-master": "我的账本", "family-elder": "家人账本" };
+  const fallbackLabel = (key) => FALLBACK_LABELS[key] || key;
   function visibleUsers() {
     const list = V.users().filter((u) => !u.archived);
-    return list.some((u) => u.key === V.account()) ? list : [{ key: V.account(), label: V.account(), capitalYuan: null, star688: false, elderMode: false }].concat(list);
+    return list.some((u) => u.key === V.account()) ? list : [{ key: V.account(), label: fallbackLabel(V.account()), capitalYuan: null, star688: false, elderMode: false }].concat(list);
   }
   function badges(u) {
     const out = [];
@@ -56,7 +58,7 @@
     );
   }
   function render() {
-    const u = V.userOf() || { label: V.account() };
+    const u = V.userOf() || { label: fallbackLabel(V.account()) };
     const locked = V.status() === "LOCKED";
     MOUNTS.forEach((id) => {
       const el = $(id);

@@ -101,3 +101,8 @@ ts	unit	decision	why	evidence	result
 2026-12-10T13:10:13Z	U9	长辈单文件默认产物改为“还没登记股票”空页；--portfolio 才嵌入持仓	dist/ 入库，不能带仓位	unit_elder_standalone：空页断言先红后绿；显式空持仓仍拒绝	保留
 2026-12-10T13:21:51Z	U9	启动恢复块里金库句柄先声明后使用；启动 catch 改为异步重抛	空 catch 吞掉了 TDZ 报错：本机缓存持仓、费率、#/elder 全部静默失效，只有 E2E 才看得出来	tests/e2e/elder_honesty.js RED→GREEN 26；unit_static_guards 548	已修；加静态守卫
 2026-12-10T13:21:51Z	U9	用户目录里的长辈大字开关：切换用户时双向生效，启动载入目录时只开不关	显式打开 #/elder 的人不该被目录里的默认值踢回专业版	tests/e2e/elder_honesty.js 26	采纳
+2026-12-10T13:31:45Z	U9	长辈叮嘱四行由内核 elderNote 生成：价位只取剧本/跟踪线，缩写走翻译表，带英文缩写的快讯标题不贴	零英文缩写与零伪造同时成立：不改写别人的标题，只挑能原样贴的那条	tests/unit_elder_note.js 25；tests/e2e/vault_flow.js A5（剪贴板=预览=4 行）	采纳
+2026-12-10T13:31:45Z	U9	切换器移到顶栏本体并在长辈大字页头加第三个挂载点	简洁模式下 .top-controls 折叠在菜单里，切换要两次点击；切到开了大字的用户后顶栏消失，回不来	vault_flow: 顶栏按钮可见、大字页切换器可见并可切回	采纳
+2026-12-10T13:31:45Z	U9	口令服务器首屏不弹窗：横幅 + 输入口令按钮	calm：陌生访客看到的是说明而不是被拦住的输入框；主人一次点击即可	vault_flow B：LOCKED、无 #gcPinInput、点击后出现	采纳
+2026-12-10T13:31:45Z	U9	锁定这台设备同时清掉最近浏览、上次查看、自选、冲突草稿、双舱状态	E2E 抓到锁定后 guanchao_recent_v1 里还留着持仓代码	unit_vault_client 40（RED→GREEN）；vault_flow B 本机存储无口令无持仓代码	已修
+2026-12-10T13:31:45Z	U9	演示账本成本按分比较	客户端保存时成本取到分；两份线上账本私下核过：成本超过两位小数的持仓 0 只，所以对真实数据无损	node 一行脚本只输出计数；vault_flow 分笔逐字段相等	采纳；U14 再做整本回放

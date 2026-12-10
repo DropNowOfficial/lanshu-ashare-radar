@@ -949,6 +949,99 @@
     }
     return deepFreeze({ status: "OK", tag: tag, title: title, forSession: A ? A.forSession : "下一交易日", lines: lines, invalidation: invalidation, basis: basis, anchor: A ? { date: A.date, source: A.source, board: A.board, close: A.c, high: A.h, low: A.l, vwap: A.vwap, limitUp: A.limitUp, band: A.band } : null });
   }
+  /* ---------------- 发微信的长辈叮嘱 ----------------
+   * 四行：还剩多少股（今天能不能卖）/ 涨了怎么办 / 跌了怎么办 / 消息。
+   * 价位只从剧本和决策里取，这里不算任何价位；缩写一律换成中文说法。 */
+  var PLAIN_ZH = [
+    [/MA\s?5(?!\d)/g, "五日均线"],
+    [/MA\s?10(?!\d)/g, "十日均线"],
+    [/MA\s?20(?!\d)/g, "二十日均线"],
+    [/MA\s?50(?!\d)/g, "五十日均线"],
+    [/MA\s?60(?!\d)/g, "六十日均线"],
+    [/ATR/g, "日均波幅"],
+    [/VWAP/g, "当日均价"],
+    [/T\+1/g, "当天买的第二天才能卖"],
+    [/ETF/g, "指数基金"],
+    [/K\s?线/g, "走势图"],
+  ];
+  var NOTE_FLASH_WINDOW_MS = 96 * 3600 * 1000;
+  function plainZh(text) {
+    var out = String(text === null || text === undefined ? "" : text);
+    PLAIN_ZH.forEach(function (pair) {
+      out = out.replace(pair[0], pair[1]);
+    });
+    return out;
+  }
+  function hasLatin(text) {
+    return /[A-Za-z]/.test(text);
+  }
+  function noteFlashLine(catalysts, nowMs) {
+    var tail = "拿不准就先别动，给我打个电话。";
+    if (!Array.isArray(catalysts)) return "消息：今天的消息没有取到（未核验），不要因为听到的传闻去买卖。" + tail;
+    var recent = catalysts
+      .filter(function (it) {
+        if (!it || typeof it.title !== "string" || !it.title || typeof it.time !== "string") return false;
+        var ms = noticeMs(it.time);
+        return ms !== null && ms <= nowMs && nowMs - ms <= NOTE_FLASH_WINDOW_MS;
+      })
+      .sort(function (a, b) {
+        return a.time < b.time ? 1 : a.time > b.time ? -1 : 0;
+      });
+    if (!recent.length) return "消息：这几天没有查到和它有关的新消息。" + tail;
+    var pick = null;
+    for (var i = 0; i < recent.length && !pick; i++) {
+      var t = plainZh(recent[i].title);
+      if (!hasLatin(t)) pick = { title: t, time: recent[i].time };
+    }
+    if (!pick) return "消息：这几天有 " + recent.length + " 条和它有关的消息，都是行业点评，没有需要您操作的。" + tail;
+    var when = Number(pick.time.slice(5, 7)) + "月" + Number(pick.time.slice(8, 10)) + "日 " + pick.time.slice(11, 16);
+    return "消息：" + when + "《" + pick.title + "》" + (recent.length > 1 ? "（这几天共 " + recent.length + " 条）" : "") + "。" + tail;
+  }
+  function elderNote(input) {
+    input = input || {};
+    var d = input.decision || {};
+    var pb = input.playbook || playbook(d);
+    var life = d.lifecycle || lifecycle(input.holding || null);
+    var name = String(d.name || input.name || d.code || "");
+    var nowMs = Number(input.nowMs) || Date.now();
+    var done = function (status, lines) {
+      return deepFreeze({ status: status, code: String(d.code || ""), name: name, lines: lines, text: lines.join("\n") });
+    };
+    if (!(life.shares > 0)) return done("EMPTY", []);
+    var sh = function (n) {
+      return thousands(n) + " 股";
+    };
+    var avail = life.availableShares;
+    var locked = life.shares - avail;
+    var l1 =
+      "【" + name + "】现在还有 " + sh(life.shares) + "，" +
+      (avail >= life.shares
+        ? "今天全部都可以卖。"
+        : avail <= 0
+          ? "都是今天刚买的，今天不能卖，明天才能卖。"
+          : "其中 " + sh(locked) + " 是今天刚买的，明天才能卖；今天能卖的是 " + sh(avail) + "。");
+    var l4 = noteFlashLine(input.catalysts, nowMs);
+    if (pb.status !== "OK" || d.status !== "OK" || !d.levels) {
+      return done("UNVERIFIED", [l1, "明天先看：今晚的价位没有算出来（日线未核验），先不要挂单。", "底线：同样先不动，等我核对好价位再告诉您。", l4]);
+    }
+    var dp = priceDecimals(d.code, d.name);
+    var floor = d.trail && life.state === "RUNNER" ? d.trail.line : d.levels.stop;
+    var floorTxt = Number(floor).toFixed(dp);
+    var up =
+      pb.lines.filter(function (x) {
+        return x.kind === "sell";
+      })[0] ||
+      pb.lines.filter(function (x) {
+        return x.when.indexOf(floorTxt) < 0;
+      })[0] ||
+      null;
+    var strip = function (t) {
+      return plainZh(t).replace(/[。；\s]+$/, "");
+    };
+    var l2 = up ? "明天先看：如果" + strip(up.when) + "，就" + strip(up.then) + "。" : "明天先看：不用操作，继续拿着。";
+    var l3 = "底线：如果哪天收盘价跌破 " + floorTxt + " 元，就" + (avail > 0 ? "把能卖的 " + sh(avail) + "全部卖掉" : "在第二天开盘全部卖掉") + "，不等反弹；盘中碰一下不算，只看收盘。";
+    return done("OK", [l1, l2, l3, l4]);
+  }
   /* ---------------- 行业 ETF 缩量收敛雷达 ----------------
    * 四项条件（全部来自已收盘日线）：
    *   crowd     成交占比（ETF 成交量 ÷ 沪深两市成交量）在此前 60 个交易日里的分位 < 45%
@@ -1392,7 +1485,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
+  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, elderNote: elderNote, plainZh: plainZh, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */
@@ -1477,6 +1570,13 @@
   }
   function playbookFor(stock, holding, advisory) {
     return playbook(decisionFor(stock, holding, advisory));
+  }
+  function elderNoteFor(stock, holding) {
+    var d = decisionFor(stock, holding);
+    var code = String((stock && stock.code) || "");
+    loadCatalysts(code);
+    var rec = catCache[code] || null;
+    return elderNote({ decision: d, playbook: playbook(d), catalysts: rec && Array.isArray(rec.catalysts) ? rec.catalysts : null, nowMs: Date.now() });
   }
   /* 涨跌停事件 / 消息与盘面：视图要显示事件时用，不必为此再算一遍方案。碰了板的票顺手去取当日快讯。 */
   function eventFor(stock) {
@@ -1692,6 +1792,7 @@
   api.decisionFor = decisionFor;
   api.eventFor = eventFor;
   api.playbookFor = playbookFor;
+  api.elderNoteFor = elderNoteFor;
   api.newsTapeFor = newsTapeFor;
   api.planFor = planFor;
   api.stopFor = stopFor;
