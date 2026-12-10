@@ -489,9 +489,9 @@
                   window.LanShuRegimeAdvisor.STOCK_ADVISORY[n.code]) ||
                 null,
               d = window.GuanChaoKernel.planFor(n, a, c),
-              r = t.computeStockRiskAudit ? t.computeStockRiskAudit(n, o, c) : null,
+              r = window.GuanChaoKernel.riskFor(n, c),
               l = "danger" === d.badgeTone || "warn" === d.badgeTone ? "warn" : "smile",
-              s = r ? ` 六维排雷安全分 ${r.safetyScore}/100（${r.levelLabel}）。` : "";
+              s = r ? ` 排雷：${r.levelLabel}。` : "";
             if (d.unverified) return { badge: `诊股 · ${n.name}(${n.code})`, mood: "warn", title: "日线未就绪 · 价位未核验", body: d.actionHeadline + s };
             return {
               badge: `统一箱体诊股 · ${n.name}(${n.code})`,

@@ -79,7 +79,7 @@
   function barsVersion(closed) {
     if (!closed.length) return "none|0";
     var t = closed[closed.length - 1];
-    return t.d + "|" + closed.length + "|" + round2(t.c);
+    return t.d + "|" + closed.length + "|" + Math.round(Number(t.c) * 10000) / 10000;
   }
   function sma(closed, k) {
     if (closed.length < k) return null;
@@ -108,7 +108,7 @@
     if (!h) return "flat";
     var lots = Array.isArray(h.lots) ? h.lots : [];
     var tail = lots.length ? lots[lots.length - 1] : null;
-    return [Math.round(Number(h.shares || h.totalShares || 0)), Math.round(Number(h.availableShares === undefined ? h.shares || 0 : h.availableShares)), round2(Number(h.cost) || 0), lots.length, tail ? String(tail.type || "") + ":" + Number(tail.priceCents || 0) + ":" + Number(tail.shares || 0) : ""].join("/");
+    return [Math.round(Number(h.shares || h.totalShares || 0)), Math.round(Number(h.availableShares === undefined ? h.shares || 0 : h.availableShares)), Math.round((Number(h.cost) || 0) * 10000) / 10000, lots.length, tail ? String(tail.type || "") + ":" + Number(tail.priceCents || 0) + ":" + Number(tail.shares || 0) : ""].join("/");
   }
   function unverifiedPlan(input, px, reason) {
     var h = input.holding || null;
@@ -133,6 +133,242 @@
       addRuleText: "", trimRuleText: "", stopRuleText: "",
       cadence: { mode: "SWING", label: "波段", stopPct: null, t1Pct: null, atrPct: null, riskPerShare: null, waitLow: null, waitHigh: null, stopBasis: null, sizing: null },
     };
+  }
+  /* 最小报价单位：场内基金（ETF / LOF）三位小数，其余两位 */
+  function priceDecimals(code, name) {
+    return instrumentKind(code, name) === "ETF" ? 3 : 2;
+  }
+  function fmtPx(v, code, name) {
+    var x = num(v);
+    return x === null ? "--" : x.toFixed(priceDecimals(code, name));
+  }
+  /* ---------------- 有据排雷 ----------------
+   * 每一项只有三种结论：PASS / FAIL / UNVERIFIED。PASS 和 FAIL 必须带证据（来源、原文或数字、时间）。
+   * 没有证据就是 UNVERIFIED；只要还有未核验项，整体就不是绿灯。
+   * input：{code,name,nowMs, quote(行情对象), decision(内核决策), notices(正式公告|null), catalysts(快讯|null),
+   *         flags{st,investigation,unlockFreeze}, advisory{level,reason,asOf}, regulatory{regLevel,regBadge,summary,asOf}, flagsSource} */
+  var DIM_NAMES = { regulatory: "监管与退市红线", valuation: "盈利与估值安全垫", guidance: "经营指引与景气度", unlock: "解禁与减持冲击", bias: "波段乖离与派发度", liquidity: "流动性" };
+  var NOTICE_WINDOW_DAYS = 120;
+  var RX = {
+    regDanger: /立案|行政处罚|退市风险警示|其他风险警示|终止上市|暂停上市|涉嫌.*违法|财务造假/,
+    regWarn: /监管函|警示函|问询函|关注函|监管工作函|异常波动|风险提示/,
+    reduce: /减持|解禁|限售股.*上市流通|询价转让/,
+    reduceDone: /不减持|终止减持|提前终止|减持.{0,8}(实施完毕|完毕|完成|结果|届满)|解除限售.*完成/,
+    guideDanger: /预亏|由盈转亏|亏损扩大|首亏|续亏/,
+    guideWarn: /减值|下修|向下修正|预减|业绩.{0,6}(下滑|下降|承压)|净利润.{0,6}(下降|减少)|商誉/,
+  };
+  function bjStamp(raw) {
+    var s = String(raw || "").replace(/\D/g, "");
+    if (s.length < 12) return "";
+    return s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8) + " " + s.slice(8, 10) + ":" + s.slice(10, 12) + (s.length >= 14 ? ":" + s.slice(12, 14) : "");
+  }
+  function noticeMs(t) {
+    var m = String(t || "").match(/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?))?/);
+    if (!m) return null;
+    var ms = Date.parse(m[1] + "T" + (m[2] || "00:00:00") + "+08:00");
+    return isFinite(ms) ? ms : null;
+  }
+  function recentItems(list, nowMs) {
+    if (!Array.isArray(list)) return null;
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it || typeof it.title !== "string" || !it.title) continue;
+      var ms = noticeMs(it.time);
+      if (ms !== null && nowMs - ms > NOTICE_WINDOW_DAYS * 86400000) continue; // 太久以前的不算
+      out.push({ title: it.title, time: String(it.time || ""), ms: ms });
+    }
+    return out;
+  }
+  function hits(items, rx, notRx) {
+    return (items || []).filter(function (it) {
+      return rx.test(it.title) && !(notRx && notRx.test(it.title));
+    });
+  }
+  function ev(source, text, asOf) {
+    return { source: source, text: text, asOf: asOf || "" };
+  }
+  function noticeEvidence(list, source) {
+    return list.slice(0, 3).map(function (it) {
+      return ev(source, "《" + it.title + "》", it.time);
+    });
+  }
+  function checkedEvidence(items, source, what) {
+    var newest = items.reduce(function (a, b) {
+      return !a || (b.time && b.time > a) ? b.time : a;
+    }, "");
+    return [ev(source, "查了最近 " + items.length + " 条，标题里没有" + what + "字样", newest)];
+  }
+  function riskAudit(input) {
+    input = input || {};
+    var code = String(input.code || "");
+    var name = String(input.name || code);
+    var kind = instrumentKind(code, name);
+    var nowMs = num(input.nowMs);
+    if (nowMs === null) nowMs = Date.now();
+    var q = input.quote || null;
+    var qLive = !!(q && !q.isSeed && Number(q.price) > 0);
+    var qAsOf = q ? bjStamp(q.timeRaw || q.exchangeTs) : "";
+    var qSrc = "腾讯行情 L1";
+    var notices = recentItems(input.notices, nowMs);
+    var flashes = recentItems(input.catalysts, nowMs);
+    var flags = input.flags || {};
+    var flagSrc = input.flagsSource || "观潮核验档案";
+    var dims = [];
+    var skipped = [];
+    function push(key, state, severity, badge, detail, evidence) {
+      dims.push({ key: key, dim: DIM_NAMES[key], state: state, severity: state === "FAIL" ? severity || "warn" : null, badge: badge, detail: detail, evidence: evidence || [] });
+    }
+    function skip(key, why) {
+      skipped.push({ key: key, dim: DIM_NAMES[key], why: why });
+    }
+    var noNotices = notices === null ? "正式公告未取到，无法核验。" : notices.length === 0 ? "公告接口返回 0 条，不能据此判断。" : "";
+
+    // 1. 监管与退市红线
+    if (kind === "ETF") skip("regulatory", "ETF 是一篮子证券，不存在 ST、立案这类个股红线。");
+    else {
+      var liveName = String((q && q.name) || name);
+      var stHit = /ST/i.test(liveName) || /ST/i.test(name) || !!flags.st;
+      var regD = hits(notices, RX.regDanger);
+      var regW = hits(notices, RX.regWarn);
+      var reg = input.regulatory || (input.advisory && input.advisory.regulatory) || null;
+      if (stHit) push("regulatory", "FAIL", "danger", "ST 风险警示", "证券简称带 ST 或档案标记为风险警示，不买。", [ev(/ST/i.test(liveName) ? qSrc : flagSrc, "证券简称：" + liveName, qAsOf)].concat(noticeEvidence(regD, "正式公告")));
+      else if (flags.investigation) push("regulatory", "FAIL", "danger", "立案未结案", "档案记录为立案调查未结案。", [ev(flagSrc, "立案调查未结案", input.flagsAsOf || "")].concat(noticeEvidence(regD, "正式公告")));
+      else if (regD.length) push("regulatory", "FAIL", "danger", "监管红线公告", "近 " + NOTICE_WINDOW_DAYS + " 天内有立案 / 处罚 / 风险警示类公告。", noticeEvidence(regD, "正式公告"));
+      else if (reg && (reg.regLevel === "danger" || reg.regLevel === "warn")) push("regulatory", "FAIL", reg.regLevel, String(reg.regBadge || "监管记录"), String(reg.summary || "核验档案里有监管记录。"), [ev(flagSrc, String(reg.summary || reg.regBadge || "监管记录"), String(reg.asOf || (input.advisory && input.advisory.asOf) || input.flagsAsOf || ""))]);
+      else if (regW.length) push("regulatory", "FAIL", "warn", "交易所关注", "近 " + NOTICE_WINDOW_DAYS + " 天内有异常波动 / 监管函 / 风险提示类公告。", noticeEvidence(regW, "正式公告"));
+      else if (notices && notices.length) push("regulatory", "PASS", null, "公告未见红线", "最近的正式公告里没有立案、处罚、风险警示、监管函。", checkedEvidence(notices, "正式公告", "立案 / 处罚 / 风险警示 / 监管函"));
+      else push("regulatory", "UNVERIFIED", null, "未核验", noNotices, []);
+    }
+    // 2. 盈利与估值
+    if (kind === "ETF") skip("valuation", "ETF 没有公司市盈率，行情里的 PE 字段为空是正常的。");
+    else {
+      var pe = qLive ? num(q.pe) : null;
+      var dy = num(input.divYield);
+      if (pe === null) push("valuation", "UNVERIFIED", null, "未核验", qLive ? "行情里没有市盈率字段。" : "实时行情未取到，市盈率无法核验。", []);
+      else {
+        var peEv = [ev(qSrc, "市盈率(TTM) " + pe.toFixed(2), qAsOf)];
+        if (pe < 0) push("valuation", "FAIL", dy !== null && dy >= 2 ? "warn" : "danger", "亏损(PE " + pe.toFixed(1) + ")", "滚动市盈率为负，没有盈利垫底" + (dy !== null && dy >= 2 ? "；仍在分红（股息率 " + dy.toFixed(2) + "%），按观察处理。" : "。"), peEv);
+        else if (pe >= 180) push("valuation", "FAIL", "danger", "估值极高(" + pe.toFixed(0) + "x)", "市盈率 " + pe.toFixed(1) + " 倍，业绩一旦不及预期回撤会很深。", peEv);
+        else if (pe >= 85) push("valuation", "FAIL", "warn", "估值偏高(" + pe.toFixed(0) + "x)", "市盈率 " + pe.toFixed(1) + " 倍，只在买入区内分批，不追高。", peEv);
+        else push("valuation", "PASS", null, "PE " + pe.toFixed(1) + "x", "盈利为正，市盈率 " + pe.toFixed(1) + " 倍。", peEv);
+      }
+    }
+    // 3. 经营指引
+    if (kind === "ETF") skip("guidance", "ETF 没有单家公司的业绩指引。");
+    else {
+      var adv = input.advisory || null;
+      var all = (notices || []).concat(flashes || []);
+      var gD = hits(all, RX.guideDanger);
+      var gW = hits(all, RX.guideWarn);
+      var srcOf = function (it) {
+        return notices && notices.indexOf(it) >= 0 ? "正式公告" : "个股快讯";
+      };
+      var gEv = function (list) {
+        return list.slice(0, 3).map(function (it) {
+          return ev(srcOf(it), "《" + it.title + "》", it.time);
+        });
+      };
+      if (gD.length) push("guidance", "FAIL", "danger", "业绩亏损信号", "近期公告 / 快讯出现预亏或亏损扩大。", gEv(gD));
+      else if (adv && adv.level === "danger") push("guidance", "FAIL", "danger", "基本面利空", String(adv.reason || adv.verdict || "核验档案标记为基本面利空。"), [ev(flagSrc, String(adv.verdict || adv.reason || "基本面利空"), String(adv.asOf || ""))]);
+      else if (gW.length) push("guidance", "FAIL", "warn", "业绩承压信号", "近期公告 / 快讯出现减值、下修或业绩下滑。", gEv(gW));
+      else if (adv && adv.level === "warn") push("guidance", "FAIL", "warn", "指引承压", String(adv.reason || adv.verdict || "核验档案标记为观察。"), [ev(flagSrc, String(adv.verdict || adv.reason || "观察"), String(adv.asOf || ""))]);
+      else if (all.length && (notices || flashes)) push("guidance", "PASS", null, "未见业绩利空", "最近的公告与快讯里没有预亏、减值、下修。", checkedEvidence(all, notices && notices.length ? "正式公告 + 个股快讯" : "个股快讯", "预亏 / 减值 / 下修"));
+      else push("guidance", "UNVERIFIED", null, "未核验", notices === null && flashes === null ? "公告与快讯都未取到，无法核验。" : "公告与快讯接口返回 0 条，不能据此判断。", []);
+    }
+    // 4. 解禁与减持
+    if (kind === "ETF") skip("unlock", "ETF 没有限售股解禁与股东减持。");
+    else {
+      var red = hits(notices, RX.reduce, RX.reduceDone);
+      if (red.length) push("unlock", "FAIL", "warn", "减持 / 解禁在途", "近 " + NOTICE_WINDOW_DAYS + " 天内有减持计划或限售股解禁公告，筹码有额外抛压。", noticeEvidence(red, "正式公告"));
+      else if (input.advisory && input.advisory.unlock) push("unlock", "FAIL", input.advisory.unlock.level === "danger" ? "danger" : "warn", String(input.advisory.unlock.badge || "减持 / 解禁"), String(input.advisory.unlock.summary || "核验档案记录有减持或解禁。"), [ev(flagSrc, String(input.advisory.unlock.summary || input.advisory.unlock.badge), String(input.advisory.asOf || input.flagsAsOf || ""))]);
+      else if (flags.unlockFreeze) push("unlock", "FAIL", "warn", "解禁窗口", "档案记录为大额解禁前后窗口，暂停新开仓。", [ev(flagSrc, "解禁冻结窗口", String(input.flagsAsOf || ""))]);
+      else if (notices && notices.length) push("unlock", "PASS", null, "未见减持解禁", "最近的正式公告里没有减持计划或限售股解禁。", checkedEvidence(notices, "正式公告", "减持 / 解禁"));
+      else push("unlock", "UNVERIFIED", null, "未核验", noNotices, []);
+    }
+    // 5. 波段乖离
+    var dec = input.decision || null;
+    var px = qLive ? Number(q.price) : dec && dec.px !== null ? dec.px : null;
+    var hardStop = dec && dec.levels ? dec.levels.stop : null;
+    var bias = null;
+    if (!dec || dec.status !== "OK" || !dec.levels) push("bias", "UNVERIFIED", null, "未核验", dec && dec.reason ? dec.reason : "日线未就绪，20 日均线与止损线算不出来。", []);
+    else if (px === null) push("bias", "UNVERIFIED", null, "未核验", "没有现价，无法判断相对 20 日均线的位置。", []);
+    else {
+      var L = dec.levels;
+      bias = Math.round((px / L.ma20 - 1) * 1000) / 10;
+      var bEv = [ev("日线（已收盘）", "MA20 " + fmtPx(L.ma20, code, name) + "，止损线 " + fmtPx(L.stop, code, name), L.lastClosedDate), ev(qLive ? qSrc : "页面现价", "现价 " + fmtPx(px, code, name) + "，相对 MA20 " + (bias >= 0 ? "+" : "") + bias.toFixed(1) + "%", qAsOf)];
+      if (px < L.stop) push("bias", "FAIL", "danger", "已在止损线下方", "现价 " + fmtPx(px, code, name) + " 低于止损线 " + fmtPx(L.stop, code, name) + "，按收盘价执行止损，不补仓。", bEv);
+      else if (bias >= 18) push("bias", "FAIL", "danger", "高位乖离 +" + bias.toFixed(1) + "%", "现价比 20 日均线高出 " + bias.toFixed(1) + "%，追进去的回撤空间大于上涨空间。", bEv);
+      else push("bias", "PASS", null, "乖离 " + (bias >= 0 ? "+" : "") + bias.toFixed(1) + "%", "现价在止损线上方，离 20 日均线不远。", bEv);
+    }
+    // 6. 流动性：只对「已经成立」的数字下结论
+    var amtWan = qLive ? num(q.amountWan) : null;
+    if (amtWan === null || !(amtWan > 0)) push("liquidity", "UNVERIFIED", null, "未核验", qLive ? "行情里没有成交额。" : "实时行情未取到，成交额无法核验。", []);
+    else {
+      var yi = amtWan / 10000;
+      var hhmm = Number(String(q.timeRaw || q.exchangeTs || "").replace(/\D/g, "").slice(8, 12)) || 0;
+      var closed = hhmm >= 1500;
+      var aEv = [ev(qSrc, (closed ? "全天成交额 " : "截至 " + (qAsOf ? qAsOf.slice(11, 16) : "当前") + " 成交额 ") + yi.toFixed(2) + " 亿", qAsOf)];
+      if (yi >= 1.2) push("liquidity", "PASS", null, "成交 " + yi.toFixed(1) + " 亿", "成交额足够，买卖不至于自己砸出价差。", aEv);
+      else if (!closed) push("liquidity", "UNVERIFIED", null, "未核验", "盘中累计成交 " + yi.toFixed(2) + " 亿，还没到 1.2 亿；等收盘后的全天数字再判断。", []);
+      else if (yi < 0.5) push("liquidity", "FAIL", "danger", "成交过小(" + yi.toFixed(2) + "亿)", "全天成交不足 0.5 亿，少量资金就能左右价格，不参与。", aEv);
+      else push("liquidity", "FAIL", "warn", "成交偏小(" + yi.toFixed(2) + "亿)", "全天成交不足 1.2 亿，下单要小、要挂限价。", aEv);
+    }
+    // 汇总：只对已核验的项计分；有未核验项就不给绿灯
+    var PEN = { regulatory: { danger: 60, warn: 20 }, valuation: { danger: 30, warn: 12 }, guidance: { danger: 30, warn: 16 }, unlock: { danger: 28, warn: 20 }, bias: { danger: 30, warn: 15 }, liquidity: { danger: 25, warn: 12 } };
+    var failCount = 0, unverifiedCount = 0, penalty = 0, regDanger = false;
+    dims.forEach(function (d) {
+      if (d.state === "FAIL") {
+        failCount++;
+        penalty += PEN[d.key][d.severity];
+        if (d.key === "regulatory" && d.severity === "danger") regDanger = true;
+      } else if (d.state === "UNVERIFIED") unverifiedCount++;
+    });
+    var verified = dims.length - unverifiedCount;
+    var score = verified > 0 ? Math.max(0, 100 - penalty) : null;
+    var level, label;
+    if (regDanger || (failCount > 0 && score < 52)) {
+      level = "DANGER";
+      label = "红灯 · " + failCount + " 项不通过，不碰";
+    } else if (failCount > 0) {
+      level = "CAUTION";
+      label = "黄灯 · " + failCount + " 项不通过" + (unverifiedCount ? "，另有 " + unverifiedCount + " 项未核验" : "") + "，降级观察";
+    } else if (unverifiedCount > 0) {
+      level = "UNVERIFIED";
+      label = "未核验 · " + unverifiedCount + " 项没有证据，不给绿灯";
+    } else {
+      level = "SAFE";
+      label = "绿灯 · " + dims.length + " 项都有证据，未见风险";
+    }
+    var statusOf = function (d) {
+      return d.state === "PASS" ? "ok" : d.state === "UNVERIFIED" ? "unverified" : d.severity;
+    };
+    return deepFreeze({
+      code: code,
+      name: name,
+      kind: kind,
+      dims: dims,
+      skipped: skipped,
+      verified: verified,
+      failCount: failCount,
+      unverifiedCount: unverifiedCount,
+      score: level === "UNVERIFIED" ? null : score,
+      level: level,
+      levelLabel: label,
+      // 旧视图读的字段
+      checks: dims.map(function (d) {
+        return { dim: d.dim, status: statusOf(d), badge: d.badge, detail: d.detail, evidence: d.evidence };
+      }),
+      safetyScore: level === "UNVERIFIED" ? null : score,
+      px: px,
+      pe: qLive ? num(q.pe) : null,
+      divYield: num(input.divYield),
+      bias20: bias,
+      hardStop: hardStop,
+      planState: dec ? dec.zone : "UNVERIFIED",
+      planStateLabel: dec ? dec.zoneLabel : "日线未就绪 · 价位未核验",
+      sw_industry: input.industry || "--",
+    });
   }
   var levelMemo = {};
   /* 算一份决策。input：{code, name, quote:{px,pct}, bars, nowMs, barsCapturedMs?, holding, advisory}
@@ -168,7 +404,12 @@
     }
     var lastClose = Number(tradable[tradable.length - 1].c);
     var stock = { code: code, name: name, px: px !== null ? px : lastClose, ret1: pct !== null ? pct : 0, isStStock: !!(input.flags && input.flags.st), isActiveInvestigation: !!(input.flags && input.flags.investigation), unlock_freeze: !!(input.flags && input.flags.unlockFreeze) };
-    var plan = engine.computeUnifiedSwingPlan(stock, tradable, input.holding || null, input.advisory || null, { mode: "SWING", closedBarsOnly: true });
+    var dp = priceDecimals(code, name);
+    var rp = function (v) {
+      var m = dp === 3 ? 1000 : 100;
+      return Math.round(Number(v) * m) / m;
+    };
+    var plan = engine.computeUnifiedSwingPlan(stock, tradable, input.holding || null, input.advisory || null, { mode: "SWING", closedBarsOnly: true, priceDecimals: dp });
     var memoKey = code + "@" + basis;
     var levels = levelMemo[memoKey];
     if (!levels) {
@@ -183,12 +424,13 @@
         trim2Low: plan.trimLow,
         trim2High: plan.trimHigh,
         ma5: plan.ma5,
-        ma10: ma10 === null ? null : round2(ma10),
+        ma10: ma10 === null ? null : rp(ma10),
         ma20: plan.ma20,
         ma50: plan.ma50,
         atr14: plan.atr14,
         riskR: plan.cadence ? plan.cadence.riskPerShare : null,
-        lastClose: round2(lastClose),
+        lastClose: rp(lastClose),
+        decimals: dp,
         lastClosedDate: tradable[tradable.length - 1].d,
         bars: tradable.length,
       });
@@ -251,7 +493,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, holdingKey: holdingKey, decide: decide };
+  var core = { VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */
@@ -327,6 +569,87 @@
     var v = stopFor(stock, holding);
     return v === null ? "未核验" : Number(v).toFixed(2);
   }
+  /* 公告 / 快讯：经本站 /api/catalyst 取（只读）。没取到之前、取失败之后，相关排雷项都是「未核验」。 */
+  var catCache = {}; // code → { at, notices, catalysts, asOf, pending }
+  var catQueue = [];
+  var catActive = 0;
+  var CAT_TTL = 10 * 60 * 1000;
+  function apiBase() {
+    var loc = root.location;
+    if (!loc || !loc.origin || loc.protocol === "file:" || /github\.io$/.test(String(loc.hostname || ""))) return null;
+    return loc.origin;
+  }
+  function pumpCatalysts() {
+    while (catActive < 2 && catQueue.length) {
+      (function (code) {
+        catActive++;
+        var done = function (rec) {
+          catActive--;
+          catCache[code] = rec;
+          try {
+            var a = pageApp();
+            a && a.rerender && a.rerender();
+          } catch (e) {}
+          pumpCatalysts();
+        };
+        root
+          .fetch(apiBase() + "/api/catalyst?code=" + encodeURIComponent(code))
+          .then(function (r) {
+            return r.json();
+          })
+          .then(function (j) {
+            done({ at: Date.now(), notices: j && Array.isArray(j.notices) ? j.notices : null, catalysts: j && Array.isArray(j.catalysts) ? j.catalysts : null, asOf: (j && j.asOf) || "" });
+          })
+          .catch(function () {
+            done({ at: Date.now(), notices: null, catalysts: null, asOf: "", failed: true });
+          });
+      })(catQueue.shift());
+    }
+  }
+  function loadCatalysts(code) {
+    code = String(code || "");
+    if (!/^\d{6}$/.test(code) || typeof root.fetch !== "function" || !apiBase()) return false;
+    var c = catCache[code];
+    if (c && (c.pending || Date.now() - c.at < CAT_TTL)) return false;
+    catCache[code] = { at: Date.now(), notices: c ? c.notices : null, catalysts: c ? c.catalysts : null, asOf: c ? c.asOf : "", pending: true };
+    catQueue.push(code);
+    pumpCatalysts();
+    return true;
+  }
+  function catalystsFor(code) {
+    return catCache[String(code || "")] || null;
+  }
+  /* 页面侧的排雷入口。opts.fetch=true 时顺手去取这只票的公告（全池扫描不要开，免得一次打出几十个请求）。 */
+  function riskFor(stock, advisory, opts) {
+    stock = stock || {};
+    var code = String(stock.code || "");
+    var st = pageState();
+    var ds = pageDataset();
+    if (opts && opts.fetch) loadCatalysts(code);
+    var cat = catCache[code] || null;
+    var adv = advisory === undefined ? advisoryFor(code) : advisory;
+    var asOf = (ds && ds.as_of_date) || "";
+    var reg = root.LanShuFeed && root.LanShuFeed.REGULATORY_LEDGER && root.LanShuFeed.REGULATORY_LEDGER[code];
+    return riskAudit({
+      code: code,
+      name: stock.name || code,
+      nowMs: Date.now(),
+      quote: (st && st.liveQuotes && st.liveQuotes[code]) || null,
+      decision: decisionFor(stock),
+      notices: cat ? cat.notices : null,
+      catalysts: cat ? cat.catalysts : null,
+      flags: { st: !!stock.isStStock, investigation: !!stock.isActiveInvestigation, unlockFreeze: !!stock.unlock_freeze },
+      flagsAsOf: asOf,
+      advisory: adv ? Object.assign({ asOf: asOf }, adv) : null,
+      regulatory: reg ? Object.assign({ asOf: asOf }, reg) : null,
+      divYield: stock.div_yield,
+      industry: stock.sw_industry,
+    });
+  }
+  api.riskFor = riskFor;
+  api.loadCatalysts = loadCatalysts;
+  api.catalystsFor = catalystsFor;
+  api.apiBase = apiBase;
   api.decisionFor = decisionFor;
   api.planFor = planFor;
   api.stopFor = stopFor;

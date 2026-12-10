@@ -153,3 +153,7 @@ textarea.v10-in{width:100%;resize:vertical}
 .gc-cad-seg button{border:0;background:transparent;color:var(--ink-3);font-size:11.5px;padding:2px 8px;cursor:pointer}
 .gc-cad-seg button.on{background:var(--ink);color:var(--panel)}
 .gc-tac-kv em{font-style:normal;color:var(--ink-3);font-size:11px;margin-left:2px}
+.gc-risk-dim-card.neutral{border-left:3px solid var(--rule);background:transparent}
+.gc-risk-ev{margin-top:6px;padding-top:6px;border-top:1px dashed var(--rule);font-size:12px;line-height:1.5;color:var(--muted)}
+.gc-risk-ev span{display:inline-block;margin-right:6px;padding:0 6px;border-radius:3px;background:var(--panel);border:1px solid var(--rule);color:var(--ink);font-size:12px}
+.gc-risk-ev em{font-style:normal;opacity:.8}

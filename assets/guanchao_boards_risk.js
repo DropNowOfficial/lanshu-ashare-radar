@@ -2,7 +2,7 @@
   "use strict";
   var o = (typeof window !== "undefined" ? window : globalThis).SwingQuantEngine;
   if (o) {
-    var t = o.computeUnifiedSwingPlan,
+    var K = (typeof window !== "undefined" ? window : globalThis).GuanChaoKernel,
       a = [
         {
           id: "ind_semi",
@@ -444,7 +444,6 @@
       ];
     ((o.VERSION = "4.1.0"),
       (o.THEME_DEFINITIONS = a),
-      (o.computeUnifiedSwingPlan = c),
       (o.computeThemeRotationMatrix = function (e, o, t, l) {
         var d = {};
         return (
@@ -462,10 +461,10 @@
               b = null,
               y = e.members.map(function (e) {
                 var r = d[e.code] || { code: e.code, name: e.code, px: 0, ret1: 0 },
-                  y = c(r, (o && o[e.code]) || [], t ? t[e.code] : null, l ? l[e.code] : null);
+                  y = K.planFor(r, (t && t[e.code]) || null, (l && l[e.code]) || null);
                 Number.isFinite(y.ret1) && ((a += y.ret1), y.ret1 > 0 && s++, n++, (!g || y.ret1 > g.ret1) && (g = { code: e.code, name: r.name || e.code, ret1: y.ret1, px: y.px }));
                 var h = "watch",
-                  p = "通道观察·等低吸";
+                  p = y.unverified ? "日线未就绪·价位未核验" : "通道观察·等低吸";
                 return (
                   "DIP_BUY" === y.state
                     ? ((h = "buy"),
@@ -488,9 +487,9 @@
                     role: e.role,
                     px: y.px,
                     ret1: y.ret1,
-                    buyZone: y.buyLow.toFixed(2) + "~" + y.buyHigh.toFixed(2),
-                    trimZone: y.t1TrimLow.toFixed(2) + "~" + y.trimHigh.toFixed(2),
-                    hardStop: y.hardStop.toFixed(2),
+                    buyZone: y.unverified ? "未核验" : y.buyLow.toFixed(2) + "~" + y.buyHigh.toFixed(2),
+                    trimZone: y.unverified ? "未核验" : y.t1TrimLow.toFixed(2) + "~" + y.trimHigh.toFixed(2),
+                    hardStop: y.unverified ? "未核验" : y.hardStop.toFixed(2),
                     verdictTier: h,
                     verdictTag: p,
                     plan: y,
@@ -541,124 +540,20 @@
             return l(e, (o && o[e.code]) || [], t ? t[e.code] : null);
           })
           .sort(function (e, o) {
-            return e.safetyScore - o.safetyScore;
+            // 有不通过项的排前面，其次是未核验的，全部通过的排最后
+            var rank = function (x) {
+              return null === x.safetyScore ? 99.5 : x.safetyScore;
+            };
+            return rank(e) - rank(o);
           });
       }));
   }
   function r(e) {
     return Math.round(100 * Number(e)) / 100;
   }
-  function c(e, o, a, r, p) {
-    var c = t(e, o, a, r, p);
-    return (c && "string" == typeof c.stateLabel && (c.stateLabel = c.stateLabel.replace(/护城河/g, "防守线")), c);
-  }
+  /* 六维排雷：结论与证据全部来自决策内核（GuanChaoKernel.riskFor）。
+   * 这里只保留旧入口的签名，不再自己判断——没有证据的项是「未核验」，不是绿灯。 */
   function l(e, o, t) {
-    var a = (function (e) {
-        return Array.isArray(e)
-          ? e.filter(function (e) {
-              return e && Number(e.c) > 0 && Number(e.h) > 0 && Number(e.l) > 0 && Number(e.v) > 0;
-            })
-          : [];
-      })(o),
-      l = String((e && e.code) || ""),
-      d = String((e && e.name) || l),
-      s = Number(e && (e.px || e.close || e.close_1207)) || (a.length ? a[a.length - 1].c : 0),
-      n = Number(e && e.pe),
-      i = Number(e && e.div_yield) || 0,
-      u = c(e, a, null, t),
-      m = u.ma20 > 0 ? r(100 * (s / u.ma20 - 1)) : 0,
-      g = Boolean(e && (e.isStStock || /ST/i.test(d))) || "688121" === l,
-      b = Boolean(e && e.isActiveInvestigation),
-      y = Boolean(e && e.unlock_freeze) || "601328" === l,
-      h = "603366" === l,
-      p = t && t.level ? t.level : "ok",
-      L = [],
-      w = 100;
-    if (
-      (g
-        ? ((w -= 70), L.push({ dim: "监管与退市红线", status: "danger", badge: "高危一票否决", detail: "触及ST风险警示或市值/财务退市标准，波段系统硬性封锁买入。" }))
-        : b
-          ? ((w -= 55), L.push({ dim: "监管与退市红线", status: "danger", badge: "立案未结案", detail: "处于证监会立案调查未结案阶段，存在行政处罚及戴帽不确定性。" }))
-          : h
-            ? ((w -= 38), L.push({ dim: "监管与退市红线", status: "danger", badge: "交易所监管函", detail: "近期因脱离基本面非理性炒作被下发监管工作函，叠加股东减持窗口。" }))
-            : L.push({ dim: "监管与退市红线", status: "ok", badge: "核验正常", detail: "未检索到现存ST警示、未结案立案调查或异动重点监控函件。" }),
-      Number.isFinite(n) && n < 0)
-    ) {
-      var _ = "002714" === l && i >= 2;
-      ((w -= _ ? 18 : 35),
-        L.push({
-          dim: "盈利与估值安全垫",
-          status: _ ? "warn" : "danger",
-          badge: _ ? "周期底部亏损" : "业绩亏损(PE<0)",
-          detail: _
-            ? "TTM滚动PE为负(" + n.toFixed(1) + "x)，属养殖周期拐点样本，但仍缺少盈利缓冲垫，需轻仓严控。"
-            : "滚动市盈率为负(" + n.toFixed(1) + "x)，缺乏盈利安全边际，题材退潮时极易连续阴跌。",
-        }));
-    } else
-      Number.isFinite(n) && n >= 180
-        ? ((w -= 26),
-          L.push({
-            dim: "盈利与估值安全垫",
-            status: "danger",
-            badge: "估值极高(" + n.toFixed(0) + "x)",
-            detail: "PE高达 " + n.toFixed(1) + "x、股息率仅 " + i.toFixed(2) + "%，全靠情绪溢价支撑，严防业绩证伪杀估值。",
-          }))
-        : Number.isFinite(n) && n >= 85
-          ? ((w -= 12),
-            L.push({
-              dim: "盈利与估值安全垫",
-              status: "warn",
-              badge: "成长高估(" + n.toFixed(0) + "x)",
-              detail: "估值处于科创/成长高弹性区间(PE " + n.toFixed(1) + "x)，仅可沿箱体下沿低吸，不可追涨。",
-            }))
-          : L.push({
-              dim: "盈利与估值安全垫",
-              status: "ok",
-              badge: "估值合理(PE " + (Number.isFinite(n) ? n.toFixed(1) : "--") + "x)",
-              detail: "盈利为正且估值具安全垫，股息率 " + i.toFixed(2) + "%。",
-            });
-    ("danger" === p
-      ? ((w -= 30), L.push({ dim: "经营指引与景气度", status: "danger", badge: "基本面利空压制", detail: (t && t.reason) || "近期公告或经营指引出现实质性恶化信号。" }))
-      : "warn" === p || "688981" === l
-        ? ((w -= 16), L.push({ dim: "经营指引与景气度", status: "warn", badge: "指引承压观察", detail: (t && t.reason) || "单季毛利率指引或短期供需存在压制，技术买点自动降级为观察。" }))
-        : L.push({ dim: "经营指引与景气度", status: "ok", badge: "无指引背离", detail: "近期财报与行业高频景气度未见明显负向背离。" }),
-      y && !g
-        ? ((w -= 28), L.push({ dim: "解禁与减持冲击", status: "warn", badge: "解禁冻结窗口", detail: "处于大额限售股解禁或事件冲击前后10个交易日窗口，暂停新开仓防止筹码涌出。" }))
-        : h
-          ? ((w -= 15), L.push({ dim: "解禁与减持冲击", status: "danger", badge: "高位减持期", detail: "高位放量期间伴随重要股东或高管减持披露，严禁接盘。" }))
-          : L.push({ dim: "解禁与减持冲击", status: "ok", badge: "无近期解禁雷", detail: "未来10个交易日内无大比例限售解禁冻结限制。" }),
-      m >= 18
-        ? ((w -= 30),
-          L.push({ dim: "波段乖离与派发度", status: "danger", badge: "极端高乖离(+" + m.toFixed(1) + "%)", detail: "现价大幅偏离20日均线成本(+" + m.toFixed(1) + "%)，随时面临均值回归急跌。" }))
-        : "ROLLOVER_DEFENSE" === u.state
-          ? ((w -= 15), L.push({ dim: "波段乖离与派发度", status: "warn", badge: "冲高单边回吐", detail: "前日冲高后出现单边阴线回吐，上方短线套牢盘较重，未缩量收阳前勿盲补。" }))
-          : s < u.hardStop
-            ? ((w -= 22), L.push({ dim: "波段乖离与派发度", status: "danger", badge: "跌破箱体防守线", detail: "收盘已跌破 0.98×MA20(" + u.hardStop.toFixed(2) + "元)，处于空头破位区间。" }))
-            : L.push({ dim: "波段乖离与派发度", status: "ok", badge: "乖离健康(" + (m >= 0 ? "+" : "") + m.toFixed(1) + "%)", detail: "运行于20日箱体正常波动范围内，无极端追高拥挤度。" }));
-    var R = a.length ? a[a.length - 1] : null,
-      P = R && R.v > 0 ? r((100 * R.v * s) / 1e8) : 15;
-    "688121" === l || P < 1.2
-      ? ((w -= 25), L.push({ dim: "流动性与庄股红线", status: "danger", badge: "低流动性微盘(" + P.toFixed(2) + "亿)", detail: "日成交额过低，易受少量资金操控画线，触及短视频荐股避坑红线。" }))
-      : "603232" === l || "603366" === l || "002261" === l
-        ? ((w -= 14), L.push({ dim: "流动性与庄股红线", status: "warn", badge: "游资高换手博弈", detail: "虽有成交额但散户跟风与游资一日游占比极高，次日低开闷杀率高。" }))
-        : L.push({ dim: "流动性与庄股红线", status: "ok", badge: "机构流动性充沛", detail: "日成交活跃、买卖盘厚度充足，非微盘庄股或直播带单操纵标的。" });
-    var A = (w = Math.max(0, Math.min(100, Math.round(w)))) >= 78 ? "SAFE" : w >= 52 ? "CAUTION" : "DANGER",
-      x = "SAFE" === A ? "绿灯 · 安全可做波段" : "CAUTION" === A ? "黄灯 · 谨慎降级观察" : "红灯 · 高危排雷禁入";
-    return {
-      code: l,
-      name: d,
-      sw_industry: (e && e.sw_industry) || "--",
-      px: r(s),
-      pe: Number.isFinite(n) ? r(n) : null,
-      divYield: r(i),
-      bias20: m,
-      safetyScore: w,
-      level: A,
-      levelLabel: x,
-      checks: L,
-      hardStop: u.hardStop,
-      planState: u.state,
-      planStateLabel: u.stateLabel,
-    };
+    return K.riskFor(e, t === undefined ? undefined : t || null);
   }
 })();

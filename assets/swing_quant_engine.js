@@ -492,6 +492,8 @@
     return n;
   }
   function computeUnifiedSwingPlan(stock, rawBars, holding, advisoryItem, opts) {
+    // 价位的最小单位：场内基金 0.001，其余 0.01（由内核按品种传入）
+    var round2 = opts && opts.priceDecimals === 3 ? function (v) { return Math.round(Number(v) * 1000) / 1000; } : function (v) { return Math.round(Number(v) * 100) / 100; };
     var planMode = opts && (opts.mode === 'SWING' || opts.mode === 'TACTICAL') ? opts.mode : PLAN_PROFILE.mode;
     var isSwing = planMode === 'SWING';
     var bars = cleanTradableBars(rawBars);
@@ -632,7 +634,7 @@
       badgeTone = 'danger';
     } else if (px < hardStop || (ma20 < 0.975 * ma50 && px < ma20)) {
       state = 'STOP_BREACH';
-      stateLabel = px < hardStop ? '跌破箱体护城河 · 硬止损区' : '中期空头通道 · 观望不抄底';
+      stateLabel = px < hardStop ? '跌破箱体防守线 · 硬止损区' : '中期空头通道 · 观望不抄底';
       badgeTone = 'danger';
     } else if (isPostSpikeRollover) {
       state = 'ROLLOVER_DEFENSE';

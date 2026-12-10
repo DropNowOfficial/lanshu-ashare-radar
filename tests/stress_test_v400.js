@@ -67,6 +67,7 @@ async function run() {
     "assets/macro_auction_engine.js",
     "assets/regime_advisor.js",
     "assets/swing_quant_engine.js",
+    "assets/decision_kernel.js",
     "assets/guanchao_boards_risk.js",
     "assets/coach_daxiao.js",
     "assets/v340_controller.js"
@@ -101,12 +102,18 @@ async function run() {
   const allRisks = SQ.scanAllStocksRisk(ds.watchlist, ds.stock_bars, RA.STOCK_ADVISORY);
   ok(allRisks.length === 57, "All 57 stocks vetted by 6-dimension risk engine");
   allRisks.forEach((r) => {
-    ok(r.checks.length === 6 && r.safetyScore >= 0 && r.safetyScore <= 100, `${r.code} has 6 risk dimensions & valid score`);
+    ok(r.checks.length === 6 && (r.safetyScore === null || (r.safetyScore >= 0 && r.safetyScore <= 100)), `${r.code} has 6 risk dimensions & a score that is either valid or absent`);
+    // V10：通过 / 不通过必须带证据；没有证据只能是「未核验」
+    ok(r.checks.every((c) => c.status === "unverified" || (Array.isArray(c.evidence) && c.evidence.length > 0 && c.evidence.every((e) => e.source && e.text))), `${r.code}: every verdict carries evidence`);
+    ok(r.level !== "SAFE" || r.checks.every((c) => c.status === "ok"), `${r.code}: SAFE only when all six pass with evidence`);
   });
   const rSt = allRisks.find((r) => r.code === "688121");
   const rReg = allRisks.find((r) => r.code === "603366");
   const rSafe = allRisks.find((r) => r.code === "601088");
-  ok(rSt.level === "DANGER" && rReg.level === "DANGER" && rSafe.level === "SAFE", "Risk levels classify delisting/regulatory-letter vs blue-chip accurately");
+  ok(rSt.level === "DANGER" && rReg.level === "DANGER", "ST / regulatory-letter names are DANGER — from the name and the curated record, not from code literals");
+  ok(rReg.checks.find((c) => c.dim === "监管与退市红线").evidence.some((e) => /监管工作函/.test(e.text)), "603366's regulatory verdict quotes the supervisory letter");
+  // 旧断言要求 601088 在没有任何实时行情与公告的情况下是 SAFE——那正是「空真绿灯」。V10 起：没有证据 = 未核验。
+  ok(rSafe.level === "UNVERIFIED" && rSafe.safetyScore === null && /未核验/.test(rSafe.levelLabel), "a blue chip with no live evidence is UNVERIFIED, never a default green light");
 
   // Check Tactical Chart Lines for 002081 & 000400
   const GC = ctx.window.GuanChaoV400;

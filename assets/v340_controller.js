@@ -421,13 +421,24 @@
             h.find(function (t) {
               return t.code === m;
             }) || h[0],
-          b = e.computeStockRiskAudit(f, (v.stock_bars || {})[f.code] || [], g[f.code]);
+          b = window.GuanChaoKernel.riskFor(f, g[f.code] || null, { fetch: !0 }),
+          toneOf = function (lv) {
+            return "SAFE" === lv ? "ok" : "CAUTION" === lv ? "warn" : "UNVERIFIED" === lv ? "neutral" : "danger";
+          },
+          num2 = function (v, suffix) {
+            return null === v || void 0 === v || !isFinite(v) ? "--" : Number(v).toFixed(2) + (suffix || "");
+          };
         if (t && b) {
-          var x = "SAFE" === b.level ? "ok" : "CAUTION" === b.level ? "warn" : "danger",
-            y = "SAFE" === b.level ? "var(--celadon)" : "CAUTION" === b.level ? "var(--ochre)" : "var(--cinnabar)",
+          var x = toneOf(b.level),
+            y = "SAFE" === b.level ? "var(--celadon)" : "CAUTION" === b.level ? "var(--ochre)" : "UNVERIFIED" === b.level ? "var(--muted)" : "var(--cinnabar)",
             w = b.checks
               .map(function (t) {
-                var e = "ok" === t.status ? "ok" : "warn" === t.status ? "warn" : "danger";
+                var e = "ok" === t.status ? "ok" : "warn" === t.status ? "warn" : "unverified" === t.status ? "neutral" : "danger",
+                  evHtml = (t.evidence || [])
+                    .map(function (v) {
+                      return '<div class="gc-risk-ev"><span>' + o(v.source) + "</span>" + o(v.text) + (v.asOf ? ' <em class="num">' + o(v.asOf) + "</em>" : "") + "</div>";
+                    })
+                    .join("");
                 return (
                   '<div class="gc-risk-dim-card ' +
                   e +
@@ -439,8 +450,15 @@
                   o(t.badge) +
                   '</span></div><div class="v330-sub-txt">' +
                   o(t.detail) +
-                  "</div></div>"
+                  "</div>" +
+                  evHtml +
+                  "</div>"
                 );
+              })
+              .join("") +
+            (b.skipped || [])
+              .map(function (t) {
+                return '<div class="gc-risk-dim-card neutral"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;"><strong>' + o(t.dim) + '</strong><span class="v330-badge neutral">不适用</span></div><div class="v330-sub-txt">' + o(t.why) + "</div></div>";
               })
               .join("");
           t.innerHTML =
@@ -449,8 +467,10 @@
             ";color:" +
             y +
             ';"><strong class="num">' +
-            b.safetyScore +
-            '</strong><span>安全分</span></div><div style="flex:1;min-width:220px;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;"><strong style="font-size:15px;">' +
+            (null === b.safetyScore ? "--" : b.safetyScore) +
+            "</strong><span>" +
+            (null === b.safetyScore ? "未核验" : "已核验 " + b.verified + "/" + b.checks.length) +
+            '</span></div><div style="flex:1;min-width:220px;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;"><strong style="font-size:15px;">' +
             o(b.name) +
             " (" +
             o(b.code) +
@@ -460,16 +480,13 @@
             x +
             '">' +
             o(b.levelLabel) +
-            '</span></div><div class="v330-sub-txt num">现价 ¥' +
-            b.px.toFixed(2) +
-            " · PE " +
-            (null !== b.pe ? b.pe.toFixed(1) + "x" : "--") +
-            " · 股息率 " +
-            b.divYield.toFixed(2) +
-            "% · Bias20 " +
-            r(b.bias20, "%") +
-            " · 硬止损线 ¥" +
-            b.hardStop.toFixed(2) +
+            '</span></div><div class="v330-sub-txt num">现价 ' +
+            num2(b.px) +
+            ("ETF" === b.kind ? "" : " · PE " + (null !== b.pe ? b.pe.toFixed(1) + "x" : "--") + (b.divYield > 0 ? " · 股息率 " + num2(b.divYield, "%") : "")) +
+            " · 相对MA20 " +
+            (null === b.bias20 ? "--" : r(b.bias20, "%")) +
+            " · 止损线 " +
+            (null === b.hardStop ? "未核验" : window.GuanChaoKernel.core.fmtPx(b.hardStop, b.code, b.name)) +
             '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="v330-qbtn" data-jump-chart-mode="kline" data-jump-code="' +
             o(b.code) +
             '">切到日K图 →</button><button type="button" class="v330-qbtn" data-jump-chart-mode="minute" data-jump-code="' +
@@ -489,6 +506,9 @@
             T = S.filter(function (t) {
               return "SAFE" === t.level;
             }).length,
+            U = S.filter(function (t) {
+              return "UNVERIFIED" === t.level;
+            }).length,
             A = (
               "all" === a.riskFilter
                 ? S
@@ -497,13 +517,16 @@
                   })
             )
               .map(function (t) {
-                var e = "SAFE" === t.level ? "ok" : "CAUTION" === t.level ? "warn" : "danger",
+                var e = toneOf(t.level),
                   a =
                     t.checks.find(function (t) {
                       return "danger" === t.status;
                     }) ||
                     t.checks.find(function (t) {
                       return "warn" === t.status;
+                    }) ||
+                    t.checks.find(function (t) {
+                      return "unverified" === t.status;
                     }) ||
                     t.checks[0];
                 return (
@@ -516,15 +539,15 @@
                   "</span></td><td>" +
                   o(t.sw_industry) +
                   '</td><td class="r num">' +
-                  t.px.toFixed(2) +
+                  num2(t.px) +
                   '</td><td class="r num">' +
                   (null !== t.pe ? t.pe.toFixed(1) + "x" : "--") +
                   '</td><td class="r num ' +
                   i(t.bias20) +
                   '">' +
-                  r(t.bias20, "%") +
+                  (null === t.bias20 ? "--" : r(t.bias20, "%")) +
                   '</td><td class="r num"><strong>' +
-                  t.safetyScore +
+                  (null === t.safetyScore ? "--" : t.safetyScore) +
                   '</strong></td><td><span class="v330-badge ' +
                   e +
                   '">' +
@@ -550,8 +573,12 @@
             L +
             ')</button><button type="button" class="f-pill ' +
             ("SAFE" === a.riskFilter ? "active" : "") +
-            '" data-risk-filter="SAFE">绿灯安全 (' +
+            '" data-risk-filter="SAFE">绿灯 · 全部有据 (' +
             T +
+            ')</button><button type="button" class="f-pill ' +
+            ("UNVERIFIED" === a.riskFilter ? "active" : "") +
+            '" data-risk-filter="UNVERIFIED">未核验 (' +
+            U +
             ')</button></div><span class="v330-sub-txt">点击任意一行可在上方查看该股完整六维排雷报告</span></div><div style="overflow-x:auto;"><table class="v330-table"><thead><tr><th>标的</th><th>申万行业</th><th class="r">现价</th><th class="r">滚动PE</th><th class="r">Bias20</th><th class="r">安全分</th><th>排雷评级</th><th>首要风险/核验结论</th></tr></thead><tbody>' +
             A +
             "</tbody></table></div>";

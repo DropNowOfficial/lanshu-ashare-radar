@@ -65,7 +65,7 @@ function probe(min) {
       pg.on("pageerror", (e) => errs.push(String(e).slice(0, 160)));
       pg.on("request", (r) => { if (/workers\.dev|pages\.dev|github\.io/.test(r.url())) foreign.push(r.url()); });
       await pg.addInitScript((t) => { try { localStorage.setItem("guanchao_theme_v1", t); localStorage.setItem("lanshu_theme", t === "dark" ? "ink" : "paper"); } catch (e) {} }, theme);
-      await pg.route("**/*", (route) => (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(route.request().url()) ? route.continue() : route.abort()));
+      await require("./mock_market.js").installMarket(pg, { live: !process.argv.includes("--offline") });
       await pg.goto(base + "/", { waitUntil: "domcontentloaded" });
       await pg.waitForTimeout(2600);
       if (theme === "dark") {

@@ -17,6 +17,20 @@ function ok(c, m) {
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
 const assets = fs.readdirSync(path.join(ROOT, "assets")).filter((f) => f.endsWith(".js") && f !== "guanchao_art.js");
 const OWNERS = ["swing_quant_engine.js", "decision_kernel.js"];
+// 0. 每个脚本都必须能通过语法解析（页面脚本不被单元测试加载，语法错只会在浏览器里炸）
+{
+  const vm = require("vm");
+  const files = fs.readdirSync(path.join(ROOT, "assets")).filter((f) => f.endsWith(".js")).map((f) => "assets/" + f).concat(fs.readdirSync(path.join(ROOT, "scripts")).filter((f) => f.endsWith(".js")).map((f) => "scripts/" + f));
+  files.forEach((rel) => {
+    let err = null;
+    try {
+      new vm.Script(read(rel).replace(/^#!.*\n/, "\n"), { filename: rel });
+    } catch (e) {
+      err = e;
+    }
+    ok(!err, rel + " has a syntax error: " + (err && err.message));
+  });
+}
 // 1. 计划引擎只能由内核调用
 assets.filter((f) => OWNERS.indexOf(f) < 0).forEach((f) => {
   const src = stripComments(read("assets/" + f));

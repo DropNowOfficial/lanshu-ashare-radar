@@ -330,7 +330,7 @@ async function run() {
   engineCtx.globalThis = engineCtx.window;
   engineCtx.window.document = engineCtx.document;
   vm.createContext(engineCtx);
-  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/regime_advisor.js", "assets/swing_quant_engine.js", "assets/guanchao_boards_risk.js"].forEach((rel) => {
+  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/regime_advisor.js", "assets/swing_quant_engine.js", "assets/decision_kernel.js", "assets/guanchao_boards_risk.js"].forEach((rel) => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), engineCtx);
   });
   const SQ = engineCtx.window.SwingQuantEngine;
@@ -519,7 +519,8 @@ async function run() {
   });
   eq(rh.find((x) => x.code === "600000").chips.length, 1, "a name carrying ST gets a chip even off the watchlist (ledger board profile)");
   eq(rh.find((x) => x.code === "601088").chips.length, 0, "a clean blue chip gets no chip");
-  eq(auditOf("601088").status, "ok", "…consistent with the risk engine");
+  // 构建时没有公告数据：引擎对 601088 的监管项是「未核验」——没有负面证据所以不出芯片，但也不声称查过没问题
+  eq(auditOf("601088").status, "unverified", "…consistent with the risk engine (no negative evidence, and no unchecked 'clean' claim)");
   ok((risky.html.match(/<li class="chip /g) || []).length === 7, "seven risk chips rendered for the seven flagged codes");
   // 无内置日线的代码：没有提醒行，也没有任何猜出来的价位
   const noBars = rh.find((x) => x.code === "600000");
