@@ -53,6 +53,12 @@ const M = [
   ["_worker.js", 'if (/^\\d{8}$/.test(answeredFor) && answeredFor !== dateStr.replace(/-/g, "")) return [];', "", "unit_worker_pulse.js", "东财答的是别的日期 → 不归到所问的日期"],
   ["_worker.js", "if (session && !session.degraded && !session.empty && poolPrint(session.zt) === poolPrint(zt)) {", "if (false) {", "unit_worker_pulse.js", "开盘前回声名单 → 不当作今天的涨停池"],
   ["_worker.js", "if (body.archived !== undefined && !creating) user.archived = Boolean(body.archived);", "", "unit_worker_vault.js", "收起用户 → 目录里的标记要落盘"],
+  // V10.2：两行签名、自建因子工坊、净值坐标、离岸人民币昨收
+  [K, "var SIGN = { BUDGET_PCT: 7,", "var SIGN = { BUDGET_PCT: 70,", "unit_signature.js", "追高预算：买入价到底线超过 7% 必须报超预算"],
+  ["assets/factor_forge.js", "EMBARGO: 11, IS_SHARE", "EMBARGO: 5, IS_SHARE", "unit_factor_forge.js", "自建因子体检：样本内外之间空出 11 个交易日禁运"],
+  ["assets/factor_forge.js", 'if (!NAMES[t.v]) return bad("不认识的名字「"', 'if (false) return bad("不认识的名字「"', "unit_factor_forge.js", "公式白名单：不在名单里的名字必须拒收"],
+  ["assets/backtest_view.js", "var base = firsts[Math.floor(firsts.length / 2)] > 10 ? 100 : 1;", "var base = 1;", "unit_signature.js", "净值曲线：100 基准要按 100 归一"],
+  ["_worker.js", "if (prev === null && ts.length === 1 && bars.length === 1 && typeof ym.chartPreviousClose", "if (prev === null && typeof ym.chartPreviousClose", "unit_worker_v102.js", "只回一根日线时才采用 chartPreviousClose 当昨收（USDCNH）"],
   // 防空真门禁自己
   ["tests/assertion_floor.json", '"unit_statechart.js": 11', '"unit_statechart.js": 12', "run_all.js --only unit_statechart.js", "断言数低于登记下限必须失败"],
   // 个人持仓守卫

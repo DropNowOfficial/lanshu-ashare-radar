@@ -114,8 +114,8 @@ keeps(impHoldings[0], "import");
     eqArr(L.portfolioEndpoints(l, "a b"), [l.origin + "/api/portfolio?account=a%20b"], u + " → same origin only");
   });
   eqArr(L.portfolioEndpoints(loc("https://lanshu-ashare-radar.alainakyol468.workers.dev/"), "a b"), [FB], "the Worker itself → itself, listed once");
-  eqArr(L.portfolioEndpoints(loc("https://wavewatch-ashare-radar.pages.dev/"), "a b"), ["https://wavewatch-ashare-radar.pages.dev/api/portfolio?account=a%20b", FB], "Pages → same origin, then the Worker");
-  eqArr(L.portfolioEndpoints(loc("https://dropnowofficial.github.io/lanshu-ashare-radar/"), "a b"), [FB], "github.io is static hosting → the Worker (unchanged)");
+  eqArr(L.portfolioEndpoints(loc("https://prod-app.pages.dev/"), "a b"), ["https://prod-app.pages.dev/api/portfolio?account=a%20b", FB], "Pages → same origin, then the Worker");
+  eqArr(L.portfolioEndpoints(loc("https://mirror-user.github.io/radar/"), "a b"), [FB], "github.io is static hosting → the Worker (unchanged)");
   eqArr(L.portfolioEndpoints({ protocol: "file:", hostname: "", origin: "null" }, "a b"), [FB], "file:// → the Worker (unchanged)");
   eqArr(L.portfolioEndpoints(null, "a b"), [FB], "no location → the Worker (unchanged)");
 
