@@ -32,6 +32,18 @@
     if (v === null || v === undefined || isNaN(v)) return 'flat';
     return Number(v) > 0 ? 'up' : (Number(v) < 0 ? 'down' : 'flat');
   }
+  // 外盘一行的行情时间：接口给了 asOf 就按北京时间显示；实测基准自带 time；都没有就明说未核验
+  function quoteTimeText(it) {
+    if (it && it.asOf) {
+      var ms = Date.parse(it.asOf);
+      if (isFinite(ms)) {
+        var d = new Date(ms + 8 * 3600000);
+        var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+        return p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()) + ' ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ' 北京时间';
+      }
+    }
+    return (it && it.time) || '行情时间未核验';
+  }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -118,7 +130,7 @@
             if (m) return '<button type="button" class="v330-stock-chip" data-jump-code="' + m[1] + '">' + esc(st) + '</button>';
             return '<span class="v330-sub-txt">' + esc(st) + '</span>';
           }).join(' ') + '</td>' +
-          '<td class="v330-sub-txt">' + esc(it.time || '') + '</td>' +
+          '<td class="v330-sub-txt">' + esc(quoteTimeText(it)) + '</td>' +
         '</tr>';
       }).join('');
     }
@@ -227,9 +239,25 @@
     if (!box) return;
     var base = E.MACRO_BASELINE;
     var heat = E.computeRetailOverheatScore(base.retailAntiTrap.metrics);
-    var kospi = state.globalItems.find(function (x) { return x.key === 'KOSPI'; }) || base.crossMarketBaseline[0];
-    var hynix = state.globalItems.find(function (x) { return x.key === 'SKHYNIX'; }) || base.crossMarketBaseline[1];
-    var vix = state.globalItems.find(function (x) { return x.key === 'VIX'; }) || base.crossMarketBaseline[6];
+    /* 外盘两条腿只认内核核验过时间的那份（和今晚简报同源）；没核验到就是 --，不拿存档数字顶上 */
+    var lead = null;
+    try { lead = global.GuanChaoKernel && global.GuanChaoKernel.leadFor ? global.GuanChaoKernel.leadFor() : null; } catch (e) { lead = null; }
+    var legOf = function (key) {
+      var g = lead && lead.legs ? lead.legs.filter(function (x) { return x.key === key; })[0] : null;
+      return g && g.used && typeof g.chgPct === 'number' ? { ok: true, chgPct: g.chgPct } : { ok: false, note: (g && g.note) || '未取到' };
+    };
+    var legHtml = function (leg) {
+      return leg.ok ? '<b class="' + clsSigned(leg.chgPct) + '">' + fmtSigned(leg.chgPct, '%') + '</b>' : '<b>--</b><small>（' + esc(leg.note) + '）</small>';
+    };
+    var kospi = legOf('KOSPI');
+    var hynix = legOf('SKHYNIX');
+    /* VIX：接口给了行情时间且在四天内才算今天的数；给了数没给时间 → 标未核验；都没有 → 存档值带日期 */
+    var vixLive = state.globalLive ? state.globalItems.filter(function (x) { return x.key === 'VIX' && typeof x.price === 'number' && x.price > 0; })[0] : null;
+    var vixMs = vixLive && vixLive.asOf ? Date.parse(vixLive.asOf) : NaN;
+    var vixFresh = isFinite(vixMs) && Date.now() - vixMs < 96 * 3600000 && Date.now() - vixMs > -3600000;
+    var vixHtml = vixLive
+      ? '<b>' + vixLive.price.toFixed(2) + '</b><small>（' + (vixFresh ? esc(new Date(vixMs + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ')) + ' 北京时间' : '没有行情时间，未核验') + '）</small>'
+      : '<b>' + base.fearIndex.vix.toFixed(2) + '</b><small>（' + esc(base.fearIndex.vixDate) + ' 存档，不是今天）</small>';
 
     box.innerHTML =
       '<div class="elder-antitrap-grid">' +
@@ -239,12 +267,12 @@
         '</div>' +
         '<div class="elder-at-card">' +
           '<div class="elder-at-title">2. 外盘与恐慌（韩国8点开盘先看芯片）</div>' +
-          '<div class="elder-at-val">韩国KOSPI <b class="' + clsSigned(kospi.chgPct) + '">' + fmtSigned(kospi.chgPct, '%') + '</b> · SK海力士 <b class="' + clsSigned(hynix.chgPct) + '">' + fmtSigned(hynix.chgPct, '%') + '</b> · 恐慌VIX <b>' + (vix.price ? vix.price.toFixed(2) : base.fearIndex.vix.toFixed(2)) + '</b></div>' +
+          '<div class="elder-at-val">韩国KOSPI ' + legHtml(kospi) + ' · SK海力士 ' + legHtml(hynix) + ' · 恐慌VIX ' + vixHtml + '</div>' +
           '<div class="elder-at-note">硬规律：韩国芯片大跌时，A股半导体（如 <b>688008 澜起科技</b>）开盘容易低开承压，别急着开盘抢反弹；银行、电网、建筑不受直接影响。</div>' +
         '</div>' +
         '<div class="elder-at-card">' +
-          '<div class="elder-at-title">3. 散户过热与短视频避坑（' + heat.score + '/100分）</div>' +
-          '<div class="elder-at-val">' + esc(heat.label) + '（两融 ' + base.retailAntiTrap.metrics.marginYi.toFixed(0) + '亿 · 炸板率 ' + base.retailAntiTrap.metrics.brokenRatePct.toFixed(1) + '%）</div>' +
+          '<div class="elder-at-title">3. 散户过热与短视频避坑（' + heat.score + '/100分 · ' + esc(base.retailAntiTrap.date) + ' 存档）</div>' +
+          '<div class="elder-at-val">' + esc(heat.label) + '（' + esc(base.retailAntiTrap.date) + ' 存档：两融 ' + base.retailAntiTrap.metrics.marginYi.toFixed(0) + '亿 · 炸板率 ' + base.retailAntiTrap.metrics.brokenRatePct.toFixed(1) + '%）</div>' +
           '<div class="elder-at-note">防坑红线：无官方“抖音韭菜指数”，用两融与炸板率核验。抖音/直播间吹的日成交额&lt;10亿小盘连板股一律不碰，只看真业绩与公告。</div>' +
         '</div>' +
       '</div>';

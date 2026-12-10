@@ -552,8 +552,10 @@ return jsonResponse({ ok: false, error: "stored_record_corrupt", account: acct }
 }
 // 多设备并发：带 baseRev 的写入若落后于云端版本就拒收，防止旧标签页覆盖别处的新成交。
 // 不带 baseRev 的旧版前端照常放行（兼容）。
-if (existing && Number.isFinite(body.baseRev) && body.baseRev < prevRev) {
-return jsonResponse({ ok: false, error: "rev_conflict", currentRev: prevRev, baseRev: body.baseRev, hint: "云端账本已被其他设备更新，请先重新载入再保存" }, 412);
+// baseRev 为准；expectedRev 是同一含义的兼容别名（只在没带 baseRev 时生效）。
+const baseRev = Number.isFinite(body.baseRev) ? body.baseRev : Number.isFinite(body.expectedRev) ? body.expectedRev : null;
+if (existing && baseRev !== null && baseRev < prevRev) {
+return jsonResponse({ ok: false, error: "rev_conflict", currentRev: prevRev, baseRev: baseRev, hint: "云端账本已被其他设备更新，请先重新载入再保存" }, 412);
 }
 const existingHoldings = existing && Array.isArray(existing.holdings) ? existing.holdings : [];
 // 请求体里没带的字段沿用已存值：旧版前端不认识 V10 字段，不能因此把它们抹掉。
@@ -596,10 +598,24 @@ const keyMap = {
 "CN00Y": { key: "A50", yahoo: "FXI", name: "中国大盘ETF/A50风向", market: "海外中国资产", impactSector: "A股大盘权重开盘风向", impactStocks: ["600519 贵州茅台", "601318 中国平安", "600036 招商银行"] },
 "USDCNH": { key: "USDCNH", yahoo: "CNH=X", name: "离岸人民币 USDCNH", market: "外汇实时", impactSector: "北向资金与核心资产", impactStocks: ["600519 贵州茅台", "601318 中国平安"] }
 };
-const secids = "100.KS11,100.N225,100.SOX,100.NDX,100.VIX,104.CN00Y,133.USDCNH";
-const emUrl = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=${secids}&fields=f2,f3,f4,f12,f14,f18`;
+const yahooHeaders = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" };
+const fromYahoo = async (k) => {
+const meta = keyMap[k];
 try {
-const r = await fetch(emUrl, { headers: { "Referer": "https://quote.eastmoney.com/", "User-Agent": "Mozilla/5.0" } });
+const yr = await fetchWithTimeout(`https://query1.finance.yahoo.com/v8/finance/chart/${meta.yahoo}?interval=1d&range=5d`, { headers: yahooHeaders, cf: { cacheTtl: 15, cacheEverything: false } }, 5000);
+if (!yr.ok) return null;
+const snap = yahooDailySnapshot(await yr.json());
+if (!snap) return null;
+return Object.assign({ key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks }, snap);
+} catch (_e) {
+return null;
+}
+};
+const secids = "100.KS11,100.N225,100.SOX,100.NDX,100.VIX,104.CN00Y,133.USDCNH";
+// f124 = 该行情的更新时间（秒）。拿不到就是 asOf:null，由前端判为「未核验」，不拿抓取时间冒充行情时间。
+const emUrl = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=${secids}&fields=f2,f3,f4,f12,f14,f18,f124`;
+try {
+const r = await fetchWithTimeout(emUrl, { headers: { "Referer": "https://quote.eastmoney.com/", "User-Agent": "Mozilla/5.0" } }, 5000);
 if (!r.ok) throw new Error("em_http_" + r.status);
 const j = await r.json();
 const diff = (j && j.data && Array.isArray(j.data.diff)) ? j.data.diff : [];
@@ -608,48 +624,46 @@ const items = diff.map((row) => {
 const meta = keyMap[row.f12] || { key: row.f12, name: row.f14, market: "全球市场", impactSector: "跨市场情绪", impactStocks: [] };
 const price = typeof row.f2 === "number" ? row.f2 : null;
 const chgPct = typeof row.f3 === "number" ? row.f3 : null;
-return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, time: "实时边缘抓取" };
+const asOf = typeof row.f124 === "number" && row.f124 > 1e9 ? new Date(row.f124 * 1000).toISOString() : null;
+return { key: meta.key, name: meta.name, market: meta.market, impactSector: meta.impactSector, impactStocks: meta.impactStocks, price, chgPct, prevClose: typeof row.f18 === "number" ? row.f18 : null, chgBasis: chgPct === null ? null : "prev_daily_close", asOf };
 });
-return jsonResponse({ ok: true, version: VERSION, source: "eastmoney", updatedAt: new Date().toISOString(), items });
+// 东财这份列表里没有韩国个股：SK 海力士、三星另从 Yahoo 补，补不到就缺着
+const extra = (await Promise.all(["SKHYNIX", "SAMSUNG"].map(fromYahoo))).filter(Boolean);
+return jsonResponse({ ok: true, version: VERSION, source: "eastmoney", updatedAt: new Date().toISOString(), items: items.concat(extra) });
 } catch (_emErr) {
 try {
 const order = ["KS11", "SKHYNIX", "SAMSUNG", "N225", "SOX", "NDX", "VIX", "USDCNH"];
-const results = await Promise.all(order.map(async (k) => {
-const meta = keyMap[k];
-try {
-const yr = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${meta.yahoo}?interval=1d&range=5d`, {
-headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" },
-cf: { cacheTtl: 15, cacheEverything: false }
-});
-if (!yr.ok) return null;
-const yj = await yr.json();
-const ym = yj && yj.chart && yj.chart.result && yj.chart.result[0] && yj.chart.result[0].meta;
-if (!ym || typeof ym.regularMarketPrice !== "number") return null;
-const price = +ym.regularMarketPrice;
-const prev = typeof ym.chartPreviousClose === "number" ? +ym.chartPreviousClose : (typeof ym.previousClose === "number" ? +ym.previousClose : null);
-const chgPct = (prev && prev > 0) ? +(((price - prev) / prev) * 100).toFixed(2) : null;
-return {
-key: meta.key,
-name: meta.name,
-market: meta.market,
-impactSector: meta.impactSector,
-impactStocks: meta.impactStocks,
-price,
-chgPct,
-prevClose: prev,
-time: "实时边缘抓取"
-};
-} catch (_e) {
-return null;
-}
-}));
-const items = results.filter(Boolean);
+const items = (await Promise.all(order.map(fromYahoo))).filter(Boolean);
 if (!items.length) throw new Error("yahoo_fallback_empty");
 return jsonResponse({ ok: true, version: VERSION, source: "yahoo_edge_fallback", updatedAt: new Date().toISOString(), items });
 } catch (e2) {
 return jsonResponse({ ok: false, error: String(e2) }, 502);
 }
 }
+}
+/* Yahoo chart（interval=1d&range=5d）→ 最新价、上一交易日收盘、行情时间。
+ * 不能用 meta.chartPreviousClose：range=5d 时它是 5 个交易日前的收盘价，拿它算出来的是 5 日涨跌幅。
+ * 做法：找出「当前这个交易日」对应哪一根日线，上一根有效收盘才是昨收；只有一根有效收盘时涨跌幅给 null。 */
+function yahooDailySnapshot(yj) {
+const res = yj && yj.chart && yj.chart.result && yj.chart.result[0];
+const ym = res && res.meta;
+if (!ym || typeof ym.regularMarketPrice !== "number") return null;
+const price = +ym.regularMarketPrice;
+const ts = Array.isArray(res.timestamp) ? res.timestamp : [];
+const cl = (res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [];
+const bars = [];
+for (let i = 0; i < cl.length; i++) if (typeof cl[i] === "number" && Number.isFinite(cl[i])) bars.push({ t: typeof ts[i] === "number" ? ts[i] : null, c: cl[i] });
+const rmt = typeof ym.regularMarketTime === "number" && ym.regularMarketTime > 1e9 ? ym.regularMarketTime : null;
+let prev = null;
+if (bars.length) {
+const last = bars[bars.length - 1];
+// 最后一根有效日线是不是「当前交易日」这一根：有行情时间按时间判，没有就看收盘价是否等于最新价
+const lastIsCurrent = rmt !== null && last.t !== null ? rmt - last.t >= 0 && rmt - last.t < 86400 : Math.abs(last.c - price) <= Math.abs(price) * 1e-6;
+if (!lastIsCurrent) prev = last.c;
+else if (bars.length >= 2) prev = bars[bars.length - 2].c;
+}
+const chgPct = prev !== null && prev > 0 ? +(((price - prev) / prev) * 100).toFixed(2) : null;
+return { price, chgPct, prevClose: prev, chgBasis: chgPct === null ? null : "prev_daily_close", asOf: rmt !== null ? new Date(rmt * 1000).toISOString() : null };
 }
 function parseTencentKlineRows(rows) {
 return (Array.isArray(rows) ? rows : [])
@@ -675,49 +689,115 @@ const count = ranged
 ? 800
 : Math.min(240, Math.max(20, parseInt(url.searchParams.get("count") || "120", 10) || 120));
 const asOf = new Date().toISOString();
+// 五日分时 / 分钟线：只有腾讯一个来源。失败时回结构化 502，写明原因，前端据此显示「未取到」。
+if (period === "5d" || /^(15m|30m|60m)$/.test(period)) {
 try {
 if (period === "5d") {
-const fdUrl = `https://web.ifzq.gtimg.cn/appstock/app/day/query?code=${sym}`;
-const r = await fetch(fdUrl);
-const j = await r.json();
+const j = await tencentKlineJson(`https://web.ifzq.gtimg.cn/appstock/app/day/query?code=${sym}`);
 const stockData = j && j.data && j.data[sym];
 const days = (stockData && Array.isArray(stockData.data)) ? stockData.data : [];
 return jsonResponse(Object.assign({ ok: true }, identity, { period: "5d", days, asOf, source: "tencent_day_query" }));
 }
-if (/^(15m|30m|60m)$/.test(period)) {
 const mMap = { "15m": "m15", "30m": "m30", "60m": "m60" };
-const mUrl = `https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${sym},${mMap[period]},,${count}`;
-const r = await fetch(mUrl);
-const j = await r.json();
+const j = await tencentKlineJson(`https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${sym},${mMap[period]},,${count}`);
 const rows = (j && j.data && j.data[sym] && j.data[sym][mMap[period]]) || [];
 return jsonResponse(Object.assign({ ok: true }, identity, { period, adj: "none", bars: parseTencentKlineRows(rows), asOf, source: "tencent_mkline" }));
+} catch (e) {
+return jsonResponse(Object.assign({ ok: false }, identity, { period, error: upstreamErrName(e), asOf }), 502);
 }
+}
+// 日 / 周 / 月线：腾讯为主；腾讯出任何问题（非 JSON、HTTP 错误、断连、超时、空）都换新浪日线。
+// 新浪是未复权数据，周 / 月线由它的日线聚合而来；降级结果如实标注 adj:"none"、degraded:true。
 const pKey = period === "week" ? "week" : (period === "month" ? "month" : "day");
 const adjMode = GuanChaoSymbols.klineAdjFor(sym, url.searchParams.get("adj") || "qfq");
 const adjParam = adjMode === "none" ? "" : adjMode;
 const fqUrl = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},${pKey},${ranged ? start : ""},${ranged ? end : ""},${count},${adjParam}`;
-const r = await fetch(fqUrl);
-const j = await r.json();
+const attempts = [];
+let bars = [];
+let source = "tencent_fqkline";
+let adjOut = adjMode;
+let primaryOk = false;
+try {
+const j = await tencentKlineJson(fqUrl);
+if (j && typeof j.code === "number" && j.code !== 0) throw new Error("upstream_error_code_" + j.code);
 const node = j && j.data && j.data[sym];
 const fieldName = adjParam ? (adjParam + pKey) : pKey;
-const rows = (node && (node[fieldName] || node[pKey])) || [];
-let bars = parseTencentKlineRows(rows);
-let source = "tencent_fqkline";
-if ((bars.length === 0 || (bars.length < 5 && /^bj899/.test(sym))) && pKey === "day") {
+bars = parseTencentKlineRows((node && (node[fieldName] || node[pKey])) || []);
+primaryOk = true;
+attempts.push({ source: "tencent_fqkline", ok: true, bars: bars.length });
+} catch (e) {
+attempts.push({ source: "tencent_fqkline", ok: false, error: upstreamErrName(e) });
+}
+if (!primaryOk || bars.length === 0 || (bars.length < 5 && /^bj899/.test(sym) && pKey === "day")) {
 try {
-const sinaBars = await fetchSinaDailyBars(sym, count);
-if (sinaBars.length > bars.length) {
-bars = ranged ? sinaBars.filter((b) => b.d >= start && b.d <= end) : sinaBars;
+const want = ranged ? 1023 : (pKey === "day" ? count : Math.min(1023, count * (pKey === "week" ? 5 : 22)));
+let alt = await fetchSinaDailyBars(sym, want, 1023);
+if (ranged) alt = alt.filter((b) => b.d >= start && b.d <= end);
+if (pKey !== "day") alt = aggregateDailyBars(alt, pKey);
+if (!ranged) alt = alt.slice(-count);
+attempts.push({ source: "sina_kline", ok: true, bars: alt.length });
+if (alt.length > bars.length) {
+bars = alt;
 source = "sina_kline_fallback";
+adjOut = "none";
 }
-} catch (_e) {}
+} catch (e) {
+attempts.push({ source: "sina_kline", ok: false, error: upstreamErrName(e) });
 }
-const payload = Object.assign({ ok: true }, identity, { period: pKey, adj: adjMode, bars, asOf, source });
+}
+if (!primaryOk && source !== "sina_kline_fallback") {
+return jsonResponse(Object.assign({ ok: false }, identity, { period: pKey, error: "all_upstreams_failed", attempts, asOf }), 502);
+}
+const payload = Object.assign({ ok: true }, identity, { period: pKey, adj: adjOut, bars, asOf, source });
+if (source === "sina_kline_fallback") {
+payload.degraded = true;
+payload.attempts = attempts;
+}
 if (ranged) payload.range = { start, end };
 return jsonResponse(payload);
-} catch (e) {
-return jsonResponse(Object.assign({ ok: false }, identity, { error: String(e) }), 502);
 }
+const TENCENT_KLINE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+function upstreamErrName(e) {
+if (e && (e.name === "TimeoutError" || e.name === "AbortError")) return "upstream_timeout";
+const m = String((e && e.message) || e || "unknown");
+return /^[a-z0-9_]+$/i.test(m) ? m.slice(0, 80) : "upstream_unreachable";
+}
+// 腾讯行情接口：带浏览器 UA 与 gu.qq.com 来源，否则边缘节点上常被回一页 HTML。超时 6 秒。
+async function tencentKlineJson(u) {
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": TENCENT_KLINE_UA, Referer: "https://gu.qq.com/", Accept: "application/json,text/plain,*/*" } }, 6000);
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+const text = await r.text();
+try {
+return JSON.parse(text);
+} catch (_e) {
+throw new Error("upstream_not_json");
+}
+}
+// 日线聚合成周线 / 月线：开=首日开，高=最高，低=最低，收=末日收，量=求和；日期取该周（月）最后一个交易日。
+function aggregateDailyBars(bars, unit) {
+const out = [];
+let key = null;
+for (const b of bars) {
+let k;
+if (unit === "month") k = b.d.slice(0, 7);
+else {
+const t = Date.parse(b.d + "T00:00:00Z");
+const dow = (new Date(t).getUTCDay() + 6) % 7;
+k = new Date(t - dow * 86400000).toISOString().slice(0, 10);
+}
+if (k !== key) {
+out.push({ d: b.d, o: b.o, c: b.c, h: b.h, l: b.l, v: b.v });
+key = k;
+} else {
+const w = out[out.length - 1];
+w.d = b.d;
+w.c = b.c;
+if (b.h > w.h) w.h = b.h;
+if (b.l < w.l) w.l = b.l;
+w.v += b.v;
+}
+}
+return out;
 }
 // ===================== 盘后 EOD 管线（GC-09） =====================
 // 两个时点（UTC cron）：北京 15:35 收盘落库；北京 05:15 兜底补抓并覆盖前一日修正值。
@@ -785,12 +865,18 @@ return jsonResponse({ ok: true, items: out.slice(0, 16) }, 200, { "Cache-Control
 return jsonResponse({ ok: localHits.length > 0, items: localHits, error: String(err && err.message ? err.message : err) }, localHits.length ? 200 : 502);
 }
 }
-async function fetchSinaDailyBars(sym, count) {
-const n = Math.min(240, Math.max(20, Number(count) || 120));
+async function fetchSinaDailyBars(sym, count, maxLen) {
+const n = Math.min(Number(maxLen) > 0 ? Number(maxLen) : 240, Math.max(20, Number(count) || 120));
 const u = `https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData?symbol=${encodeURIComponent(sym)}&scale=240&ma=no&datalen=${n}`;
 const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, "Referer": "https://finance.sina.com.cn/" } }, 5000);
 if (!r.ok) throw new Error("sina_kline_http_" + r.status);
-const rows = await r.json();
+const text = await r.text();
+let rows;
+try {
+rows = JSON.parse(text);
+} catch (_e) {
+throw new Error("sina_kline_not_json");
+}
 if (!Array.isArray(rows)) return [];
 return rows.map((x) => ({
 d: String(x.day || "").slice(0, 10),
@@ -804,9 +890,7 @@ v: Math.round(Number(x.volume) || 0)
 async function eodFetchDaily(sym, count) {
 const adj = GuanChaoSymbols.klineAdjFor(sym, "qfq");
 const adjParam = adj === "none" ? "" : adj;
-const r = await fetch(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},day,,,${count},${adjParam}`);
-if (!r.ok) throw new Error("upstream_http_" + r.status);
-const j = await r.json();
+const j = await tencentKlineJson(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},day,,,${count},${adjParam}`);
 const node = j && j.data && j.data[sym];
 const rows = (node && (node[adjParam ? adjParam + "day" : "day"] || node.day)) || [];
 let bars = parseTencentKlineRows(rows).filter((b) => b && isIsoDate(b.d) && b.c > 0);
@@ -1111,6 +1195,71 @@ proxy: { symbol: proxy.sym, name: etf.name, nameVerified: true },
 note: "代理口径：用行业 ETF 的成交量占沪深两市成交量的比例近似板块热度，不是板块全部成份股的成交额占比。"
 };
 }
+/* 个股催化与公告的只读快照：腾讯 news/info/search，type=2 为实时快讯/研报，type=0 为正式公告。
+ * 约定：某一类取不到就是 null（未核验），取到了但没有内容才是 []。两类都取不到返回 502，不编任何内容。 */
+function extractNewsItems(j) {
+// 上游见过两种包法：{data:{data:[...]}} 与 {data:[...]}；这里只认「元素带 title 的数组」，最多往下找三层
+const isList = (v) => Array.isArray(v) && v.every((x) => x && typeof x === "object" && typeof x.title === "string");
+const walk = (v, depth) => {
+if (isList(v)) return v;
+if (!v || typeof v !== "object" || depth >= 3 || Array.isArray(v)) return null;
+for (const k of ["data", "list", "items", "result"]) {
+if (v[k] !== undefined) {
+const hit = walk(v[k], depth + 1);
+if (hit) return hit;
+}
+}
+return null;
+};
+const list = walk(j, 0);
+if (!list) return null;
+return list.slice(0, 20).map((x) => {
+let t = x.time !== undefined ? x.time : x.datetime !== undefined ? x.datetime : x.publish_time !== undefined ? x.publish_time : x.pubtime;
+if (typeof t === "number" && Number.isFinite(t)) {
+const ms = t > 1e12 ? t : t * 1000;
+t = new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 19).replace("T", " ");
+}
+const title = String(x.title).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 200);
+const item = { time: typeof t === "string" ? t.slice(0, 19) : null, title };
+if (typeof x.url === "string" && /^https:\/\//.test(x.url)) item.url = x.url.slice(0, 300);
+return item;
+}).filter((x) => x.title);
+}
+async function tencentNewsList(sym, type) {
+const u = "https://web.ifzq.gtimg.cn/appstock/news/info/search?symbol=" + sym + "&page=1&n=8&type=" + type;
+const r = await fetchWithTimeout(u, { headers: { "User-Agent": BOARD_UA, Referer: "https://gu.qq.com/", Accept: "application/json,text/plain,*/*" } }, 5000);
+if (!r.ok) throw new Error("upstream_http_" + r.status);
+let j;
+try {
+j = JSON.parse(await r.text());
+} catch (_e) {
+throw new Error("upstream_not_json");
+}
+const items = extractNewsItems(j);
+if (items === null) {
+// 正常的「没有内容」：有 code:0 且 data 为空
+if (j && (j.code === 0 || j.code === "0")) return [];
+throw new Error("unexpected_shape");
+}
+return items;
+}
+async function handleCatalyst(request, url) {
+if (request.method !== "GET") return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
+const sym = GuanChaoSymbols.toTencentSymbol(String(url.searchParams.get("code") || "").trim().toLowerCase());
+if (!sym || !/^(sh|sz|bj)\d{6}$/.test(sym)) return jsonResponse({ ok: false, error: "invalid_code" }, 400);
+const [c, n] = await Promise.allSettled([tencentNewsList(sym, 2), tencentNewsList(sym, 0)]);
+const okC = c.status === "fulfilled", okN = n.status === "fulfilled";
+const body = {
+ok: okC || okN, symbol: sym, asOf: new Date().toISOString(), source: "tencent_news_search",
+catalysts: okC ? c.value : null,
+notices: okN ? n.value : null,
+status: { catalysts: okC ? "ok" : "failed", notices: okN ? "ok" : "failed" }
+};
+if (!body.ok) body.error = String((c.reason && c.reason.message) || c.reason || "upstream_failed");
+const resp = jsonResponse(body, body.ok ? 200 : 502);
+if (body.ok) resp.headers.set("Cache-Control", "public, max-age=60");
+return resp;
+}
 async function handleBoardCrowding(url) {
 const code = String(url.searchParams.get("code") || "").toUpperCase();
 const name = String(url.searchParams.get("name") || "").slice(0, 24);
@@ -1242,7 +1391,7 @@ writeLock: writeLockOn(env),
 assetsBound: Boolean(env && env.ASSETS),
 symbolResolver: GuanChaoSymbols.VERSION,
 podSchema: POD_SWING + "|" + POD_VALUE,
-endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/deals", "/api/flashes"],
+endpoints: ["/api/health", "/api/quotes", "/api/search", "/api/portfolio", "/api/global", "/api/kline", "/api/eod", "/api/eod/status", "/api/boards", "/api/boards/crowding", "/api/catalyst", "/api/deals", "/api/flashes"],
 ts: new Date().toISOString()
 });
 }
@@ -1253,6 +1402,7 @@ if (path === "/api/global") return handleGlobal();
 if (path === "/api/kline") return handleKline(url);
 if (path === "/api/eod" || path === "/api/eod/status") return handleEod(url, env);
 if (path === "/api/boards/crowding") return handleBoardCrowding(url);
+if (path === "/api/catalyst") return handleCatalyst(request, url);
 if (path === "/api/boards") return handleBoards(url, env);
 if (path === "/api/deals") return handleDeals(url);
 if (path === "/api/flashes") return handleFlashes();

@@ -882,7 +882,8 @@
     const row = makeRow(ctx, "DIP", ORDER_KIND.DIP_BUY, "BUY");
     const plan = ctx.plan;
     const opts = ctx.opts;
-    const stateReason = dipStateReason(plan.state, opts.dipBuyStates);
+    // 内核的当日禁买锁（炸板 / 封板）优先于一切：原因直接用内核给的那句
+    const stateReason = plan.state === "BUY_LOCKED" || plan.buyLock ? "当日禁买锁：" + String((plan.buyLock && plan.buyLock.reason) || "涨停炸板或封板中，不生成买入单。") : dipStateReason(plan.state, opts.dipBuyStates);
     if (stateReason) return reject(row, ORDER_STATUS.SKIPPED, stateReason);
 
     const low = toCents(ctx.ledger, plan.buyLow);

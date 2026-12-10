@@ -1,9 +1,9 @@
-/* 观潮 · 简洁外壳
- * 目的只有一个：找股票、看走势这两件事，一步到位。
- *   - 全局搜索：任何页面按 / 或点顶栏搜索框，持仓、最近看过、自选排在最前，池外的代码也能直接接入。
+/* 观潮 · 外壳
+ * 三个去处：今晚简报 · 个股图表 · 双舱持仓与风控。原来的十一个标签各归一处，作为去处里的分区。
+ *   - 全局搜索：任何页面按 / 或点顶栏搜索框，持仓、最近看过、自选排在最前，池外的代码也能直接接入；选中后一步到图表。
  *   - 周期快捷栏：分时 / 五日 / 日K / 周K / 月K / 分钟 一排，驱动原有的「模式」「周期」两组按钮。
- *   - 其余开关（均线、筹码、副图、复权、缩放、浮窗）收进「图表设置」；次要页签收进「更多」；顶栏工具收进菜单。
- * 不改动任何行情与计划的计算，只是把原有控件重新摆放；「专业布局」可一键换回全部展开的旧版。 */
+ *   - 其余开关（均线、筹码、副图、复权、缩放、浮窗）收进「图表设置」；顶栏工具收进菜单。
+ * 不改动任何行情与计划的计算，只是把原有控件重新摆放。 */
 (function (root) {
   "use strict";
 
@@ -126,7 +126,53 @@
     });
   }
 
+  /* 三个去处。原来的十一个标签一个不删，各归一处；每个去处第一项是它的首页。 */
+  var DESTINATIONS = [
+    {
+      key: "brief",
+      label: "今晚简报",
+      home: "viewBrief",
+      views: [
+        { id: "viewBrief", label: "简报" },
+        { id: "viewMacroAuction", label: "外盘与情绪" },
+        { id: "viewThemes", label: "板块题材" },
+        { id: "viewNews", label: "快讯研判" },
+      ],
+    },
+    {
+      key: "chart",
+      label: "个股图表",
+      home: "viewChart",
+      views: [
+        { id: "viewChart", label: "图表" },
+        { id: "viewQuantLab", label: "量化因子" },
+        { id: "viewBacktest", label: "回测" },
+        { id: "viewScreener", label: "全池扫描" },
+      ],
+    },
+    {
+      key: "risk",
+      label: "双舱持仓与风控",
+      home: "viewPortfolio",
+      views: [
+        { id: "viewPortfolio", label: "持仓" },
+        { id: "viewV10", label: "账户与双舱" },
+        { id: "viewRisk", label: "风险排雷" },
+        { id: "viewStress", label: "压力推演" },
+      ],
+    },
+  ];
+  function destOf(viewId) {
+    for (var i = 0; i < DESTINATIONS.length; i++) {
+      var vs = DESTINATIONS[i].views;
+      for (var j = 0; j < vs.length; j++) if (vs[j].id === viewId) return DESTINATIONS[i].key;
+    }
+    return null;
+  }
+
   var core = {
+    DESTINATIONS: DESTINATIONS,
+    destOf: destOf,
     QUICK_PRIMARY: QUICK_PRIMARY,
     QUICK_MINUTES: QUICK_MINUTES,
     quickKey: quickKey,
@@ -142,7 +188,6 @@
 
   /* ------------------------------ 浏览器部分 ------------------------------ */
   var html = doc.documentElement;
-  var KEY_MODE = "guanchao_shell_v1";
   var KEY_RECENT = "guanchao_recent_v1";
   var ls = {
     get: function (k) {
@@ -170,36 +215,18 @@
     if (text != null) n.textContent = text;
     return n;
   }
-  function isSimple() {
-    return html.classList.contains("gc-simple");
-  }
   function setClass(node, name, on) {
     if (node && node.classList.contains(name) !== !!on) node.classList.toggle(name, !!on);
   }
   var revealAt = 0;
   function closePopovers(except) {
-    ["gc-topctl-open", "gc-tabmore-open", "gc-minmenu-open"].forEach(function (c) {
+    ["gc-topctl-open", "gc-minmenu-open"].forEach(function (c) {
       if (c !== except) setClass(html, c, false);
     });
   }
 
-  function setMode(mode) {
-    var simple = mode !== "pro";
-    setClass(html, "gc-simple", simple);
-    ls.set(KEY_MODE, simple ? "simple" : "pro");
-    closePopovers();
-    placeStatus();
-    var t = $("gcShellToggle");
-    if (t) t.textContent = simple ? "专业布局（全部展开）" : "简洁布局";
-    try {
-      root.dispatchEvent(new root.Event("resize"));
-    } catch (e) {}
-  }
-  api.setMode = setMode;
-  api.getMode = function () {
-    return isSimple() ? "simple" : "pro";
-  };
-  setClass(html, "gc-simple", ls.get(KEY_MODE) !== "pro");
+  // 只有这一种布局：三个去处。旧版把全部标签摊开的开关已经拿掉。
+  setClass(html, "gc-simple", true);
 
   /* ---- 数据来源：只读主程序现有状态 ---- */
   function appState() {
@@ -417,6 +444,11 @@
     if (ov) ov.hidden = true;
     search.open = false;
   }
+  /* 搜索选中之后一步到图表：不管当时在哪个去处、哪个分区 */
+  function showChart() {
+    if (activeView() !== "viewChart") goView("viewChart");
+    showCenterPane();
+  }
   function showCenterPane() {
     var b = doc.querySelector('#mobileNav [data-mob="paneCenter"]');
     if (b && !b.classList.contains("active")) b.click();
@@ -436,7 +468,7 @@
         var rInp = $("inpAddCode"), rBtn = $("btnAddStock");
         if (rInp && rBtn) { rInp.value = row.code; rBtn.click(); }
       }
-      showCenterPane();
+      showChart();
       return;
     }
     if (row.type === "add") {
@@ -450,11 +482,11 @@
           btn.click();
         }
       }
-      showCenterPane();
+      showChart();
       return;
     }
     if (root.LanShuApp && root.LanShuApp.jumpTo) root.LanShuApp.jumpTo(row.code);
-    showCenterPane();
+    showChart();
   }
   api.openSearch = openSearch;
   api.closeSearch = closeSearch;
@@ -543,50 +575,80 @@
   }
 
   /* ---- 页签「更多」 ---- */
-  var PRIMARY_VIEWS = ["viewChart", "viewPortfolio", "viewV10"];
-  function tabLabel(t) {
-    var s = "";
-    for (var i = 0; i < t.childNodes.length; i++) if (t.childNodes[i].nodeType === 3) s += t.childNodes[i].textContent;
-    return s.trim();
+  /* ---- 三个去处 + 每个去处自己的分区条 ----
+   * 原有的 .c-tab 按钮原样留在 #centerTabs 里（主程序按它们切视图、切高亮），这里只做三件事：
+   * 给每个按钮标上它属于哪个去处（样式据此只显示当前去处的那几个）、换成短名字、在顶栏放三个去处按钮。 */
+  function activeView() {
+    var t = doc.querySelector("#centerTabs .c-tab.active");
+    return t ? t.getAttribute("data-view") : null;
   }
-  function syncTabs() {
-    var btn = $("gcTabMoreBtn");
-    if (!btn) return;
-    var act = doc.querySelector("#gcTabMorePanel .c-tab.active");
-    setClass(btn, "active", !!act);
-    var want = (act ? tabLabel(act) : "更多") + " ▾";
-    if (btn.textContent !== want) btn.textContent = want;
+  function goView(id) {
+    if (root.LanShuApp && root.LanShuApp.switchView) root.LanShuApp.switchView(id);
+    else {
+      var t = doc.querySelector('#centerTabs .c-tab[data-view="' + id + '"]');
+      if (t) t.click();
+    }
   }
-  function buildTabs() {
-    var tabs = $("centerTabs");
-    if (!tabs) return;
-    var panel = el("div", { id: "gcTabMorePanel", class: "gc-tab-more-panel" });
-    var rest = [];
-    for (var i = 0; i < tabs.children.length; i++) {
-      var c = tabs.children[i];
-      if (c.classList.contains("c-tab") && PRIMARY_VIEWS.indexOf(c.getAttribute("data-view")) < 0) rest.push(c);
+  function goDest(key) {
+    // 去处按钮永远落在这个去处的首页：「今晚简报」点下去就是简报本身，不是上次停留的分区
+    for (var i = 0; i < DESTINATIONS.length; i++) if (DESTINATIONS[i].key === key) goView(DESTINATIONS[i].home);
+    showCenterPane();
+  }
+  api.goDest = goDest;
+  api.goView = goView;
+  function syncDest() {
+    var v = activeView();
+    var key = destOf(v) || "chart";
+    if (html.getAttribute("data-gc-dest") !== key) {
+      html.setAttribute("data-gc-dest", key);
+      try {
+        root.dispatchEvent(new root.Event("resize"));
+      } catch (e) {}
     }
-    if (!rest.length) return;
-    var wrap = el("span", { class: "gc-tab-more-wrap" });
-    var btn = el("button", { type: "button", class: "c-tab gc-tab-more-btn", id: "gcTabMoreBtn", "aria-haspopup": "true" }, "更多 ▾");
-    tabs.insertBefore(wrap, rest[0]);
-    wrap.appendChild(btn);
-    rest.forEach(function (c) {
-      panel.appendChild(c);
-    });
-    // 仍留在 #centerTabs 里：主程序按 "#centerTabs .c-tab" 切换高亮、按委托处理点击，都不用改
-    wrap.appendChild(panel);
-    btn.addEventListener("click", function (e) {
-      e.stopPropagation();
-      var open = !html.classList.contains("gc-tabmore-open");
-      closePopovers();
-      setClass(html, "gc-tabmore-open", open);
-    });
-    if (root.MutationObserver) {
-      // 主程序切标签时会把 #centerTabs 里所有 .c-tab 的 active 一起摘掉（「更多」按钮也在内），所以盯整条标签栏
-      new root.MutationObserver(syncTabs).observe(tabs, { attributes: true, subtree: true, attributeFilter: ["class"] });
+    var bs = doc.querySelectorAll(".gc-dest-btn");
+    for (var i = 0; i < bs.length; i++) {
+      var on = bs[i].getAttribute("data-dest") === key;
+      setClass(bs[i], "active", on);
+      bs[i].setAttribute("aria-current", on ? "page" : "false");
     }
-    syncTabs();
+  }
+  function buildDest() {
+    var tabs = $("centerTabs"),
+      bar = doc.querySelector("header.topbar");
+    var nav = $("gcDest"); // index.html 里有占位；没有（旧缓存的页面）就现建
+    if (!tabs || !bar || (nav && nav.firstChild)) return;
+    DESTINATIONS.forEach(function (d) {
+      d.views.forEach(function (v) {
+        var t = tabs.querySelector('.c-tab[data-view="' + v.id + '"]');
+        if (!t) return;
+        t.setAttribute("data-dest", d.key);
+        // 只换文字节点，保住里面的计数小圆点
+        var done = false;
+        for (var i = 0; i < t.childNodes.length; i++) {
+          var n = t.childNodes[i];
+          if (n.nodeType === 3 && n.textContent.trim()) {
+            n.textContent = done ? "" : v.label + " ";
+            done = true;
+          }
+        }
+        tabs.appendChild(t);
+      });
+    });
+    if (!nav) nav = el("nav", { id: "gcDest", class: "gc-dest", "aria-label": "三个去处" });
+    DESTINATIONS.forEach(function (d) {
+      var b = el("button", { type: "button", class: "gc-dest-btn", "data-dest": d.key }, d.label);
+      b.addEventListener("click", function () {
+        goDest(d.key);
+      });
+      nav.appendChild(b);
+    });
+    // 三个去处紧跟在品牌后面、搜索框前面（占位元素也挪到这里）
+    var brand = bar.querySelector(".brand-cluster");
+    if (brand && brand.nextSibling !== nav) bar.insertBefore(nav, brand ? brand.nextSibling : bar.firstChild);
+    if (root.MutationObserver) new root.MutationObserver(syncDest).observe(tabs, { attributes: true, subtree: true, attributeFilter: ["class"] });
+    syncDest();
+    // 首页是今晚简报
+    if (activeView() === "viewChart" && !/#\/(elder|chart)/.test(String(root.location && root.location.hash))) goView("viewBrief");
   }
 
   /* ---- 顶栏：搜索入口 + 工具菜单 ---- */
@@ -614,11 +676,6 @@
     });
     var elder = $("btnElderMode");
     if (elder) bar.insertBefore(elder, mb);
-    var tg = el("button", { type: "button", id: "gcShellToggle", class: "ctrl-btn gc-shell-toggle" }, isSimple() ? "专业布局（全部展开）" : "简洁布局");
-    ctl.appendChild(tg);
-    tg.addEventListener("click", function () {
-      setMode(isSimple() ? "pro" : "simple");
-    });
   }
 
   /* ---- 手机上把「数据状态」「大盘闸门」并进指数条，顶栏只占两行；桌面放回原位 ---- */
@@ -632,7 +689,7 @@
       homes.pill = { parent: pill.parentNode, next: pill.nextSibling };
       homes.gate = { parent: gate.parentNode, next: gate.nextSibling };
     }
-    var phone = isSimple() && root.matchMedia && root.matchMedia("(max-width: 860px)").matches;
+    var phone = root.matchMedia && root.matchMedia("(max-width: 860px)").matches;
     if (phone) {
       if (pill.parentNode !== tape) tape.insertBefore(pill, tape.firstChild);
       if (gate.parentNode !== tape) tape.appendChild(gate);
@@ -650,7 +707,7 @@
     name.setAttribute("tabindex", "0");
     name.setAttribute("title", "点击换一只股票（快捷键 /）");
     name.addEventListener("click", function () {
-      if (isSimple()) openSearch("");
+      openSearch("");
     });
     var last = "";
     function record() {
@@ -681,14 +738,11 @@
     } catch (e) {
       return null;
     }
-    if (!t || !isSimple() || !t.closest) return t;
+    if (!t || !t.closest) return t;
     if (selector === "#chartModeGroup" && !html.classList.contains("gc-tools-open")) return $("gcQuickBar") || t;
     if (t.closest(".ch-tools")) setClass(html, "gc-tools-open", true);
     else if (t.closest(".top-controls")) {
       setClass(html, "gc-topctl-open", true);
-      revealAt = Date.now();
-    } else if (t.closest("#gcTabMorePanel")) {
-      setClass(html, "gc-tabmore-open", true);
       revealAt = Date.now();
     }
     return t;
@@ -703,7 +757,7 @@
     if ($("gcSearchOverlay")) return;
     buildTopbar();
     buildQuickBar();
-    buildTabs();
+    buildDest();
     buildSearch();
     watchTitle();
     placeStatus();
@@ -715,13 +769,9 @@
     doc.addEventListener("click", function (e) {
       if (Date.now() - revealAt < 120) return;
       var t = e.target;
-      if (t.closest && t.closest("#gcTabMorePanel")) {
-        setClass(html, "gc-tabmore-open", false);
-        return;
-      }
-      if (t.closest && (t.closest(".top-controls") || t.closest("#gcMenuBtn") || t.closest("#gcTabMoreBtn") || t.closest("#gcMinBtn"))) {
+      if (t.closest && (t.closest(".top-controls") || t.closest("#gcMenuBtn") || t.closest("#gcMinBtn"))) {
         // 菜单里的普通按钮点完即收；下拉框留着让人选
-        if (t.closest(".top-controls") && !t.closest("select") && !t.closest("#gcShellToggle")) setClass(html, "gc-topctl-open", false);
+        if (t.closest(".top-controls") && !t.closest("select")) setClass(html, "gc-topctl-open", false);
         return;
       }
       closePopovers();

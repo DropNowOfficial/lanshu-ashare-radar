@@ -131,6 +131,13 @@ eq(feed.parseTencentQuote("sh600176", txFields("中国巨石", "600176", 12.5, 1
   };
   ok((await feed.fetchDailyKline("002081", 120, "week", "qfq")).length === 60, "weekly bars may legitimately move more than the daily limit");
 
+  // 备用源日线是未复权的：要了前复权却拿到未复权，必须原样标出来，不能冒充前复权
+  responder = (url) => (/code=sz002081/.test(url) ? { ok: true, symbol: "sz002081", kind: "stock", adj: "none", degraded: true, source: "sina_kline_fallback", bars: bars(60, 4.2, 0.005) } : { ok: false });
+  const deg = await feed.fetchDailyKline("002081", 120, "day", "qfq");
+  ok(deg.length === 60 && deg.degraded === true && deg.adj === "none", "a fallback series that is not forward-adjusted is flagged on the returned bars (degraded=" + deg.degraded + ", adj=" + deg.adj + ")");
+  ok(stk.degraded !== true && stk.adj === "qfq", "a normal forward-adjusted series carries no degraded flag");
+  ok(idxBars.degraded !== true, "an index series (no adjustment exists) is not treated as degraded");
+
   console.log("=== FEED SYMBOL SUITE PASSED:", passed, "assertions ===");
 })().catch((e) => {
   console.error(e);

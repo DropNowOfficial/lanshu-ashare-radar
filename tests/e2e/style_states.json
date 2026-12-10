@@ -1,0 +1,96 @@
+[
+ {
+  "name": "brief",
+  "js": ""
+ },
+ {
+  "name": "brief-drawers",
+  "js": "document.querySelectorAll('#viewBrief details').forEach(d=>d.open=true)"
+ },
+ {
+  "name": "macro",
+  "js": "LanShuApp.switchView('viewMacroAuction')"
+ },
+ {
+  "name": "themes",
+  "js": "LanShuApp.switchView('viewThemes')"
+ },
+ {
+  "name": "news",
+  "js": "LanShuApp.switchView('viewNews')"
+ },
+ {
+  "name": "chart",
+  "js": "LanShuApp.switchView('viewChart')"
+ },
+ {
+  "name": "screener",
+  "js": "LanShuApp.switchView('viewScreener')"
+ },
+ {
+  "name": "quant",
+  "js": "LanShuApp.switchView('viewQuantLab')"
+ },
+ {
+  "name": "backtest",
+  "js": "LanShuApp.switchView('viewBacktest')"
+ },
+ {
+  "name": "portfolio",
+  "js": "LanShuApp.switchView('viewPortfolio')"
+ },
+ {
+  "name": "risk",
+  "js": "LanShuApp.switchView('viewRisk')"
+ },
+ {
+  "name": "v10",
+  "js": "LanShuApp.switchView('viewV10')"
+ },
+ {
+  "name": "stress",
+  "js": "LanShuApp.switchView('viewStress')"
+ },
+ {
+  "name": "search",
+  "js": "LanShuApp.switchView('viewChart');GuanChaoShell.openSearch()"
+ },
+ {
+  "name": "menu",
+  "js": "GuanChaoShell.closeSearch();var b=document.getElementById('gcMenuBtn');b&&b.click()"
+ },
+ {
+  "name": "menu-closed",
+  "js": "var b=document.getElementById('gcMenuBtn');b&&b.click()"
+ },
+ {
+  "name": "tutorial",
+  "js": "LanShuApp.switchView('viewBrief');GuanChaoTutorial.start({restart:true})",
+  "wait": 900
+ },
+ {
+  "name": "tutorial-chart",
+  "js": "for(var i=0;i<6;i++){var b=document.querySelector('[data-tut=next],[data-tut=skip]');b&&b.click()}",
+  "wait": 900
+ },
+ {
+  "name": "tutorial-launcher",
+  "js": "GuanChaoTutorial.pause();GuanChaoTutorial.openLauncher()",
+  "wait": 600
+ },
+ {
+  "name": "coach",
+  "js": "var c=document.querySelector('.gc-tut-launch [data-tut=close],.gc-tut-launch .close');c&&c.click();document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));LanShuApp.switchView('viewChart');GuanChaoCoach.open()",
+  "wait": 900
+ },
+ {
+  "name": "elder",
+  "js": "GuanChaoCoach.collapseToOrb();LanShuApp.setElderMode(true)",
+  "wait": 900
+ },
+ {
+  "name": "elder-off-brief",
+  "js": "LanShuApp.setElderMode(false);LanShuApp.switchView('viewBrief')",
+  "wait": 700
+ }
+]

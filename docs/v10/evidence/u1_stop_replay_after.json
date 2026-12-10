@@ -1,0 +1,20 @@
+{
+ "build": "branch (decision kernel)",
+ "code": "002081",
+ "polls": 200,
+ "expected": 4.17,
+ "distinctStopsOnScreen": [
+  "4.17"
+ ],
+ "count": 1,
+ "samples": {
+  "4.17": 802
+ },
+ "where": {
+  "#rStopPx": 1,
+  "#gcChartActionBanner": 1,
+  "#alertList .alert-item[data-jump=\"002081\"]": 1,
+  "[data-hold-row=\"002081\"]": 1,
+  "#chMeta": 1
+ }
+}

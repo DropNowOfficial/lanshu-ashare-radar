@@ -188,6 +188,9 @@
     "603366": {
       verdict: "东方字辈监管函退潮 · 严禁抄底",
       level: "danger",
+      // 结构化的排雷记录（供决策内核引用为证据；原先写死在排雷代码里的个股特判搬到这里）
+      regulatory: { regLevel: "danger", regBadge: "交易所监管函", summary: "上交所 2026-11-12 下发《关于有关股价波动事项的监管工作函》。" },
+      unlock: { level: "danger", badge: "董事高管减持期", summary: "公司提示部分董事、高管处于减持计划实施期。" },
       action: "纯名字抱团退潮破位，保持0仓位拉黑",
       techNote: "12-09大跌-5.33%报8.17，跌破MA20护城河9.78处于下行通道",
       newsNote: "上交所已下发《关于有关股价波动事项的监管工作函》，且公司提示部分董事高管处于减持计划实施期，属典型纯玄学字辈退潮陷阱。",
@@ -323,7 +326,7 @@
           <strong>当前统一波段决策：</strong>${regime.summary}
         </div>
         <div class="regime-picks-row">
-          <span class="muted" style="font-size:11px;white-space:nowrap;">点击切换个股核验：</span>
+          <span class="muted" style="font-size:12px;white-space:nowrap;">点击切换个股核验：</span>
           ${priorityPicks.map((p) => `
             <button type="button" class="regime-pick-btn ${p.cls}" data-regime-jump="${p.code}">
               <span class="num">${p.code}</span> ${p.name} · <em>${p.label}</em>

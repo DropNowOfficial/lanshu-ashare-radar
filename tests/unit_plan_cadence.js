@@ -114,21 +114,22 @@ SQ.setPlanProfile({ mode: "nonsense" });
 ok(SQ.getPlanProfile().mode === "SWING", "unknown mode is ignored");
 SQ.setPlanProfile({ mode: "TACTICAL", riskPerTradeYuan: 0, maxPositionYuan: 0 });
 ok(SQ.computeUnifiedSwingPlan(stock, bars, null, null).hardStop === tac.hardStop, "back to TACTICAL reproduces the original numbers");
-// 长辈版卡片上的「安心保护价」必须和计划里的止损是同一个数，不能一张卡上出现两条线
+// 长辈版卡片上的「安心保护价」与计划里的止损是同一个数：两处都只问决策内核（GuanChaoKernel.stopFor）。
+// 引擎不再提供「现价打折」的兜底守线；日线不够就是没有数。
 {
+  const K = require(path.join(__dirname, "../assets/decision_kernel.js"));
   const holder = { code: stock.code, shares: 1000, cost: stock.px };
-  SQ.setPlanProfile({ mode: "SWING" });
-  const planSw = SQ.computeUnifiedSwingPlan(stock, bars, holder, null);
-  ok(SQ.guardPriceFor(stock, bars, holder, null) === planSw.hardStop, "SWING: guard price equals the plan's stop");
-  SQ.setPlanProfile({ mode: "TACTICAL" });
-  const planTac = SQ.computeUnifiedSwingPlan(stock, bars, holder, null);
-  ok(SQ.guardPriceFor(stock, bars, holder, null) === planTac.hardStop, "TACTICAL: guard price equals the plan's stop");
-  ok(planSw.hardStop < planTac.hardStop, "and the swing one is the wider of the two");
-  const few = bars.slice(-10);
-  const legacy = Math.max(0.935 * stock.px, 0.98 * 9.5);
-  ok(near(SQ.guardPriceFor({ code: "x", px: stock.px, simMa20: 9.5 }, few, holder, null), legacy, 1e-9), "too few bars for a plan → previous rule (max of 6.5% below price, 2% below MA20)");
-  ok(near(SQ.guardPriceFor({ code: "x", px: 10 }, [], null, null), 9.35, 1e-9), "no MA20 at all → 6.5% below price");
-  ok(SQ.guardPriceFor(null, bars, holder, null) === null, "no stock → null");
+  const day = (i) => new Date(Date.UTC(2026, 0, 5) + i * 86400000).toISOString().slice(0, 10);
+  const dated = bars.map((b, i) => Object.assign({}, b, { d: day(i) }));
+  const now = Date.parse(day(dated.length + 2) + "T10:00:00+08:00");
+  const d = K.core.decide({ code: stock.code, name: stock.name, bars: dated, nowMs: now, quote: { px: stock.px }, holding: holder });
+  const direct = SQ.computeUnifiedSwingPlan(stock, dated, holder, null, { mode: "SWING", closedBarsOnly: true });
+  ok(d.status === "OK" && d.levels.stop === direct.hardStop && d.plan.hardStop === direct.hardStop, "kernel stop equals the swing plan's stop on closed bars");
+  const tacPlan = SQ.computeUnifiedSwingPlan(stock, dated, holder, null, { mode: "TACTICAL" });
+  ok(d.levels.stop < tacPlan.hardStop, "and the swing one is wider than the old tactical box");
+  const few = K.core.decide({ code: "x", name: "x", bars: dated.slice(-10), nowMs: now, quote: { px: stock.px }, holding: holder });
+  ok(few.status === "UNVERIFIED" && few.levels === null && few.plan.hardStop === null, "too few bars → no stop at all (the old 6.5%-below-price rule is gone)");
+  ok(SQ.guardPriceFor === undefined, "engine no longer exposes guardPriceFor");
 }
 // ---- 7. 0 和「不知道」不是一回事 ----
 {

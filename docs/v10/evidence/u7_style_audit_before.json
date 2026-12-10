@@ -1,0 +1,267 @@
+[
+ {
+  "viewport": "desktop",
+  "theme": "light",
+  "state": "home",
+  "pageErrors": 0,
+  "foreignRequests": 0,
+  "nodes": 8266,
+  "inView": 504,
+  "textEls": 586,
+  "small": 385,
+  "smallSample": [
+   {
+    "fs": 11.5,
+    "text": "波段雷达",
+    "sel": "small.gc-brand-sub"
+   },
+   {
+    "fs": 10,
+    "text": "v4.1",
+    "sel": "small.ver-tag.num"
+   },
+   {
+    "fs": 10.5,
+    "text": "腾讯实时L1主通道 · 1s极速 ·",
+    "sel": "span#feedStatus"
+   },
+   {
+    "fs": 11.5,
+    "text": "搜索股票 · 代码 / 名称",
+    "sel": "span.gc-search-ph"
+   },
+   {
+    "fs": 10,
+    "text": "/",
+    "sel": "kbd.gc-search-kbd"
+   },
+   {
+    "fs": 10.5,
+    "text": "上证",
+    "sel": "span.idx-name"
+   },
+   {
+    "fs": 11,
+    "text": "3635.07",
+    "sel": "span#idxPx_sh000001.idx-px.num"
+   },
+   {
+    "fs": 10,
+    "text": "-0.12%",
+    "sel": "span#idxPct_sh000001.idx-pct.num"
+   },
+   {
+    "fs": 10.5,
+    "text": "深成",
+    "sel": "span.idx-name"
+   },
+   {
+    "fs": 11,
+    "text": "10667.45",
+    "sel": "span#idxPx_sz399001.idx-px.num"
+   },
+   {
+    "fs": 10,
+    "text": "-0.94%",
+    "sel": "span#idxPct_sz399001.idx-pct.num"
+   },
+   {
+    "fs": 10.5,
+    "text": "创业板",
+    "sel": "span.idx-name"
+   }
+  ],
+  "distinctSizes": 13,
+  "sizes": {
+   "9": 2,
+   "10": 90,
+   "11": 157,
+   "12": 123,
+   "13": 16,
+   "15": 2,
+   "18": 1,
+   "9.5": 17,
+   "10.5": 101,
+   "11.2": 8,
+   "11.5": 10,
+   "12.5": 58,
+   "14.5": 1
+  }
+ },
+ {
+  "viewport": "desktop",
+  "theme": "dark",
+  "state": "home",
+  "pageErrors": 0,
+  "foreignRequests": 0,
+  "nodes": 8266,
+  "inView": 504,
+  "textEls": 586,
+  "small": 385,
+  "smallSample": [
+   {
+    "fs": 11.5,
+    "text": "波段雷达",
+    "sel": "small.gc-brand-sub"
+   },
+   {
+    "fs": 10,
+    "text": "v4.1",
+    "sel": "small.ver-tag.num"
+   },
+   {
+    "fs": 10.5,
+    "text": "腾讯实时L1主通道 · 1s极速 ·",
+    "sel": "span#feedStatus"
+   },
+   {
+    "fs": 11.5,
+    "text": "搜索股票 · 代码 / 名称",
+    "sel": "span.gc-search-ph"
+   },
+   {
+    "fs": 10,
+    "text": "/",
+    "sel": "kbd.gc-search-kbd"
+   },
+   {
+    "fs": 10.5,
+    "text": "上证",
+    "sel": "span.idx-name"
+   },
+   {
+    "fs": 11,
+    "text": "3635.07",
+    "sel": "span#idxPx_sh000001.idx-px.num"
+   },
+   {
+    "fs": 10,
+    "text": "-0.12%",
+    "sel": "span#idxPct_sh000001.idx-pct.num"
+   },
+   {
+    "fs": 10.5,
+    "text": "深成",
+    "sel": "span.idx-name"
+   },
+   {
+    "fs": 11,
+    "text": "10667.45",
+    "sel": "span#idxPx_sz399001.idx-px.num"
+   },
+   {
+    "fs": 10,
+    "text": "-0.94%",
+    "sel": "span#idxPct_sz399001.idx-pct.num"
+   },
+   {
+    "fs": 10.5,
+    "text": "创业板",
+    "sel": "span.idx-name"
+   }
+  ],
+  "distinctSizes": 13,
+  "sizes": {
+   "9": 2,
+   "10": 90,
+   "11": 157,
+   "12": 123,
+   "13": 16,
+   "15": 2,
+   "18": 1,
+   "9.5": 17,
+   "10.5": 101,
+   "11.2": 8,
+   "11.5": 10,
+   "12.5": 58,
+   "14.5": 1
+  }
+ },
+ {
+  "viewport": "mobile",
+  "theme": "light",
+  "state": "home",
+  "pageErrors": 0,
+  "foreignRequests": 0,
+  "nodes": 8266,
+  "inView": 135,
+  "textEls": 133,
+  "small": 110,
+  "smallSample": [
+   {
+    "fs": 10.5,
+    "text": "腾讯实时L1主通道 · 1s极速 ·",
+    "sel": "span#feedStatus"
+   },
+   {
+    "fs": 10.5,
+    "text": "上证",
+    "sel": "span.idx-name"
+   },
+   {
+    "fs": 11,
+    "text": "3635.07",
+    "sel": "span#idxPx_sh000001.idx-px.num"
+   },
+   {
+    "fs": 10,
+    "text": "-0.12%",
+    "sel": "span#idxPct_sh000001.idx-pct.num"
+   },
+   {
+    "fs": 10.5,
+    "text": "深成",
+    "sel": "span.idx-name"
+   },
+   {
+    "fs": 11,
+    "text": "10667.45",
+    "sel": "span#idxPx_sz399001.idx-px.num"
+   },
+   {
+    "fs": 10,
+    "text": "-0.94%",
+    "sel": "span#idxPct_sz399001.idx-pct.num"
+   },
+   {
+    "fs": 10.5,
+    "text": "创业板",
+    "sel": "span.idx-name"
+   },
+   {
+    "fs": 11,
+    "text": "2304.29",
+    "sel": "span#idxPx_sz399006.idx-px.num"
+   },
+   {
+    "fs": 10,
+    "text": "-1.35%",
+    "sel": "span#idxPct_sz399006.idx-pct.num"
+   },
+   {
+    "fs": 10.5,
+    "text": "科创50",
+    "sel": "span.idx-name"
+   },
+   {
+    "fs": 11,
+    "text": "1381.00",
+    "sel": "span#idxPx_sh000688.idx-px.num"
+   }
+  ],
+  "distinctSizes": 11,
+  "sizes": {
+   "10": 6,
+   "11": 57,
+   "13": 8,
+   "15": 1,
+   "18": 1,
+   "9.5": 17,
+   "10.5": 22,
+   "11.2": 8,
+   "12.5": 8,
+   "13.5": 4,
+   "14.5": 1
+  }
+ }
+]

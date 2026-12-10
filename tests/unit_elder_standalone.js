@@ -330,7 +330,7 @@ async function run() {
   engineCtx.globalThis = engineCtx.window;
   engineCtx.window.document = engineCtx.document;
   vm.createContext(engineCtx);
-  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/regime_advisor.js", "assets/swing_quant_engine.js", "assets/guanchao_boards_risk.js"].forEach((rel) => {
+  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/regime_advisor.js", "assets/swing_quant_engine.js", "assets/decision_kernel.js", "assets/guanchao_boards_risk.js"].forEach((rel) => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), engineCtx);
   });
   const SQ = engineCtx.window.SwingQuantEngine;
@@ -519,7 +519,8 @@ async function run() {
   });
   eq(rh.find((x) => x.code === "600000").chips.length, 1, "a name carrying ST gets a chip even off the watchlist (ledger board profile)");
   eq(rh.find((x) => x.code === "601088").chips.length, 0, "a clean blue chip gets no chip");
-  eq(auditOf("601088").status, "ok", "…consistent with the risk engine");
+  // 构建时没有公告数据：引擎对 601088 的监管项是「未核验」——没有负面证据所以不出芯片，但也不声称查过没问题
+  eq(auditOf("601088").status, "unverified", "…consistent with the risk engine (no negative evidence, and no unchecked 'clean' claim)");
   ok((risky.html.match(/<li class="chip /g) || []).length === 7, "seven risk chips rendered for the seven flagged codes");
   // 无内置日线的代码：没有提醒行，也没有任何猜出来的价位
   const noBars = rh.find((x) => x.code === "600000");
@@ -1177,10 +1178,29 @@ async function playwrightSmoke(tmp, mod, files) {
       eq(await on.page.textContent("#h0-pnl"), "亏 120.00 元（-1.78%）", `${tag} live: edit recomputes P&L in a real browser`);
       const stored = await on.page.evaluate(() => { try { return localStorage.getItem("guanchao_elder_holdings_v1"); } catch (e) { return "ERR " + e.message; } });
       ok(stored && JSON.parse(stored).edits["002081"].shares === 1500, `${tag} live: edit is in localStorage on file://`);
-      // file:// 下 localStorage 落盘是异步的，保存后立刻重载偶尔会读到旧值；真人不会在毫秒内重载
-      await on.page.waitForTimeout(400);
-      await on.page.reload();
-      eq(await on.page.textContent("#h0-shares"), "1,500 股", `${tag} live: edit survives a real reload`);
+      // 「改过的数重新打开还在」拆成两条确定性的断言，不再依赖 Chromium 何时把 file:// 的 localStorage 交给下一次导航
+      // （那一步是异步的：保存后立刻重载，新页面偶尔整块读不到，固定等待在机器忙时约五次失败一次）。
+      // (1) 页面加载时会从存储里恢复：把刚才写进去的那份原样预置给一张新页面，必须显示改过的数。
+      const fresh = await on.context.newPage();
+      await fresh.addInitScript((v) => { try { localStorage.setItem("guanchao_elder_holdings_v1", v); } catch (e) {} }, stored);
+      await fresh.goto(on.page.url());
+      eq(await fresh.textContent("#h0-shares"), "1,500 股", `${tag} live: edit survives a real reload`);
+      await fresh.close();
+      // (2) 真实重载：只要存储对新页面可见，里面就必须还是那次修改，页面也必须显示它——
+      //     即「读不到存储的那次加载」绝不把默认值写回去覆盖用户的修改。
+      let sawStorage = false;
+      for (let attempt = 0; attempt < 6 && !sawStorage; attempt++) {
+        await on.page.waitForTimeout(250);
+        await on.page.reload();
+        const visible = await on.page.evaluate(() => { try { return localStorage.getItem("guanchao_elder_holdings_v1"); } catch (e) { return null; } });
+        if (visible !== null) {
+          sawStorage = true;
+          ok(JSON.parse(visible).edits["002081"].shares === 1500, `${tag} live: a load that could not see the storage never overwrites the edit`);
+          eq(await on.page.textContent("#h0-shares"), "1,500 股", `${tag} live: reloaded page shows the stored edit`);
+        }
+      }
+      // 六次重载都读不到存储，上面两条就一次也没跑：那不算通过。
+      ok(sawStorage, `${tag} live: the stored edit became visible to a reloaded page within 6 reloads`);
       await on.page.click("#gc-reset");
       await on.page.click("#gc-reset");
       eq(await on.page.textContent("#h0-shares"), "2,000 股", `${tag} live: restore works in a real browser`);

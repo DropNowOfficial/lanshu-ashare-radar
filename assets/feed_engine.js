@@ -482,22 +482,29 @@
       ? 0
       : (Number.isFinite(pct) ? pct : (prevClose > 0 ? ((effPrice / prevClose) - 1) * 100 : 0));
     const isIdx = isIndexSym(sym);
+    // 场内基金（ETF / LOF）最小报价单位是 0.001 元，不能按股票抹成两位
+    const dp = !isIdx && /^(5\d|1[5-8])\d{4}$/.test(code) ? 3 : 2;
 
     let avgPx = null;
     if (!isIdx && !isPreOpen && vol > 0) {
       if (Number.isFinite(avgPxRaw) && avgPxRaw > 0) {
-        avgPx = +avgPxRaw.toFixed(2);
+        avgPx = +avgPxRaw.toFixed(dp);
       } else if (amountWan > 0) {
         const calcAvg = (amountWan * 10000) / (vol * 100);
-        if (Number.isFinite(calcAvg) && calcAvg > 0 && (!Number.isFinite(low) || low <= 0 || (calcAvg >= low * 0.92 && calcAvg <= high * 1.08))) {
-          avgPx = +calcAvg.toFixed(2);
+        // 科创板这一栏的成交量单位是「股」不是「手」：按手算出来落不进当日高低价之间时，按股再算一次
+        const calcAvgShares = (amountWan * 10000) / vol;
+        const inRange = (v) => Number.isFinite(v) && v > 0 && Number.isFinite(low) && low > 0 && v >= low * 0.92 && v <= high * 1.08;
+        if (Number.isFinite(calcAvg) && calcAvg > 0 && (!Number.isFinite(low) || low <= 0 || inRange(calcAvg))) {
+          avgPx = +calcAvg.toFixed(dp);
+        } else if (inRange(calcAvgShares)) {
+          avgPx = +calcAvgShares.toFixed(dp);
         }
       }
     }
 
     const lims = calcBoardLimits(isIdx ? sym : code, name, prevClose);
-    const limitUp = (!isIdx && Number.isFinite(limitUpRaw) && limitUpRaw > 0) ? +limitUpRaw.toFixed(2) : lims.limitUp;
-    const limitDown = (!isIdx && Number.isFinite(limitDownRaw) && limitDownRaw > 0) ? +limitDownRaw.toFixed(2) : lims.limitDown;
+    const limitUp = (!isIdx && Number.isFinite(limitUpRaw) && limitUpRaw > 0) ? +limitUpRaw.toFixed(dp) : lims.limitUp;
+    const limitDown = (!isIdx && Number.isFinite(limitDownRaw) && limitDownRaw > 0) ? +limitDownRaw.toFixed(dp) : lims.limitDown;
 
     const totalBook = sumBid + sumAsk;
     const committeeDiff = hasRealBook ? (sumBid - sumAsk) : null;
@@ -520,13 +527,13 @@
       kind: isIdx ? "index" : "stock",
       code,
       name,
-      price: +effPrice.toFixed(2),
-      prevClose: +(Number.isFinite(prevClose) ? prevClose : effPrice).toFixed(2),
-      open: (!isPreOpen && Number.isFinite(open) && open > 0) ? +open.toFixed(2) : null,
-      high: (!isPreOpen && Number.isFinite(high) && high > 0) ? +high.toFixed(2) : null,
-      low: (!isPreOpen && Number.isFinite(low) && low > 0) ? +low.toFixed(2) : null,
+      price: +effPrice.toFixed(dp),
+      prevClose: +(Number.isFinite(prevClose) ? prevClose : effPrice).toFixed(dp),
+      open: (!isPreOpen && Number.isFinite(open) && open > 0) ? +open.toFixed(dp) : null,
+      high: (!isPreOpen && Number.isFinite(high) && high > 0) ? +high.toFixed(dp) : null,
+      low: (!isPreOpen && Number.isFinite(low) && low > 0) ? +low.toFixed(dp) : null,
       avgPx,
-      chg: isPreOpen ? 0 : (Number.isFinite(chg) ? +chg.toFixed(2) : +(effPrice - prevClose).toFixed(2)),
+      chg: isPreOpen ? 0 : (Number.isFinite(chg) ? +chg.toFixed(dp) : +(effPrice - prevClose).toFixed(dp)),
       pct: +effPct.toFixed(2),
       amplitude: cleanAmp,
       vol: Math.max(0, Math.round(vol)),
@@ -539,6 +546,8 @@
       pe: Number.isFinite(pe) ? +pe.toFixed(2) : null,
       limitUp,
       limitDown,
+      limitsFromFeed: !isIdx && Number.isFinite(limitUpRaw) && limitUpRaw > 0 && Number.isFinite(limitDownRaw) && limitDownRaw > 0,
+      priceDecimals: dp,
       committeeDiff,
       committeeRatio,
       timeRaw,
@@ -1131,10 +1140,17 @@
     }
     if (!Array.isArray(j.bars) || !j.bars.length) throw new Error("empty_kline");
     gateKlinePayload(sym, j, { period: per, refClose: opts && opts.refClose, allowJump: opts && opts.allowJump });
+    /* 要的是复权、拿到的却是未复权的备用源：原样标在这份日线上。图可以先画，但算价位的地方不能把它当前复权用。 */
+    const gotAdj = j.adj === "none" || j.adj === "qfq" || j.adj === "hfq" ? j.adj : adjMode;
+    const degraded = ident.kind !== "index" && adjMode !== "none" && (gotAdj === "none" || j.degraded === true);
+    const outBars = withMovingAverages(j.bars, ident.kind === "index");
+    outBars.adj = gotAdj;
+    if (degraded) outBars.degraded = true;
     return {
-      bars: withMovingAverages(j.bars, ident.kind === "index"),
+      bars: outBars,
       period: per,
-      adj: adjMode,
+      adj: gotAdj,
+      degraded: degraded,
       source: j.source || "edge",
       asOf: j.asOf || null,
       symbol: sym,

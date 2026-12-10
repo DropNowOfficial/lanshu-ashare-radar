@@ -28,7 +28,32 @@
   const KLINE_BTN = '#chartModeGroup [data-cmode="kline"]';
 
   const STEPS = [
-    // ---- 第一阶（5 步）----
+    // ---- 第一阶（10 步）：先认今晚简报和三个去处，再认大盘灯和盘口 ----
+    {
+      id: "s1_brief", stage: 1, view: "viewBrief", target: "#viewBrief .gb-hero",
+      title: "今晚简报：打开先看这一页",
+      body: "这一页是为美东晚上、北京开盘前准备的。最上面一行字告诉你今晚有几条线要盯；下面按钟点列出每只持仓第一条要动手的线，价位和股数都写明。点任何一行，直接到这只股票的完整图表。",
+    },
+    {
+      id: "s1_dest", stage: 1, view: "viewBrief", target: "#gcDest",
+      title: "三个去处：简报、图表、持仓与风控",
+      body: "整个系统只有三个去处。「今晚简报」回答今晚做什么；「个股图表」看任意一只股票的 K 线、分时和盘口；「双舱持仓与风控」管账本、条件单、危机定性和压力推演。原来的各个标签都还在，收在各自去处下面的分区里。",
+    },
+    {
+      id: "s1_lead", stage: 1, view: "viewBrief", target: "#viewBrief #gbLead",
+      title: "隔夜传导：美股和韩国芯片股先走一步",
+      body: "费城半导体指数收盘在前，韩国的 SK 海力士、三星和 KOSPI 北京时间早上八点开盘，都比 A 股早。这里把它们的日涨跌按权重合成一个方向，并写出两只行业 ETF 竞价时的具体做法。哪一条线没有可核验的行情时间，就写「未核验」，不给方向。",
+    },
+    {
+      id: "s1_radar", stage: 1, view: "viewBrief", target: "#viewBrief #gbRadar",
+      title: "行业 ETF 收敛雷达：四项检查",
+      body: "588200 和 512480 各查四项：拥挤度在 45% 以下、波动收窄、贴近 20 日线、相对强弱拐头。圆点亮几个就是成立几项，四项齐才算收敛。点开「四项检查与历史战绩」能看到过去每次四项齐之后实际走成了什么样，包括先跌破的那几次。",
+    },
+    {
+      id: "s1_floor", stage: 1, view: "viewBrief", target: "#viewBrief #gbFloor",
+      title: "保级线与风险预算",
+      body: "第一根条是保级垫：假设所有波段持仓都打到止损，账户离保级线还剩多少。第二根条是风险预算用掉了多少。没有设置本金的账本不画这两根条。下面四个入口通向睡前条件单、账户与双舱、危机定性和压力推演。",
+    },
     {
       id: "s1_gate", stage: 1, view: "viewChart", target: "#topGateBadge",
       title: "大盘仓位灯：先看它，再看个股",
@@ -155,6 +180,11 @@
       id: "s5_errors", stage: 5, view: "viewChart", target: "#rFalsePosFlags", stock: "002081", mode: "kline",
       title: "两类错误：假突破与错杀",
       body: "一类错误是信号说买、买完就跌，常见于带长上影的放量突破。二类错误是信号说别碰、结果它是被大盘暴跌拖下来的好公司。前者靠止损控制损失，后者靠下一步讲的另一套规则处理。这一栏列出当前信号被扣分的原因。",
+    },
+    {
+      id: "s5_orders", stage: 5, view: "viewV10", target: "#v10OrderBox",
+      title: "睡前条件单：把剧本变成券商里的单子",
+      body: "这张表把每只持仓的止损、减仓和买入条件换成可以照着填的条件单参数，标明哪些已经就绪、哪些被权限或预算拦下以及原因。可以导出给 QMT，也可以复制成文字。系统只给参数，不代下单。",
     },
     {
       id: "s5_pods", stage: 5, view: "viewV10", target: "#v10PodBox",
@@ -536,7 +566,7 @@
     launcher.innerHTML =
       '<div class="gc-tut-launch-card" role="dialog" aria-label="教程入口">' +
       '<div class="gc-tut-title">教程与速查</div>' +
-      '<div class="gc-tut-body">零基础引导共 5 阶 25 步，会压暗屏幕、逐个高亮讲解，随时按 Esc 暂停，进度自动保存。' +
+      '<div class="gc-tut-body">零基础引导共 5 阶 31 步，会压暗屏幕、逐个高亮讲解，随时按 Esc 暂停，进度自动保存。' +
       (p.finished ? "你已经学完一遍。" : resume ? "上次学到" + stepLabel(p.idx) + "。" : "") +
       "</div>" +
       '<div class="gc-tut-launch-btns">' +

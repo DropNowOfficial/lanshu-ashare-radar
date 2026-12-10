@@ -18,7 +18,10 @@ function near(a, b, tol, msg) {
 }
 
 // ───────── 1. 图层注册表：顺序固定，单次同步遍历，不再劫持 clearRect ─────────
-eq(C.RAIL_WIDTH, 92, "tactical rail is 92px");
+// U7：画布文字最小 12px 之后，价位胶囊必须装得下两行 12px 字（原来按 9–10px 排的 92px / 20px 会叠字、截断）
+eq(C.RAIL_WIDTH, 104, "tactical rail is 104px (fits a 12px title and a 12px price line)");
+ok(C.RAIL_FULL_PITCH >= 2 * 12 + 8 && C.RAIL_COMPACT_PITCH >= 12 + 4 && C.RAIL_COLLAPSE_GAP >= C.RAIL_FULL_PITCH, "pill pitch leaves room for 12px text: full " + C.RAIL_FULL_PITCH + ", compact " + C.RAIL_COMPACT_PITCH);
+ok(C.RAIL_FULL_H >= 2 * 12 + 6 && C.RAIL_FULL_H < C.RAIL_FULL_PITCH + 0.01 && C.RAIL_COMPACT_H >= 12 + 3 && C.RAIL_COMPACT_H < C.RAIL_COMPACT_PITCH + 0.01, "pill heights hold their text and never exceed the pitch");
 eq(C.LAYER_ORDER.join(">"), "base>tactical>rail>crosshair", "canonical layer order");
 C.resetLayers();
 const trace = [];

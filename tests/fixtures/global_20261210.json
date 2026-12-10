@@ -1,0 +1,125 @@
+{
+ "capturedAt": "2026-12-10 15:38 BJT",
+ "provenance": "只读 GET 线上 Worker（v4.1.0）/api/global 的原始应答。已知缺陷：chgPct 是相对 5 个交易日前收盘价算的（Yahoo range=5d 的 chartPreviousClose），不是日涨跌幅；也没有行情时间。留作「没有时间戳就不出结论」的反例。",
+ "payload": {
+  "ok": true,
+  "version": "4.1.0",
+  "source": "yahoo_edge_fallback",
+  "updatedAt": "2026-12-10T07:38:26.302Z",
+  "items": [
+   {
+    "key": "KOSPI",
+    "name": "韩国 KOSPI",
+    "market": "亚太盘前(08:00开盘)",
+    "impactSector": "半导体/存储/AI算力",
+    "impactStocks": [
+     "688008 澜起科技",
+     "688981 中芯国际",
+     "002371 北方华创"
+    ],
+    "price": 5351.09,
+    "chgPct": -3.03,
+    "prevClose": 5518.27,
+    "time": "实时边缘抓取"
+   },
+   {
+    "key": "SKHYNIX",
+    "name": "SK海力士(HBM龙头)",
+    "market": "韩国芯片风向标",
+    "impactSector": "DDR5/HBM存储芯片链",
+    "impactStocks": [
+     "688008 澜起科技",
+     "688981 中芯国际"
+    ],
+    "price": 1268000,
+    "chgPct": -5.16,
+    "prevClose": 1337000,
+    "time": "实时边缘抓取"
+   },
+   {
+    "key": "SAMSUNG",
+    "name": "三星电子(参考)",
+    "market": "韩国芯片风向标",
+    "impactSector": "存储与晶圆代工链",
+    "impactStocks": [
+     "688008 澜起科技",
+     "688981 中芯国际"
+    ],
+    "price": 186900,
+    "chgPct": -7.01,
+    "prevClose": 201000,
+    "time": "实时边缘抓取"
+   },
+   {
+    "key": "N225",
+    "name": "日经225",
+    "market": "亚太盘前(08:00开盘)",
+    "impactSector": "亚太风险偏好/出口制造",
+    "impactStocks": [
+     "300750 宁德时代",
+     "002594 比亚迪"
+    ],
+    "price": 59814.04,
+    "chgPct": -0.22,
+    "prevClose": 59944.73,
+    "time": "实时边缘抓取"
+   },
+   {
+    "key": "SOX",
+    "name": "费城半导体 SOX",
+    "market": "隔夜美股",
+    "impactSector": "A股半导体全链条",
+    "impactStocks": [
+     "688008 澜起科技",
+     "688981 中芯国际",
+     "002371 北方华创"
+    ],
+    "price": 9228.145,
+    "chgPct": -4.14,
+    "prevClose": 9626.8,
+    "time": "实时边缘抓取"
+   },
+   {
+    "key": "NDX",
+    "name": "纳斯达克100",
+    "market": "隔夜美股",
+    "impactSector": "AI科技/成长股情绪",
+    "impactStocks": [
+     "002230 科大讯飞",
+     "300059 东方财富"
+    ],
+    "price": 26852.44,
+    "chgPct": -1.88,
+    "prevClose": 27367.56,
+    "time": "实时边缘抓取"
+   },
+   {
+    "key": "VIX",
+    "name": "Cboe VIX 恐慌指数",
+    "market": "隔夜波动率",
+    "impactSector": "全球权益风险偏好",
+    "impactStocks": [
+     "全市场仓位上限参考"
+    ],
+    "price": 20.73,
+    "chgPct": 12.3,
+    "prevClose": 18.46,
+    "time": "实时边缘抓取"
+   },
+   {
+    "key": "USDCNH",
+    "name": "离岸人民币 USDCNH",
+    "market": "外汇实时",
+    "impactSector": "北向资金与核心资产",
+    "impactStocks": [
+     "600519 贵州茅台",
+     "601318 中国平安"
+    ],
+    "price": 6.6708,
+    "chgPct": -0.05,
+    "prevClose": 6.674,
+    "time": "实时边缘抓取"
+   }
+  ]
+ }
+}

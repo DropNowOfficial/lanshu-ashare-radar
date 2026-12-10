@@ -15,11 +15,14 @@
   "use strict";
 
   var VERSION = "4.1.0";
-  var RAIL_WIDTH = 92;
+  // 胶囊里的字最小 12px：完整胶囊两行（名称 + 价位），短码胶囊一行
+  var RAIL_WIDTH = 104;
   var RAIL_LEADER = 8;
-  var RAIL_COLLAPSE_GAP = 22; // 两枚标签间距小于它就折叠成短码
-  var RAIL_FULL_PITCH = 22;
-  var RAIL_COMPACT_PITCH = 13;
+  var RAIL_FULL_H = 32;
+  var RAIL_COMPACT_H = 16;
+  var RAIL_COLLAPSE_GAP = 34; // 两枚标签间距小于它就折叠成短码
+  var RAIL_FULL_PITCH = 34;
+  var RAIL_COMPACT_PITCH = 17;
   var RAIL_EDGE_INSET = 8;
   var LAYER_ORDER = ["base", "tactical", "rail", "crosshair"];
 
@@ -728,7 +731,7 @@
     }
     (f.markers || []).forEach(function (m) {
       ctx.save();
-      ctx.font = "9px " + FONT_SANS;
+      ctx.font = "12px " + FONT_SANS;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.globalAlpha = 0.9;
@@ -756,7 +759,7 @@
       var near = arr[0];
       var text = describeEdgeChip(near) + (arr.length > 1 ? " 等" + arr.length + "条" : "");
       ctx.save();
-      ctx.font = "10px " + FONT_SANS;
+      ctx.font = "12px " + FONT_SANS;
       var w = Math.min(p.width - 8, Math.ceil(ctx.measureText(text).width) + 12),
         h = 15;
       var x = p.left + p.width - w - 4,
@@ -813,9 +816,9 @@
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       if (l.compact) {
-        ctx.font = "600 9.5px " + FONT_MONO;
+        ctx.font = "600 12px " + FONT_MONO;
         var w = Math.min(maxW, Math.ceil(ctx.measureText(d.short).width) + 9),
-          h = 12;
+          h = RAIL_COMPACT_H;
         roundRectPath(ctx, pillX, l.labelY - h / 2, w, h, 2.5);
         ctx.fill();
         ctx.globalAlpha = 1;
@@ -823,27 +826,27 @@
         ctx.fillText(fitText(ctx, d.short, w - 6), pillX + 4.5, l.labelY + 0.5);
       } else {
         var titleText = d.glyph + " " + d.title;
-        ctx.font = "600 9.5px " + FONT_SANS;
+        ctx.font = "600 12px " + FONT_SANS;
         var w1 = ctx.measureText(titleText).width;
-        ctx.font = "9px " + FONT_MONO;
+        ctx.font = "12px " + FONT_MONO;
         var w2 = ctx.measureText(d.detail).width;
         var wFull = Math.min(maxW, Math.ceil(Math.max(w1, w2)) + 10),
-          hFull = 20;
+          hFull = RAIL_FULL_H;
         roundRectPath(ctx, pillX, l.labelY - hFull / 2, wFull, hFull, 3);
         ctx.fill();
         ctx.globalAlpha = 1;
         ctx.fillStyle = PILL_TEXT;
-        ctx.font = "600 9.5px " + FONT_SANS;
-        ctx.fillText(fitText(ctx, titleText, wFull - 8), pillX + 5, l.labelY - 4.5);
+        ctx.font = "600 12px " + FONT_SANS;
+        ctx.fillText(fitText(ctx, titleText, wFull - 8), pillX + 5, l.labelY - 7);
         ctx.globalAlpha = 0.9;
-        ctx.font = "9px " + FONT_MONO;
-        ctx.fillText(fitText(ctx, d.detail, wFull - 8), pillX + 5, l.labelY + 5.5);
+        ctx.font = "12px " + FONT_MONO;
+        ctx.fillText(fitText(ctx, d.detail, wFull - 8), pillX + 5, l.labelY + 8);
       }
       ctx.restore();
     });
     if (placed.overflow > 0) {
       ctx.save();
-      ctx.font = "9px " + FONT_SANS;
+      ctx.font = "12px " + FONT_SANS;
       ctx.fillStyle = (f.theme && f.theme.muted) || "#7B8492";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
@@ -862,6 +865,8 @@
     VERSION: VERSION,
     RAIL_WIDTH: RAIL_WIDTH,
     RAIL_LEADER: RAIL_LEADER,
+    RAIL_FULL_H: RAIL_FULL_H,
+    RAIL_COMPACT_H: RAIL_COMPACT_H,
     RAIL_COLLAPSE_GAP: RAIL_COLLAPSE_GAP,
     RAIL_FULL_PITCH: RAIL_FULL_PITCH,
     RAIL_COMPACT_PITCH: RAIL_COMPACT_PITCH,

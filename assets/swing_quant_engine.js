@@ -474,23 +474,6 @@
   }
   /* 卡片上单独展示的「保护价」：有计划就用计划的止损（同一张卡只出现一条线）；
    * K 线不够算计划时退回旧规则：现价下方 6.5% 与 MA20 下方 2% 取高者。 */
-  function guardPriceFor(stock, bars, holding, advisory) {
-    if (!stock) return null;
-    var plan = null;
-    if (Array.isArray(bars) && bars.length >= 21) {
-      // 不足 21 根时 MA20 与 ATR 都不可靠，不拿它当止损
-      try {
-        plan = computeUnifiedSwingPlan(stock, bars, holding || null, advisory || null);
-      } catch (e) {
-        plan = null;
-      }
-    }
-    if (plan && isFinite(plan.hardStop) && plan.hardStop > 0) return plan.hardStop;
-    var px = Number(stock.px);
-    if (!isFinite(px) || px <= 0) return null;
-    var ma20 = Number(stock.simMa20);
-    return isFinite(ma20) && ma20 > 0 ? Math.max(0.935 * px, 0.98 * ma20) : 0.935 * px;
-  }
   function getPlanProfile() {
     return { mode: PLAN_PROFILE.mode, riskPerTradeYuan: PLAN_PROFILE.riskPerTradeYuan, maxPositionYuan: PLAN_PROFILE.maxPositionYuan };
   }
@@ -509,6 +492,8 @@
     return n;
   }
   function computeUnifiedSwingPlan(stock, rawBars, holding, advisoryItem, opts) {
+    // 价位的最小单位：场内基金 0.001，其余 0.01（由内核按品种传入）
+    var round2 = opts && opts.priceDecimals === 3 ? function (v) { return Math.round(Number(v) * 1000) / 1000; } : function (v) { return Math.round(Number(v) * 100) / 100; };
     var planMode = opts && (opts.mode === 'SWING' || opts.mode === 'TACTICAL') ? opts.mode : PLAN_PROFILE.mode;
     var isSwing = planMode === 'SWING';
     var bars = cleanTradableBars(rawBars);
@@ -519,7 +504,17 @@
     var isStarBoard = /^688/.test(code);
     var minBuyLot = isStarBoard ? 200 : 100;
 
-    if (bars.length >= 2) {
+    // closedBarsOnly：价位只由传入的（已收盘）日线决定——不把现价揉进最后一根 K 线，也不采用行情对象上带的均线字段。
+    // 决策内核固定用这个口径，所以盘中现价怎么跳，止损和买卖区都不会动；现价只用来判断「现在处在哪个区」。
+    var frozen = !!(opts && opts.closedBarsOnly);
+    if (frozen && !(px > 0)) px = bars.length ? bars[bars.length - 1].c : 0;
+    var smaClose = function (k) {
+      if (bars.length < k) return 0;
+      var s = 0;
+      for (var i = bars.length - k; i < bars.length; i++) s += Number(bars[i].c);
+      return s / k;
+    };
+    if (!frozen && bars.length >= 2) {
       bars = bars.slice();
       var tail = Object.assign({}, bars[bars.length - 1]);
       if (px > 0) {
@@ -531,9 +526,10 @@
     }
 
     var win20 = bars.length >= 20 ? bars.slice(-20) : bars;
-    var ma5 = stock && stock.simMa5 ? Number(stock.simMa5) : (bars.length ? bars[bars.length - 1].ma5 || px : px);
-    var ma20 = stock && stock.simMa20 ? Number(stock.simMa20) : (bars.length ? bars[bars.length - 1].ma20 || px : px);
-    var ma50 = stock && stock.ma50 ? Number(stock.ma50) : (bars.length ? bars[bars.length - 1].ma50 || ma20 : ma20);
+    var ma5 = frozen ? (smaClose(5) || px) : stock && stock.simMa5 ? Number(stock.simMa5) : (bars.length ? bars[bars.length - 1].ma5 || px : px);
+    var ma20 = frozen ? (smaClose(20) || px) : stock && stock.simMa20 ? Number(stock.simMa20) : (bars.length ? bars[bars.length - 1].ma20 || px : px);
+    var ma50 = frozen ? (smaClose(50) || ma20) : stock && stock.ma50 ? Number(stock.ma50) : (bars.length ? bars[bars.length - 1].ma50 || ma20 : ma20);
+    var ma50Slope5 = frozen ? (function () { if (bars.length < 55) return 0; var a = 0, b = 0; for (var i = bars.length - 50; i < bars.length; i++) a += Number(bars[i].c); for (var j = bars.length - 55; j < bars.length - 5; j++) b += Number(bars[j].c); return (a - b) / 50; })() : Number(stock && stock.ma50_slope5 || 0);
     var atr = bars.length >= 15 ? calcAtr14At(bars, bars.length - 1) : Math.max(0.02 * px, 0.05);
 
     var highs20 = win20.map(function (b) { return b.h; });
@@ -607,10 +603,10 @@
     // 监管 / 高危陷阱否决
     var isSt = Boolean(stock && (stock.isStStock || /ST/i.test(name)));
     var isInv = Boolean(stock && stock.isActiveInvestigation);
-    var isFreeze = Boolean(stock && stock.unlock_freeze) || code === '688121';
+    var isFreeze = Boolean(stock && stock.unlock_freeze);
     var advDanger = Boolean(advisoryItem && advisoryItem.level === 'danger');
     var advWarn = Boolean(advisoryItem && advisoryItem.level === 'warn');
-    var highBiasTrap = bias20Pct >= 20 || (code === '603366');
+    var highBiasTrap = bias20Pct >= 20;
     // 波段档：已经持有的票涨得离 MA20 很远，是「该不该减」的问题，不按「禁入」处理
     if (isSwing && holdShares0 > 0) highBiasTrap = false;
 
@@ -638,7 +634,7 @@
       badgeTone = 'danger';
     } else if (px < hardStop || (ma20 < 0.975 * ma50 && px < ma20)) {
       state = 'STOP_BREACH';
-      stateLabel = px < hardStop ? '跌破箱体护城河 · 硬止损区' : '中期空头通道 · 观望不抄底';
+      stateLabel = px < hardStop ? '跌破箱体防守线 · 硬止损区' : '中期空头通道 · 观望不抄底';
       badgeTone = 'danger';
     } else if (isPostSpikeRollover) {
       state = 'ROLLOVER_DEFENSE';
@@ -654,7 +650,7 @@
       state = 'UPPER_TRIM';
       stateLabel = isSwing ? (holdShares0 > 0 ? '到达第 ' + (trimStage + 1) + ' 档减仓位 · 减一半' : '高出 MA20 较多 · 不追') : '触及波段上沿压力 · 分批减仓锁利';
       badgeTone = 'warn';
-    } else if (px >= (isSwing ? buyLow : hardStop) && px <= buyHigh && (ma20 >= 0.985 * ma50 || (ma20 >= 0.975 * ma50 && Number(stock && stock.ma50_slope5 || 0) >= 0))) {
+    } else if (px >= (isSwing ? buyLow : hardStop) && px <= buyHigh && (ma20 >= 0.985 * ma50 || (ma20 >= 0.975 * ma50 && ma50Slope5 >= 0))) {
       if (advWarn) {
         state = 'CHANNEL_HOLD_WARN';
         stateLabel = '回踩支撑但基本面承压 · 降级观察';
@@ -1455,7 +1451,6 @@
     computeUnifiedSwingPlan: computeUnifiedSwingPlan,
     setPlanProfile: setPlanProfile,
     getPlanProfile: getPlanProfile,
-    guardPriceFor: guardPriceFor,
     computeThemeRotationMatrix: computeThemeRotationMatrix,
     matchHistoricalAnalogs: matchHistoricalAnalogs,
     scanCustomFactorCombo: scanCustomFactorCombo,

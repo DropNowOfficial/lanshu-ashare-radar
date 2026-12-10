@@ -108,4 +108,28 @@ eq(core.pushRecent(["a", "b", "c"], "d", 3), ["d", "a", "b"], "超出上限丢�
 eq(core.pushRecent(null, "x", 8), ["x"], "空列表");
 eq(core.pushRecent(["a"], "", 8), ["a"], "空代码不记");
 
+// ---- 三个去处：十二个视图各归一处，一个都不丢 ----
+{
+  const fs = require("fs");
+  const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
+  const D = core.DESTINATIONS;
+  ok(Array.isArray(D) && D.length === 3, "正好三个去处");
+  eq(D.map((d) => d.label), ["今晚简报", "个股图表", "双舱持仓与风控"], "去处的名字和顺序");
+  eq(D.map((d) => d.home), ["viewBrief", "viewChart", "viewPortfolio"], "每个去处的首页");
+  const panels = Array.from(html.matchAll(/class="view-panel[^"]*" id="(view\w+)"/g)).map((m) => m[1]);
+  const tabs = Array.from(html.matchAll(/class="c-tab[^"]*" data-view="(view\w+)"/g)).map((m) => m[1]);
+  ok(panels.length === 12 && panels.indexOf("viewBrief") >= 0, "页面上有 12 个视图面板，含今晚简报：" + panels.length);
+  eq(tabs.slice().sort(), panels.slice().sort(), "每个面板都有自己的标签按钮（主程序靠它切视图）");
+  const all = D.reduce((acc, d) => acc.concat(d.views.map((v) => v.id)), []);
+  eq(all.slice().sort(), panels.slice().sort(), "每个面板恰好归入一个去处：没有孤儿，也没有重复");
+  ok(D.every((d) => d.views[0].id === d.home && d.views.every((v) => v.label && v.label.length <= 6)), "首页排第一；每个分区有短名字");
+  ok(core.destOf("viewStress") === "risk" && core.destOf("viewV10") === "risk" && core.destOf("viewRisk") === "risk", "压力推演 / 账户与双舱 / 风险排雷 → 双舱持仓与风控");
+  ok(core.destOf("viewQuantLab") === "chart" && core.destOf("viewBacktest") === "chart" && core.destOf("viewScreener") === "chart", "量化因子 / 回测 / 全池扫描 → 个股图表");
+  ok(core.destOf("viewMacroAuction") === "brief" && core.destOf("viewThemes") === "brief" && core.destOf("viewNews") === "brief", "外盘 / 板块 / 快讯 → 今晚简报");
+  ok(core.destOf("nope") === null, "不认识的视图不归类");
+  // 旧版「专业布局」把十一个标签全部摊开，和三个去处冲突：入口与存储键都不该再有
+  const src = fs.readFileSync(path.join(__dirname, "../assets/simple_shell.js"), "utf8");
+  ok(!/gcShellToggle|专业布局|guanchao_ui_mode_v1|gcTabMoreBtn/.test(src), "没有「专业布局」开关，也没有「更多」菜单");
+  ok(/<script src="assets\/tonight_brief\.js"><\/script>/.test(html) && /<script src="assets\/brief_view\.js"><\/script>/.test(html) && /assets\/brief\.css/.test(html), "简报的模块、版式、样式都已挂上");
+}
 console.log("[simple shell] ALL PASSED — " + n + " assertions");

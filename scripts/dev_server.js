@@ -44,8 +44,23 @@ function buildMockUpstream() {
   const data = loadStaticDataset();
   const row = (b) => [b.d, String(b.o), String(b.c), String(b.h), String(b.l), String(b.v || 0)];
   const fakePingAn = data.sse_bars.slice(-120).map((b, i) => ({ d: b.d, o: 11.9, c: +(11.13 + ((i * 7) % 100) / 100).toFixed(2), h: 12.3, l: 11.0, v: 900000 }));
+  // 真实抓取的行情 / 公告样本（2026-12-10）；这四只不在内置数据池里，历史日线用「按真实昨收反推的合成序列」顶替，仅供本地看界面
+  const FIX = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/live_20261210.json"), "utf8"));
+  const { synthBars } = require(path.join(ROOT, "tests/helpers/synth_bars.js"));
+  const synth = {};
+  Object.keys(FIX.quotes).forEach((sym, i) => {
+    const f = FIX.quotes[sym].split("~");
+    const etf = /^(sh5|sz1[5-8])/.test(sym);
+    synth[sym] = synthBars("2026-12-09", 120, Number(f[4]), 20261210 + i, { decimals: etf ? 3 : 2, vol: etf ? 0.03 : 0.05 });
+  });
   return async function mockFetch(input) {
     const u = String(input && input.url ? input.url : input);
+    if (u.includes("news/info/search")) {
+      const m = u.match(/symbol=([a-z]{2}\d{6}).*type=(0|2)/);
+      const rec = m && FIX.catalysts[m[1]];
+      if (!rec) return new Response("no fixture for this symbol", { status: 502 });
+      return new Response(JSON.stringify({ code: 0, data: { data: rec["type" + m[2]] || [] } }), { status: 200 });
+    }
     if (u.includes("fqkline/get")) {
       const [sym, per, , , countRaw, adj] = decodeURIComponent(u.split("param=")[1]).split(",");
       const count = Math.max(1, parseInt(countRaw, 10) || 120);
@@ -53,6 +68,7 @@ function buildMockUpstream() {
       if (sym === "sh000001") bars = data.sse_bars;
       else if (sym === "sz000001") bars = fakePingAn;
       else if (data.stock_bars[sym.slice(2)]) bars = data.stock_bars[sym.slice(2)];
+      else if (synth[sym]) bars = synth[sym]; // 合成历史（见上）
       const node = {};
       if (bars) node[adj ? adj + per : per] = bars.slice(-count).map(row);
       return new Response(JSON.stringify({ code: 0, data: { [sym]: node } }), { status: 200 });

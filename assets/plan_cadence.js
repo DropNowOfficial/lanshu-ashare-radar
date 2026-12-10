@@ -1,41 +1,18 @@
-/* 观潮 · 交易计划节奏档的浏览器端开关。
- * 引擎（SwingQuantEngine）默认是 v4.0 的「短线箱体」口径；页面加载时在这里切到「波段」档（除非用户自己选回短线），
- * 并把选择记在本机。仓位上限与单笔风险额度由账户页（GuanChaoV10）按风险预算推过来。 */
+/* 观潮 · 交易计划的账户口径。
+ * 全站只有一个节奏：波段（止损约 2.2 倍日均波幅、只看收盘）。价位由 GuanChaoKernel 统一给出；
+ * 这里只负责把账户页（GuanChaoV10）按风险预算算出的「单笔风险额度 / 单票上限」交给引擎，用来算整手股数。 */
 (function (root) {
   "use strict";
-  var KEY = "guanchao_plan_mode_v1";
   var SQ = root.SwingQuantEngine;
   if (!SQ || !SQ.setPlanProfile) return;
-  var LABELS = { SWING: "波段", TACTICAL: "短线" };
-  function read() {
-    try {
-      return root.localStorage.getItem(KEY) === "TACTICAL" ? "TACTICAL" : "SWING";
-    } catch (e) {
-      return "SWING";
-    }
-  }
   function rerender() {
     try {
       root.LanShuApp && root.LanShuApp.rerender && root.LanShuApp.rerender();
       root.dispatchEvent(new Event("resize"));
     } catch (e) {}
   }
-  SQ.setPlanProfile({ mode: read() });
+  SQ.setPlanProfile({ mode: "SWING" });
   root.GuanChaoCadence = {
-    KEY: KEY,
-    LABELS: LABELS,
-    getMode: function () {
-      return SQ.getPlanProfile().mode;
-    },
-    setMode: function (mode) {
-      if (mode !== "SWING" && mode !== "TACTICAL") return SQ.getPlanProfile().mode;
-      SQ.setPlanProfile({ mode: mode });
-      try {
-        root.localStorage.setItem(KEY, mode);
-      } catch (e) {}
-      rerender();
-      return mode;
-    },
     // 账户页算出风险预算后调用：单笔风险额度与单票上限（元）
     setSizing: function (riskPerTradeYuan, maxPositionYuan) {
       var before = SQ.getPlanProfile();

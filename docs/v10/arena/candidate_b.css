@@ -1,0 +1,68 @@
+/* 候选 B · Cockpit */
+#viewBrief{overflow-y:auto;background:var(--desk)}
+.gb-B{padding:20px 24px 64px;max-width:1360px;margin:0 auto;font-family:var(--font-sans);color:var(--ink);font-size:14px;line-height:1.5}
+.gb-B .num{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.gb-B .up{color:var(--up)}.gb-B .down{color:var(--down)}.gb-B .flat{color:var(--ink-3)}
+.gb-B .gb-top{display:flex;align-items:baseline;gap:14px;margin-bottom:14px}
+.gb-B .gb-top h1{font-size:22px;font-weight:700;margin:0}
+.gb-B .gb-top span{font-size:12.5px;color:var(--ink-3)}
+.gb-B .gb-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.gb-B .gb-tile{background:var(--panel);border:1px solid var(--rule);border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:auto 1fr;align-items:baseline;column-gap:8px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.gb-B .gb-tile>span:first-child{grid-column:1/-1;font-size:12.5px;color:var(--ink-3)}
+.gb-B .gb-tile b{font-size:30px;font-weight:600;line-height:1.2}
+.gb-B .gb-tile i{font-style:normal;font-size:12.5px;color:var(--ink-3)}
+.gb-B .gb-tile .gb-meter{grid-column:1/-1;margin-top:6px}
+.gb-B .gb-tile.t-broken b{color:var(--cinnabar)}.gb-B .gb-tile.t-seal b{color:var(--celadon)}
+.gb-B .gb-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:16px;align-items:start}
+.gb-B h2{font-size:12.5px;font-weight:600;letter-spacing:.08em;color:var(--ink-3);margin:6px 0 10px}
+.gb-B .gb-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.gb-B .gb-card,.gb-B .gb-panel{background:var(--panel);border:1px solid var(--rule);border-radius:14px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.gb-B .gb-card{cursor:pointer;border-top:3px solid var(--ink-4);transition:transform .15s ease,box-shadow .15s ease}
+.gb-B .gb-card:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(0,0,0,.09)}
+.gb-B .gb-card.t-run{border-top-color:var(--celadon)}.gb-B .gb-card.t-seal{border-top-color:var(--up)}.gb-B .gb-card.t-broken{border-top-color:var(--cinnabar)}.gb-B .gb-card.t-trim{border-top-color:var(--indigo)}
+.gb-B .gb-card header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.gb-B .gb-name{font-size:17px}
+.gb-B .gb-code{font-size:12px;color:var(--ink-3);margin-left:8px}
+.gb-B .gb-tag{font-size:12px;font-weight:600;padding:2px 9px;border-radius:10px;background:var(--recess);color:var(--ink-2);white-space:nowrap}
+.gb-B .t-run .gb-tag{background:var(--celadon-bg);color:var(--celadon)}.gb-B .t-seal .gb-tag{background:var(--up-bg);color:var(--up)}.gb-B .t-broken .gb-tag{background:var(--cinnabar-bg);color:var(--cinnabar)}.gb-B .t-trim .gb-tag{background:var(--indigo-bg);color:var(--indigo)}
+.gb-B .gb-quote{display:flex;align-items:baseline;gap:10px;margin:8px 0 2px}
+.gb-B .gb-px{font-size:26px;font-weight:600}
+.gb-B .gb-spark{margin-left:auto;align-self:center}
+.gb-B .gb-pos{font-size:12.5px;color:var(--ink-3);margin:0}
+.gb-B .gb-ev{font-size:12.5px;margin:6px 0 0;padding:4px 8px;border-radius:6px;background:var(--recess)}
+.gb-B .gb-ev.e-broken{background:var(--cinnabar-bg);color:var(--cinnabar)}.gb-B .gb-ev.e-seal{background:var(--up-bg);color:var(--up)}
+.gb-B .gb-ifs{list-style:none;margin:10px 0 0;padding:0}
+.gb-B .gb-if{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--rule);font-size:13.5px}
+.gb-B .gb-if p{margin:0;flex:1;min-width:0;color:var(--ink-2)}
+.gb-B .gb-if p b{color:var(--ink)}
+.gb-B .gb-k{flex:0 0 34px;height:21px;border-radius:5px;font-size:12px;font-weight:700;display:grid;place-items:center;background:var(--recess);color:var(--ink-2)}
+.gb-B .k-sell .gb-k{background:var(--ochre-bg);color:var(--ochre)}.gb-B .k-exit .gb-k{background:var(--cinnabar-bg);color:var(--cinnabar)}.gb-B .k-hold .gb-k{background:var(--celadon-bg);color:var(--celadon)}.gb-B .k-buy .gb-k{background:var(--indigo-bg);color:var(--indigo)}
+.gb-B .gb-slot{font-size:12px;color:var(--ink-3);white-space:nowrap}
+.gb-B .gb-inv{margin:8px 0 0;padding-top:8px;border-top:1px solid var(--rule);font-size:13px;font-weight:600;color:var(--cinnabar)}
+.gb-B .gb-note{font-size:13px;color:var(--ink-2);margin:8px 0 0}
+.gb-B .gb-side{display:grid;gap:12px}
+.gb-B .gb-big{font-size:18px;font-weight:650;margin:0 0 8px}
+.gb-B .gb-panel.t-broken .gb-big{color:var(--cinnabar)}.gb-B .gb-panel.t-seal .gb-big{color:var(--celadon)}
+.gb-B .gb-legs{list-style:none;margin:0;padding:0}
+.gb-B .gb-legs li{display:grid;grid-template-columns:104px 1fr 56px;align-items:center;gap:8px;padding:4px 0;font-size:13px}
+.gb-B .gb-legs li.off{opacity:.5}
+.gb-B .gb-legs b{text-align:right;font-weight:600}
+.gb-B .gb-bar{height:6px;border-radius:3px;background:var(--recess);overflow:hidden}
+.gb-B .gb-bar i{display:block;height:100%;background:currentColor;border-radius:3px}
+.gb-B .gb-link{border:none;background:none;padding:8px 0 0;font:inherit;font-size:13px;color:var(--indigo);cursor:pointer}
+.gb-B .gb-etf{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;padding:10px 0;border-top:1px solid var(--rule);cursor:pointer}
+.gb-B .gb-etf:first-of-type{border-top:none;padding-top:0}
+.gb-B .gb-dots{display:inline-flex;gap:5px}
+.gb-B .gb-dot{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--ink-4)}
+.gb-B .gb-dot.ok{background:var(--celadon);border-color:var(--celadon)}.gb-B .gb-dot.unv{border-style:dashed}
+.gb-B .gb-gauge{grid-column:1/-1;display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-3)}
+.gb-B .gb-meter{position:relative;display:block;flex:1;height:6px;border-radius:3px;background:var(--recess)}
+.gb-B .gb-meter-fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--ink)}
+.gb-B .gb-meter-mark{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--cinnabar)}
+@media (max-width:860px){
+  .gb-B{padding:14px 12px 40px}
+  .gb-B .gb-tiles{grid-template-columns:repeat(2,1fr);gap:8px}
+  .gb-B .gb-tile b{font-size:24px}
+  .gb-B .gb-grid,.gb-B .gb-cards{grid-template-columns:1fr}
+  .gb-B .gb-link{min-height:44px}
+}
