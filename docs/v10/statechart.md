@@ -1,7 +1,7 @@
 # 观潮 V10 · 持仓与事件状态图
 
 > 本文件由 `node scripts/gen_statechart.js --write` 从 `assets/decision_kernel.js` 的 `core.LIFECYCLE` 转移表生成，不要手改。
-> 改转移表 → 重新生成 → `tests/unit_lifecycle_playbook.js` 核对两者逐字一致。
+> 改转移表或相关代码 → 重新生成 → `tests/unit_lifecycle_playbook.js` 与 `tests/unit_statechart.js` 核对逐字一致。
 
 ## 1. 持仓生命周期（每只持仓一台状态机）
 
@@ -108,3 +108,78 @@ stateDiagram-v2
 
 1. 盘中：BROKEN / SEALED / AT_LIMIT 触发当日禁买锁，方案里的买入动作和条件买单被压掉。
 2. 收盘后：这一天成为次日 If-Then 剧本的锚（`core.playbook`）。涨停收盘 → 冲高区与守线；炸板 → 以炸板日均价为分水岭。
+
+## 3. 集合竞价时钟（全站一台，按北京时间）
+
+把一个交易日按秒喂给 `core.auctionClock`，记下阶段每一次变化的时刻生成；边上的时间就是切换的那一秒。时钟只认钟点，不认节假日：休市日由行情日期对不上来识别（页面写“非竞价时段 · 最近快照截至 …”）。
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> PRE: 00:00:00
+    state "PRE · 盘前 · 09:15 开始竞价" as PRE
+    state "OPEN_CANCEL · 开盘集合竞价 · 可撤单" as OPEN_CANCEL
+    state "OPEN_LOCKED · 开盘集合竞价 · 不可撤单" as OPEN_LOCKED
+    state "OPEN_MATCH · 开盘价已撮合 · 09:30 开盘" as OPEN_MATCH
+    state "AM · 上午连续竞价" as AM
+    state "LUNCH · 午间休市" as LUNCH
+    state "PM · 下午连续竞价" as PM
+    state "CLOSE_CALL · 收盘集合竞价 · 不可撤单" as CLOSE_CALL
+    state "CLOSED_GAP · 已收盘" as CLOSED_GAP
+    state "AFTER_FIXED · 盘后固定价格交易（科创板 / 创业板）" as AFTER_FIXED
+    state "CLOSED · 已收盘" as CLOSED
+    PRE --> OPEN_CANCEL: 09:15:00
+    OPEN_CANCEL --> OPEN_LOCKED: 09:20:00
+    OPEN_LOCKED --> OPEN_MATCH: 09:25:00
+    OPEN_MATCH --> AM: 09:30:00
+    AM --> LUNCH: 11:30:00
+    LUNCH --> PM: 13:00:00
+    PM --> CLOSE_CALL: 14:57:00
+    CLOSE_CALL --> CLOSED_GAP: 15:00:00
+    CLOSED_GAP --> AFTER_FIXED: 15:05:00
+    AFTER_FIXED --> CLOSED: 15:30:00
+    note right of OPEN_CANCEL: 挂单可撤 · 虚拟价不算数
+    note right of OPEN_LOCKED: 挂单不可撤 · 虚拟价是真的
+    note right of CLOSE_CALL: 挂单不可撤 · 虚拟价是真的
+```
+
+| 阶段 | 页面上叫什么 | 这时候挂单 |
+| --- | --- | --- |
+| PRE | 盘前 · 09:15 开始竞价 | — |
+| OPEN_CANCEL | 开盘集合竞价 · 可撤单 | 可以撤，虚拟价不算数 |
+| OPEN_LOCKED | 开盘集合竞价 · 不可撤单 | 撤不掉，虚拟价是真的 |
+| OPEN_MATCH | 开盘价已撮合 · 09:30 开盘 | — |
+| AM | 上午连续竞价 | — |
+| LUNCH | 午间休市 | — |
+| PM | 下午连续竞价 | — |
+| CLOSE_CALL | 收盘集合竞价 · 不可撤单 | 撤不掉，虚拟价是真的 |
+| CLOSED_GAP | 已收盘 | — |
+| AFTER_FIXED | 盘后固定价格交易（科创板 / 创业板） | — |
+| CLOSED | 已收盘 | — |
+
+## 4. 多用户金库口令锁（每台设备一台）
+
+用假的服务器和假的本地存储驱动真的 `assets/vault_client.js`，记下 `status` 实际发生的每一次变化生成。图里没有的转移，代码没有走出来过。
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> OPEN
+    state "OPEN · 站点没设口令：谁都能读写" as OPEN
+    state "LOCKED · 已上锁：不读不写，本机缓存已清" as LOCKED
+    state "UNLOCKING · 正在向服务器核对口令" as UNLOCKING
+    state "UNLOCKED · 口令有效：可读可写" as UNLOCKED
+    OPEN --> UNLOCKING: 输入口令
+    UNLOCKING --> OPEN: 服务器没设口令
+    OPEN --> LOCKED: 读账本被拒（401）
+    LOCKED --> UNLOCKING: 输入口令
+    UNLOCKING --> LOCKED: 口令不对，或服务器没连上
+    UNLOCKING --> UNLOCKED: 口令正确
+    UNLOCKED --> LOCKED: 点“锁定这台设备”
+    UNLOCKED --> LOCKED: 读账本被拒（401）
+    note right of LOCKED: 401 → 清本机账本缓存和口令 · 切换用户时代次 +1，在途请求作废
+```
+
+- **LOCKED**：收到 401 的那一刻，本机的账本缓存和存着的口令一起清掉；不读、不写。
+- **切换用户**不改变锁的状态，但请求代次（epoch）加一：切换前发出去、切换后才回来的请求一律作废，不会把甲的持仓写进乙的键。
+- 没有 LOCKED → UNLOCKED 的直达边：口令必须先经服务器核对（UNLOCKING）。
