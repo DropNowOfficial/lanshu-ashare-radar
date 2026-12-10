@@ -68,7 +68,6 @@ async function run() {
     "assets/regime_advisor.js",
     "assets/swing_quant_engine.js",
     "assets/decision_kernel.js",
-    "assets/guanchao_boards_risk.js",
     "assets/coach_daxiao.js",
     "assets/v340_controller.js"
   ].forEach((rel) => {
@@ -81,25 +80,15 @@ async function run() {
     ok(art && typeof art[k] === "string" && art[k].startsWith("data:image/webp;base64,") && art[k].length > 2500, `Nano Banana art '${k}' embedded validly`);
   });
 
-  // Check 24 Eastmoney / Tonghuashun boards across 3 categories
   const SQ = ctx.window.SwingQuantEngine;
   const ds = ctx.window.RAW_DATASET;
   const RA = ctx.window.LanShuRegimeAdvisor;
   ok(SQ.VERSION === "4.1.0", "SwingQuantEngine VERSION is 4.1.0");
-  const matrix = SQ.computeThemeRotationMatrix(ds.watchlist, ds.stock_bars, {
-    "002081": { code: "002081", shares: 1000, availableShares: 1000, cost: 4.5 },
-    "000400": { code: "000400", shares: 500, availableShares: 500, cost: 26 }
-  }, RA.STOCK_ADVISORY);
-  ok(matrix.length === 24, `Expected 24 sector/concept/style boards, got ${matrix.length}`);
-  ok(matrix.filter((b) => b.category === "industry").length === 10, "10 Shenwan/Eastmoney subdivided industry boards");
-  ok(matrix.filter((b) => b.category === "concept").length === 10, "10 Tonghuashun/Eastmoney hot concept boards");
-  ok(matrix.filter((b) => b.category === "style").length === 4, "4 market style boards");
-  matrix.forEach((b) => {
-    ok(b.members.length >= 3 && typeof b.boardStage === "string", `Board ${b.id} has valid members & stage`);
-  });
+  ok(!SQ.computeThemeRotationMatrix && !SQ.scanAllStocksRisk && !SQ.computeStockRiskAudit, "static board matrix and the duplicate risk scanner are gone from the quant engine");
+  ok(!fs.existsSync(path.join(ROOT, "assets/guanchao_boards_risk.js")), "guanchao_boards_risk.js is deleted");
 
   // Check 6-Dimension Risk Vetting across all 57 stocks
-  const allRisks = SQ.scanAllStocksRisk(ds.watchlist, ds.stock_bars, RA.STOCK_ADVISORY);
+  const allRisks = ctx.window.GuanChaoKernel.riskScan(ds.watchlist, RA.STOCK_ADVISORY);
   ok(allRisks.length === 57, "All 57 stocks vetted by 6-dimension risk engine");
   allRisks.forEach((r) => {
     ok(r.checks.length === 6 && (r.safetyScore === null || (r.safetyScore >= 0 && r.safetyScore <= 100)), `${r.code} has 6 risk dimensions & a score that is either valid or absent`);

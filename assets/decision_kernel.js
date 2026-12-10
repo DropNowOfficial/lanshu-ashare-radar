@@ -1849,6 +1849,137 @@
     });
     return deepFreeze({ chains: chains, insulatedNote: "绝缘板块：营收和估值都不跟这条外盘链走的行业，数字是它们现在的实时涨跌。" });
   }
+  /* ---------------- 板块题材：资金主线与陷阱 ----------------
+   * 主线 = 主力净流入为正且板块在涨，按净流入排前 5。
+   * 陷阱 = 命中下面任意一条，按命中条数、炸板率排前 3：
+   *   炸板 ≥ 2 家且炸板率 ≥ 40%；板块涨 ≥ 1% 但主力净流出；近 60 日成交占比分位 > 90%。
+   * 板块、涨停名单、拥挤度各自取不到时各自是「未核验」，不拿别的数顶替。 */
+  var THEME = { MAIN: 5, TRAPS: 3, MIN_BOARDS: 5, ZB_MIN: 2, ZB_RATE: 0.4, RISE_PCT: 1, CROWD_PCT: 90 };
+  function boardKey(name) {
+    return String(name || "").replace(/(行业|板块|概念|开发|Ⅱ|Ⅲ)$/g, "");
+  }
+  function sameBoard(a, b) {
+    var x = boardKey(a);
+    var y = boardKey(b);
+    return !!x && !!y && (x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0);
+  }
+  function themeBoard(input) {
+    input = input || {};
+    var all = Array.isArray(input.boards) ? input.boards : [];
+    var usable = all.filter(function (b) {
+      return b && typeof b.name === "string" && b.name && num(b.pct) !== null && num(b.netInflow) !== null;
+    });
+    var res = { status: "UNVERIFIED", mainlines: [], traps: [], trapNote: "", note: "", flowLabel: input.flowLabel || "主力净流入", asOf: input.asOf || null, source: input.source || null, total: all.length };
+    if (usable.length < THEME.MIN_BOARDS) {
+      var withPct = all.filter(function (b) {
+        return b && num(b.pct) !== null;
+      }).length;
+      return deepFreeze(Object.assign(res, { note: !all.length ? "板块行情没有取到。" : withPct >= THEME.MIN_BOARDS ? "板块资金数据没有取到，不按别的数排主线。" : "只取到 " + usable.length + " 个板块，不排主线。" }));
+    }
+    var pulse = input.pulse || null;
+    var live = pulse && pulse.session && !pulse.session.empty ? pulse.session : null;
+    var sess = live && !live.degraded ? live : null;
+    var sectors = sess && Array.isArray(pulse.sectors) ? pulse.sectors : null;
+    var crowding = input.crowding || {};
+    var row = function (b) {
+      var sec = sectors
+        ? sectors.filter(function (s) {
+            return s && sameBoard(s.name, b.name);
+          })[0] || null
+        : null;
+      var zbList = sess && Array.isArray(sess.zb) ? sess.zb : [];
+      var ztList = sess && Array.isArray(sess.zt) ? sess.zt : [];
+      var mine = function (list) {
+        return list.filter(function (x) {
+          return x && x.industry && sameBoard(x.industry, b.name);
+        });
+      };
+      var broken = mine(zbList)
+        .sort(function (p, q) {
+          return (num(q.breakCount) || 0) - (num(p.breakCount) || 0);
+        })
+        .slice(0, 3)
+        .map(function (x) {
+          return { code: String(x.code), name: String(x.name || x.code), breakCount: Math.max(1, Math.round(num(x.breakCount) || 1)) };
+        });
+      var sealed = (sec && Array.isArray(sec.leaders)
+        ? sec.leaders
+        : mine(ztList).sort(function (p, q) {
+            return (num(q.streak) || 0) - (num(p.streak) || 0);
+          })
+      )
+        .slice(0, 3)
+        .map(function (x) {
+          return { code: String(x.code), name: String(x.name || x.code), streak: Math.max(1, Math.round(num(x.streak) || 1)) };
+        });
+      var ztCount = sess ? (sec ? Math.round(num(sec.ztCount) || 0) : mine(ztList).length) : null;
+      var zbCount = sess ? (sec ? Math.round(num(sec.zbCount) || 0) : mine(zbList).length) : null;
+      var c = crowding[b.code] || null;
+      var net = num(b.netInflow);
+      var pct = num(b.pct);
+      var reasons = [];
+      var fired = [];
+      if (zbCount !== null && zbCount >= THEME.ZB_MIN && zbCount / (ztCount + zbCount) >= THEME.ZB_RATE) fired.push("炸板率 " + Math.round((zbCount / (ztCount + zbCount)) * 100) + "%");
+      if (pct >= THEME.RISE_PCT && net < 0) fired.push("涨而主力净流出");
+      if (c && num(c.pct) !== null && c.pct > THEME.CROWD_PCT) fired.push("拥挤度 " + c.pct + "%");
+      if (zbCount !== null && zbCount >= THEME.ZB_MIN && zbCount / (ztCount + zbCount) >= THEME.ZB_RATE) reasons.push("炸板 " + zbCount + " 家、封板 " + ztCount + " 家，炸板率 " + Math.round((zbCount / (ztCount + zbCount)) * 100) + "%：追进去的人当天就被套。");
+      if (pct >= THEME.RISE_PCT && net < 0) reasons.push("板块涨 " + pc2(pct) + "，主力净流出 " + (Math.abs(net) / 1e8).toFixed(1) + " 亿：价格在涨，大单在卖。");
+      if (c && num(c.pct) !== null && c.pct > THEME.CROWD_PCT) reasons.push("近 60 日成交占比分位 " + c.pct + "%，高于 " + THEME.CROWD_PCT + "%：能买的人大多已经买了。");
+      return {
+        code: String(b.code || b.name),
+        name: b.name,
+        pct: pct,
+        netInflowYi: Math.round((net / 1e8) * 10) / 10,
+        crowdPct: c && num(c.pct) !== null ? c.pct : null,
+        crowdText: c && c.text ? String(c.text) : "拥挤度未核验",
+        ztCount: ztCount,
+        zbCount: zbCount,
+        zbRate: zbCount !== null && ztCount + zbCount > 0 ? zbCount / (ztCount + zbCount) : null,
+        sealed: sealed,
+        broken: broken,
+        boardNote: sess ? "" : live ? "涨停名单来自备用源，不带行业归属，封板和炸板家数不出数。" : "涨停炸板名单未核验，封板和炸板家数不出数。",
+        reasons: reasons,
+        fired: fired,
+      };
+    };
+    var rows = usable.map(row);
+    var traps = rows
+      .filter(function (r) {
+        return r.reasons.length > 0;
+      })
+      .sort(function (p, q) {
+        return q.reasons.length - p.reasons.length || (q.zbRate || 0) - (p.zbRate || 0) || p.netInflowYi - q.netInflowYi;
+      })
+      .slice(0, THEME.TRAPS)
+      .map(function (r) {
+        return Object.assign({}, r, { verdict: "今天不在这个板块开新仓；手里已有的，按每只票自己的底线执行。" });
+      });
+    var mainlines = rows
+      .filter(function (r) {
+        return r.netInflowYi > 0 && r.pct > 0;
+      })
+      .sort(function (p, q) {
+        return q.netInflowYi - p.netInflowYi;
+      })
+      .slice(0, THEME.MAIN)
+      .map(function (r, i) {
+        var also = r.reasons.length > 0;
+        var lead = r.sealed.length
+          ? "只看封住的：" +
+            r.sealed
+              .map(function (x) {
+                return x.name;
+              })
+              .join("、") +
+            (r.broken.length ? "；炸过板的不接" : "") +
+            "。"
+          : r.ztCount === 0
+            ? "板块里今天没有涨停，资金在进但还没有带头的票。"
+            : "";
+        return Object.assign({}, r, { rank: i + 1, alsoTrap: also, verdict: also ? "资金在进，但踩中陷阱条件（" + r.fired.join("、") + "）：今天不追。" : "净流入第 " + (i + 1) + "。" + lead });
+      });
+    return deepFreeze(Object.assign(res, { status: "OK", mainlines: mainlines, traps: traps, trapNote: traps.length ? "" : "今天没有板块触发陷阱条件（炸板率、涨而净流出、拥挤度三条都没有命中）。", note: mainlines.length ? "" : "今天没有“净流入为正且在涨”的板块。" }));
+  }
   function decide(input, dep) {
     input = input || {};
     var engine = (dep && dep.engine) || root.SwingQuantEngine;
@@ -1997,7 +2128,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, elderNote: elderNote, plainZh: plainZh, auctionClock: auctionClock, auctionRead: auctionRead, catalystTags: catalystTags, auctionPlaybook: auctionPlaybook, premiumMeter: premiumMeter, marketTemperature: marketTemperature, transmission: transmission, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
+  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, elderNote: elderNote, plainZh: plainZh, auctionClock: auctionClock, auctionRead: auctionRead, catalystTags: catalystTags, auctionPlaybook: auctionPlaybook, premiumMeter: premiumMeter, marketTemperature: marketTemperature, transmission: transmission, themeBoard: themeBoard, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */
@@ -2164,6 +2295,19 @@
     return catCache[String(code || "")] || null;
   }
   /* 页面侧的排雷入口。opts.fetch=true 时顺手去取这只票的公告（全池扫描不要开，免得一次打出几十个请求）。 */
+  /* 全池排雷：有不通过项的排前面，其次是未核验的，全部通过的排最后。 */
+  function riskScan(stocks, advisoryMap) {
+    var rank = function (x) {
+      return x.safetyScore === null ? 99.5 : x.safetyScore;
+    };
+    return (stocks || [])
+      .map(function (s) {
+        return riskFor(s, advisoryMap ? advisoryMap[s.code] || null : undefined);
+      })
+      .sort(function (a, b) {
+        return rank(a) - rank(b);
+      });
+  }
   function riskFor(stock, advisory, opts) {
     stock = stock || {};
     var code = String(stock.code || "");
@@ -2435,6 +2579,7 @@
   api.leadFor = leadFor;
   api.RADAR_ETFS = RADAR_ETFS;
   api.riskFor = riskFor;
+  api.riskScan = riskScan;
   api.loadCatalysts = loadCatalysts;
   api.catalystsFor = catalystsFor;
   api.apiBase = apiBase;

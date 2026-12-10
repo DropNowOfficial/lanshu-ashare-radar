@@ -47,8 +47,7 @@ const ENGINE_FILES = [
   "assets/ashare_ledger.js",
   "assets/regime_advisor.js",
   "assets/swing_quant_engine.js",
-  "assets/decision_kernel.js",
-  "assets/guanchao_boards_risk.js"
+  "assets/decision_kernel.js"
 ];
 
 // 排雷引擎的监管维度徽标 → 长辈能看懂的说法。引擎出了这里没有的新徽标时，原样用引擎的文字。
@@ -231,8 +230,8 @@ function chipsFor(h, engines) {
   }
   const ds = engines.dataset;
   const stock = (ds.watchlist || []).find((w) => w.code === h.code);
-  if (stock && typeof engines.swing.computeStockRiskAudit === "function") {
-    const audit = engines.swing.computeStockRiskAudit(stock, (ds.stock_bars && ds.stock_bars[h.code]) || [], (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null);
+  if (stock) {
+    const audit = engines.kernel.riskFor(stock, (engines.advisor.STOCK_ADVISORY && engines.advisor.STOCK_ADVISORY[h.code]) || null);
     const check = audit && Array.isArray(audit.checks) ? audit.checks.find((c) => c && /监管/.test(String(c.dim))) : null;
     if (check && (check.status === "danger" || check.status === "warn")) {
       const wording = ELDER_RISK_WORDING[check.badge] || { badge: String(check.badge), plain: String(check.detail) };

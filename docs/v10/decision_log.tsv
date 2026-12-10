@@ -113,3 +113,8 @@ ts	unit	decision	why	evidence	result
 2026-12-10T14:05:04Z	U12	Top-bar badge = Kernel temperature; news-count score relabelled '快讯多空比'	Two numbers both called temperature contradicted each other (51 vs 62 vs news 50)	auction_desk.js: badge text equals card score; no second temperature on page	kept
 2026-12-10T14:05:04Z	U12	Delete computeOfficialCnSentiment / US_FAMOUS_SENTIMENT / v340 S() instead of dating them	They were 2026-12-08/09 archives presented as today; invariant 6 forbids it	stress_test_v340 asserts they are gone; static guard bans date literals in desk + engine	kept
 2026-12-10T14:05:04Z	U12	Elder strip rebuilt from live Kernel outputs; overseas tickers spelled out in Chinese	The strip showed an archived Buffett indicator and retail-heat score; elders read zero English	elder_honesty.js: no 存档, no Latin letters, verified moves shown	kept
+2026-12-10T14:18:53Z	U11	删除 guanchao_boards_risk.js 整个文件（24 板块静态矩阵 + 重复排雷扫描），板块页改画内核 themeBoard	静态成员表不会随资金变化，且它给量化引擎打猴子补丁（VERSION、scanAllStocksRisk）	tests/unit_theme_board.js 32；tests/e2e/themes_live.js 34；stress_test_v400 199	删除 559 行；viewThemes 冷启动 12 个节点，带数据 122 个
+2026-12-10T14:18:53Z	U11	主线 = 主力净流入为正且板块在涨，按净流入排前 5；陷阱 = 炸板率≥40%（炸板≥2）/ 涨≥1% 而净流出 / 60 日拥挤度>90	三条规则都能用上游原始行当场复算，理由带数字	unit_theme_board 规则各一条断言	阈值是经验值，未做历史回测
+2026-12-10T14:18:53Z	U11	拥挤度只给两张榜上的板块和成交额前 4 的板块现算，其余在抽屉里点“算一下”	100 个板块全算要 100 次上游请求，会被限流；没算的写未核验	themes_live：6 次请求，点一下 +1	首屏请求数从 100 降到 6
+2026-12-10T14:18:53Z	U11	涨停名单来自备用源（不带行业）时，板块封板/炸板家数为 null 并写明原因	否则每个板块都会读成“封 0 · 炸 0”，是假数	unit_theme_board §6 RED→GREEN	备用源下不出炸板率陷阱
+2026-12-10T14:18:53Z	U11	也是陷阱的主线板块，结论写出实际命中的规则	截图发现拥挤陷阱被写成“等炸板率降下来”	unit_theme_board RED→GREEN	verdict 带命中规则名与数值

@@ -57,7 +57,9 @@ const toBrief = async (page) => {
       await page.evaluate((x) => window.LanShuApp.switchView(x), v);
       await page.waitForTimeout(350);
       const warm = await count(v);
-      ok(warm > cold[v] + 100, v + " renders when opened (" + cold[v] + " → " + warm + " nodes)");
+      // 板块题材页现在只画内核给的两张榜：没有板块数据时只有两个标题和一句“未核验”，所以不按节点数判
+      if (v === "viewThemes") ok(cold[v] < 30 && warm > cold[v] && (await page.$$eval("#gcThemeMain .gc-md-hd, #gcThemeTraps .gc-md-hd", (e) => e.length)) === 2, v + " draws its two lists only when opened (" + cold[v] + " → " + warm + " nodes)");
+      else ok(warm > cold[v] + 100, v + " renders when opened (" + cold[v] + " → " + warm + " nodes)");
     }
     await toBrief(page);
     // 雷达上的两只 ETF 不在股票池里，也要跟着轮询行情：隔夜传导里的「昨收」用三位小数的真实报价，不用两位的日线

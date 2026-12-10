@@ -60,8 +60,8 @@ ok(!/guardPriceFor/.test(stripComments(read("assets/swing_quant_engine.js"))), "
   const html = read("index.html");
   const at = (name) => html.indexOf("assets/" + name);
   ok(at("decision_kernel.js") > at("swing_quant_engine.js") && at("swing_quant_engine.js") > 0, "kernel loads after the engine");
-  ["plan_cadence.js", "guanchao_boards_risk.js", "terminal_ui.js", "v10_controller.js", "coach_daxiao.js", "v340_controller.js", "simple_shell.js"].forEach((f) => {
-    ok(at(f) < 0 || at(f) > at("decision_kernel.js"), f + " loads after the kernel");
+  ["plan_cadence.js", "market_desk.js", "terminal_ui.js", "v10_controller.js", "coach_daxiao.js", "v340_controller.js", "simple_shell.js"].forEach((f) => {
+    ok(at(f) > at("decision_kernel.js"), f + " loads after the kernel");
   });
   ok(/assets\/decision_kernel\.js/.test(read("scripts/build_elder_standalone.js")), "elder standalone build loads the kernel");
 }

@@ -141,14 +141,14 @@
     },
     // ---- 第四阶（5 步）----
     {
-      id: "s4_heat", stage: 4, view: "viewThemes", target: "#gcSectorHeatmapBox",
-      title: "24 个细分板块热力墙",
-      body: "按行业、概念、风格三类把市场切成 24 块，颜色表示当天涨跌，数字是资金流向。用它回答一个问题：我手里的股票今天是跟着板块走，还是自己在单独走弱。",
+      id: "s4_heat", stage: 4, view: "viewThemes", target: "#gcThemeMain",
+      title: "资金主线：只排“在涨而且钱在进”的板块",
+      body: "这里不再是写死的板块表。页面实时取全部行业板块，只留下主力净流入为正、板块本身在涨的，按净流入从大到小排前五。每个板块下面列出今天封住涨停的龙头和炸过板的票，点名字就到它的图表。60 日拥挤度没算出来之前写“未核验”。",
     },
     {
-      id: "s4_matrix", stage: 4, view: "viewThemes", target: "#v340ThemeMatrixBox",
-      title: "题材分辨：有订单的和只有名字的",
-      body: "同一个热点里，有的公司确实有相关产品和收入，有的只是名字或公告沾边。表里把两类分开标注。前一类回踩到箱体下沿可以按计划低吸，后一类不参与。",
+      id: "s4_matrix", stage: 4, view: "viewThemes", target: "#gcThemeTraps",
+      title: "陷阱：炸板多、涨而净流出、太拥挤",
+      body: "三条规则命中任意一条就进陷阱榜：炸板两家以上且炸板率过四成；板块涨了一个点以上但主力在净流出；近 60 日成交占比分位超过 90%。每条都把数字写出来。进了陷阱榜的板块，今天不在里面开新仓。想看全部板块，打开最下面可搜索的抽屉。",
     },
     {
       id: "s4_sent", stage: 4, view: "viewMacroAuction", target: "#gcTempCard",

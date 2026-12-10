@@ -12,9 +12,6 @@
           { factor: "WVMA20", op: "<=", val: 1.55 },
         ],
         sessionTrials: 1,
-        boardCategory: "all",
-        boardSelectedId: "all",
-        boardQuery: "",
         riskFilter: "all",
         riskFocusCode: "",
       },
@@ -25,7 +22,6 @@
         renderRightRailSwingPlan: L,
         renderPortfolioWorkspaceCards: x,
         renderRiskCenterView: y,
-        renderThemesAndAlertsView: w,
         renderQuantLabView: A,
         jumpToChartWithMode: F,
         init: E,
@@ -495,8 +491,8 @@
             w +
             "</div>";
         }
-        if (n && e.scanAllStocksRisk) {
-          var S = e.scanAllStocksRisk(h, v.stock_bars || {}, g),
+        if (n) {
+          var S = window.GuanChaoKernel.riskScan(h, g),
             k = S.filter(function (t) {
               return "DANGER" === t.level;
             }).length,
@@ -584,207 +580,6 @@
             "</tbody></table></div>";
         }
       }
-    }
-  }
-  function w() {
-    var t = l(),
-      n = d(),
-      s = u(),
-      p = c(),
-      v = t && t.stocks && t.stocks.length ? t.stocks : n.watchlist || [],
-      g = document.getElementById("v340HoldingActionGrid");
-    if (g) {
-      var h = [];
-      (Object.keys(s).forEach(function (t) {
-        h.push(t);
-      }),
-        ["688041", "688111"].forEach(function (t) {
-          -1 === h.indexOf(t) && h.length < 4 && h.push(t);
-        }),
-        (g.innerHTML = h
-          .map(function (t) {
-            var a = v.find(function (e) {
-              return e.code === t;
-            }) || { code: t, name: (s[t] && s[t].name) || t };
-            return b(window.GuanChaoKernel.planFor(a, s[t] || null, p[t] || null), !1);
-          })
-          .join("")));
-    }
-    var m = e.computeThemeRotationMatrix(v, n.stock_bars || {}, s, p),
-      f = m.length,
-      x = m.filter(function (t) {
-        return "industry" === t.category;
-      }).length,
-      y = m.filter(function (t) {
-        return "concept" === t.category;
-      }).length,
-      w = m.filter(function (t) {
-        return "style" === t.category;
-      }).length,
-      S = String(a.boardQuery || "")
-        .trim()
-        .toLowerCase(),
-      k = m.filter(function (t) {
-        return (
-          ("all" === a.boardCategory || t.category === a.boardCategory) &&
-          (!S ||
-            t.name.toLowerCase().indexOf(S) >= 0 ||
-            t.tag.toLowerCase().indexOf(S) >= 0 ||
-            t.members.some(function (t) {
-              return t.code.indexOf(S) >= 0 || t.name.toLowerCase().indexOf(S) >= 0;
-            }))
-        );
-      }),
-      L = document.getElementById("gcSectorHeatmapBox");
-    if (L) {
-      var T = k
-        .slice()
-        .sort(function (t, e) {
-          return e.avgPct - t.avgPct;
-        })
-        .map(function (t) {
-          var e = t.avgPct >= 0.8 ? "hot-up" : t.avgPct > 0 ? "mild-up" : t.avgPct <= -1 ? "hot-down" : "mild-down",
-            n = a.boardSelectedId === t.id ? " selected" : "",
-            s = t.leader ? t.leader.name + " " + r(t.leader.ret1, "%") : "--";
-          return (
-            '<button type="button" class="gc-heat-tile ' +
-            e +
-            n +
-            '" data-board-pick="' +
-            o(t.id) +
-            '"><div class="gc-ht-top"><span class="gc-ht-cat">' +
-            o(t.catLabel) +
-            '</span><strong class="num ' +
-            i(t.avgPct) +
-            '">' +
-            r(t.avgPct, "%") +
-            '</strong></div><div class="gc-ht-name">' +
-            o(t.name.split("（")[0]) +
-            '</div><div class="gc-ht-foot num"><span>' +
-            t.upCnt +
-            "/" +
-            t.totalCnt +
-            "红 · 低吸" +
-            t.buyableCount +
-            "</span><span>" +
-            o(s) +
-            "</span></div></button>"
-          );
-        })
-        .join("");
-      L.innerHTML =
-        '<div class="gc-board-toolbar"><div class="filter-pills"><button type="button" class="f-pill ' +
-        ("all" === a.boardCategory ? "active" : "") +
-        '" data-board-cat="all">全部板块 (' +
-        f +
-        ')</button><button type="button" class="f-pill ' +
-        ("industry" === a.boardCategory ? "active" : "") +
-        '" data-board-cat="industry">申万/东财细分行业 (' +
-        x +
-        ')</button><button type="button" class="f-pill ' +
-        ("concept" === a.boardCategory ? "active" : "") +
-        '" data-board-cat="concept">同花顺热门概念 (' +
-        y +
-        ')</button><button type="button" class="f-pill ' +
-        ("style" === a.boardCategory ? "active" : "") +
-        '" data-board-cat="style">市场风格池 (' +
-        w +
-        ")</button>" +
-        ("all" !== a.boardSelectedId ? '<button type="button" class="f-pill active" data-board-pick="all">✕ 取消单板块锁定</button>' : "") +
-        '</div><input type="text" class="input-box" id="inpBoardSearch" value="' +
-        o(a.boardQuery) +
-        '" placeholder="搜索细分板块 / 概念 / 股票名称..." style="max-width:220px;height:27px;"></div><div class="gc-heatmap-grid">' +
-        T +
-        "</div>";
-    }
-    var A = document.getElementById("v340ThemeMatrixBox");
-    if (A) {
-      var F =
-        "all" !== a.boardSelectedId
-          ? k.filter(function (t) {
-              return t.id === a.boardSelectedId;
-            })
-          : k;
-      (F.length || (F = k),
-        (A.innerHTML = F.map(function (t) {
-          var e = t.members
-              .map(function (t) {
-                var e =
-                  "buy" === t.verdictTier
-                    ? "ok"
-                    : "hold" === t.verdictTier
-                      ? "indigo"
-                      : "trim" === t.verdictTier || "warn" === t.verdictTier
-                        ? "warn"
-                        : "trap" === t.verdictTier
-                          ? "danger"
-                          : "neutral";
-                return (
-                  '<tr><td data-v340-jump="' +
-                  o(t.code) +
-                  '" style="cursor:pointer;"><strong>' +
-                  o(t.name) +
-                  '</strong> <span class="num muted">' +
-                  o(t.code) +
-                  '</span></td><td class="v330-sub-txt">' +
-                  o(t.role) +
-                  '</td><td class="r num">' +
-                  t.px.toFixed(2) +
-                  '</td><td class="r num ' +
-                  i(t.ret1) +
-                  '">' +
-                  r(t.ret1, "%") +
-                  '</td><td class="r num celadon">' +
-                  o(t.buyZone) +
-                  '</td><td class="r num ochre">' +
-                  o(t.trimZone) +
-                  '</td><td class="r num cinnabar">' +
-                  o(t.hardStop) +
-                  '</td><td><span class="v330-badge ' +
-                  e +
-                  '">' +
-                  o(t.verdictTag) +
-                  '</span></td><td class="r"><button type="button" class="tele-mini-btn" data-jump-chart-mode="kline" data-jump-code="' +
-                  o(t.code) +
-                  '">日K</button> <button type="button" class="tele-mini-btn" data-jump-chart-mode="minute" data-jump-code="' +
-                  o(t.code) +
-                  '">分时</button></td></tr>'
-                );
-              })
-              .join(""),
-            a = "buy" === t.stageTone ? "ok" : "hold" === t.stageTone ? "indigo" : "trap" === t.stageTone ? "danger" : "warn";
-          return (
-            '<div class="v330-card"><div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="v330-badge indigo">' +
-            o(t.catLabel) +
-            "</span><strong>" +
-            o(t.name) +
-            '</strong><span class="v330-badge ' +
-            a +
-            '">' +
-            o(t.boardStage) +
-            '</span></div><div class="num" style="font-size:12px;display:flex;gap:10px;align-items:center;"><span>均值 <strong class="' +
-            i(t.avgPct) +
-            '">' +
-            r(t.avgPct, "%") +
-            "</strong></span><span>红盘 <strong>" +
-            t.upCnt +
-            "/" +
-            t.totalCnt +
-            '</strong></span><span class="celadon">低吸机会 <strong>' +
-            t.buyableCount +
-            '</strong></span><a href="' +
-            o(t.sourceUrl) +
-            '" target="_blank" rel="noopener" style="color:var(--indigo);text-decoration:none;font-size:12px;">' +
-            o(t.sourceLabel) +
-            ' ↗</a></div></div><div class="v330-sub-txt" style="margin-bottom:4px;"><strong>驱动逻辑：</strong>' +
-            o(t.catalyst) +
-            '</div><div class="v330-sub-txt" style="margin-bottom:8px;"><strong>波段策略：</strong>' +
-            o(t.swingRule) +
-            '</div><div style="overflow-x:auto;"><table class="v330-table"><thead><tr><th>成分股</th><th>细分定位</th><th class="r">现价</th><th class="r">涨跌幅</th><th class="r">低吸/补仓区</th><th class="r">获利减仓区</th><th class="r">割肉止损</th><th>波段状态</th><th class="r">看图</th></tr></thead><tbody>' +
-            e +
-            "</tbody></table></div></div>"
-          );
-        }).join("")));
     }
   }
   function k() {
@@ -1369,7 +1164,7 @@
       if (
         ((t.LanShuApp.switchView = function (e) {
           (n(e),
-            "viewThemes" === e ? w() : "viewQuantLab" === e ? A() : "viewPortfolio" === e ? x() : "viewRisk" === e && y(),
+            "viewQuantLab" === e ? A() : "viewPortfolio" === e ? x() : "viewRisk" === e && y(),
             t.GuanChaoCoach && t.GuanChaoCoach.refreshPageContext && t.GuanChaoCoach.refreshPageContext());
         }),
         t.LanShuApp.setElderMode)
@@ -1386,14 +1181,10 @@
     (L(),
       "viewPortfolio" === bootView && x(),
       "viewRisk" === bootView && y(),
-      "viewThemes" === bootView && w(),
       "viewQuantLab" === bootView && A(),
       setTimeout(function () {
         t.dispatchEvent(new Event("resize"));
       }, 60),
-      document.addEventListener("input", function (t) {
-        t.target && "inpBoardSearch" === t.target.id && ((a.boardQuery = t.target.value || ""), w());
-      }),
       document.addEventListener("click", function (n) {
         {
           var s = n.target.closest("[data-jump-chart-mode]");
@@ -1408,13 +1199,6 @@
             if (u) return ((a.riskFilter = u.getAttribute("data-risk-filter") || "all"), void y());
             var p = n.target.closest("[data-risk-inspect]");
             if (p) return ((a.riskFocusCode = p.getAttribute("data-risk-inspect")), void y());
-            var v = n.target.closest("[data-board-cat]");
-            if (v) return ((a.boardCategory = v.getAttribute("data-board-cat") || "all"), (a.boardSelectedId = "all"), void w());
-            var g = n.target.closest("[data-board-pick]");
-            if (g) {
-              var h = g.getAttribute("data-board-pick") || "all";
-              return ((a.boardSelectedId = a.boardSelectedId === h ? "all" : h), void w());
-            }
             var m = n.target.closest("[data-open-view]");
             if (m && t.LanShuApp && t.LanShuApp.switchView) t.LanShuApp.switchView(m.getAttribute("data-open-view"));
             else {
@@ -1462,7 +1246,7 @@
                       var B = n.target.closest("#centerTabs .c-tab");
                       if (B) {
                         var I = B.getAttribute("data-view");
-                        "viewThemes" === I ? w() : "viewQuantLab" === I ? A() : "viewPortfolio" === I ? x() : "viewRisk" === I && y();
+                        "viewQuantLab" === I ? A() : "viewPortfolio" === I ? x() : "viewRisk" === I && y();
                       }
                     } else {
                       var _ = document.getElementById("selNewFactorName"),
@@ -1491,12 +1275,12 @@
           var e = "string" == typeof t ? t : t && t.code;
           (e && "688121" !== e && ((a.knnCode = e), (a.riskFocusCode = e)), L());
           var n = s();
-          (n && "viewThemes" === n.activeView && w(), n && "viewQuantLab" === n.activeView && A(), n && "viewPortfolio" === n.activeView && x(), n && "viewRisk" === n.activeView && y());
+          (n && "viewQuantLab" === n.activeView && A(), n && "viewPortfolio" === n.activeView && x(), n && "viewRisk" === n.activeView && y());
         }),
       setInterval(function () {
         L();
         var t = s();
-        (t && "viewThemes" === t.activeView && w(), t && "viewPortfolio" === t.activeView && x(), t && "viewRisk" === t.activeView && y());
+        (t && "viewPortfolio" === t.activeView && x(), t && "viewRisk" === t.activeView && y());
       }, 3e3));
   }
 })("undefined" != typeof window ? window : globalThis);

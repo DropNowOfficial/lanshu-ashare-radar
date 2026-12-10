@@ -132,15 +132,8 @@ async function run() {
     }
   });
 
-  // Round 4: Theme Rotation Matrix (Huawei GPU / HarmonyOS Windows Replacement / Clan Name Filter)
-  const matrix = SQ.computeThemeRotationMatrix(ds.watchlist, ds.stock_bars, { "002081": holdJtl, "000400": holdXj }, RA.STOCK_ADVISORY);
-  ok(matrix.length === 4, "4 major theme rotation baskets computed");
-  const hw = matrix.find((m) => m.id === "huawei_gpu");
-  const hm = matrix.find((m) => m.id === "harmony_xinchuang");
-  const cl = matrix.find((m) => m.id === "clan_name_theme");
-  ok(hw && hw.members.some((x) => x.code === "688041") && hw.members.some((x) => x.code === "688256"), "Huawei/GPU replacement theme tracks 688041 & 688256");
-  ok(hm && hm.members.find((x) => x.code === "688111").verdictTier === "buy" && hm.members.find((x) => x.code === "603232").verdictTier === "trap", "Harmony/Windows replacement distinguishes 688111 dip-buy from 603232 +55% bias trap");
-  ok(cl && cl.members.find((x) => x.code === "603366").verdictTier === "trap" && cl.members.find((x) => x.code === "002078").verdictTier !== "trap", "Clan theme distinguishes regulatory-warned 603366 from fundamental 002078");
+  // Round 4: 写死的题材矩阵已删除；板块主线 / 陷阱由内核 themeBoard 用实时榜单算（unit_theme_board.js）。
+  ok(!SQ.computeThemeRotationMatrix && !SQ.THEME_DEFINITIONS, "static theme rotation matrix is gone from the quant engine");
 
   // Round 5: 写死的 2026-12-08/09 情绪存档已删除；全站唯一的盘面温度由内核实时算（unit_auction_desk.js / unit_market_page.js）。
   ok(!SQ.computeOfficialCnSentiment && !SQ.US_FAMOUS_SENTIMENT && !SQ.OFFICIAL_CN_EXCHANGE_INPUTS, "frozen sentiment archives are gone from the quant engine");

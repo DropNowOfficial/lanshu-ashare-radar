@@ -120,7 +120,7 @@
 <button type="button" class="c-tab" data-view="viewPortfolio">我的持仓 <span class="tab-pill num" id="portTabCount">2</span></button>
 <button type="button" class="c-tab" data-view="viewV10">账户与双舱</button>
 <button type="button" class="c-tab" data-view="viewRisk">风险排雷</button>
-<button type="button" class="c-tab" data-view="viewThemes">板块题材 <span class="tab-pill num">24</span></button>
+<button type="button" class="c-tab" data-view="viewThemes">板块题材</button>
 <button type="button" class="c-tab" data-view="viewMacroAuction">外盘与情绪</button>
 <button type="button" class="c-tab" data-view="viewQuantLab">量化因子</button>
 <button type="button" class="c-tab" data-view="viewNews">快讯研判 <span class="tab-pill num" id="newsTabCount" style="display:none;">LIVE</span></button>
@@ -364,31 +364,14 @@
 </div>
 </div>
 <div class="view-panel" id="viewThemes">
-<div class="v340-scroll-pane">
-<div class="gc-editorial-header gc-banner-surface">
-<img data-gc-art="compass" alt="板块罗盘" class="gc-spot-art">
-<div class="gc-ed-copy">
-<div class="gc-ed-eyebrow">SECTOR &amp; CONCEPT TAXONOMY · 对标东方财富 / 同花顺三级分类</div>
-<h2 class="gc-ed-title">行业细分(10) × 热门概念(10) × 市场风格(4) 波段轮动矩阵</h2>
-<p class="gc-ed-desc">先从热力墙识别资金回流与处于「低吸窗口」的细分方向，再按统一 20 日箱体低吸带与整手止盈规则筛选板块内核心标的，不追高乖离连板妖股。</p>
-</div>
-<img data-gc-art="banner" alt="观潮潮汐通道" class="gc-banner-art-bg">
-</div>
-<div class="v330-card">
-<div class="v330-card-hd">
-<span>24 大细分板块实时涨跌与波段阶段热力墙（点击任一板块砖块可单独锁定查看成分股）</span>
-<span class="v330-badge indigo">东财 / 同花顺多维映射</span>
-</div>
-<div id="gcSectorHeatmapBox"></div>
-</div>
-<div class="v330-card">
-<div class="v330-card-hd" style="flex-wrap:wrap;gap:8px;">
-<span>持仓与国产替代焦点股整手点位速览</span>
-<span class="v330-badge ok">20日有效箱体 + ATR14 统一口径</span>
-</div>
-<div class="v340-holding-grid" id="v340HoldingActionGrid"></div>
-</div>
-<div id="v340ThemeMatrixBox" style="display:flex;flex-direction:column;gap:13px;"></div>
+<div class="gc-md" id="gcThemes" aria-label="板块题材：资金主线与陷阱">
+<p class="gc-md-asof num" id="gcThemeStamp"></p>
+<section class="gc-md-card" id="gcThemeMain" aria-label="资金主线前五"></section>
+<section class="gc-md-card" id="gcThemeTraps" aria-label="拥挤与炸板陷阱前三"></section>
+<details class="gc-md-card gc-md-fold" id="gcThemeAll"><summary>全部板块（可搜索，行业 / 概念）</summary>
+<div class="gc-md-add"><input type="search" id="gcThemeSearch" class="gc-md-in" placeholder="输入板块名，例如 半导体" autocomplete="off" aria-label="搜索板块"><span class="gc-md-seg"><button type="button" class="gc-md-mini on" data-theme-kind="industry">行业</button><button type="button" class="gc-md-mini" data-theme-kind="concept">概念</button></span></div>
+<div id="gcThemeTable"></div>
+</details>
 </div>
 </div>
 <div class="view-panel" id="viewMacroAuction">
@@ -811,7 +794,6 @@
 <script src="assets/decision_kernel.js"></script>
 <script src="assets/plan_cadence.js"></script>
 <script src="assets/market_desk.js"></script>
-<script src="assets/guanchao_boards_risk.js"></script>
 <script src="assets/chart_pipeline.js"></script>
 <script src="assets/terminal_ui.js"></script>
 <script src="assets/account_risk_os.js"></script>

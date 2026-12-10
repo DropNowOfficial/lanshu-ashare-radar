@@ -348,7 +348,7 @@ async function run() {
   engineCtx.globalThis = engineCtx.window;
   engineCtx.window.document = engineCtx.document;
   vm.createContext(engineCtx);
-  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/regime_advisor.js", "assets/swing_quant_engine.js", "assets/decision_kernel.js", "assets/guanchao_boards_risk.js"].forEach((rel) => {
+  ["data/radar_meta_a.js", "data/radar_meta_b.js", "data/radar_bars_1.js", "data/radar_bars_2.js", "data/radar_bars_3.js", "data/radar_bars_4.js", "data/radar_v340_a.js", "data/radar_v340_b.js", "data/radar_v340_c.js", "assets/regime_advisor.js", "assets/swing_quant_engine.js", "assets/decision_kernel.js"].forEach((rel) => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), engineCtx);
   });
   const SQ = engineCtx.window.SwingQuantEngine;
@@ -533,7 +533,7 @@ async function run() {
     eq(h.chips[0].plain, reg.elderPlain, `${code} chip text is the ledger's elder wording`);
     ok(risky.html.indexOf(reg.regBadge.replace(/&/g, "&amp;")) > 0, `${code} chip is rendered in its card`);
   });
-  const auditOf = (code) => SQ.computeStockRiskAudit(ds.watchlist.find((w) => w.code === code), ds.stock_bars[code] || [], RA.STOCK_ADVISORY[code]).checks.find((c) => /监管/.test(c.dim));
+  const auditOf = (code) => engineCtx.window.GuanChaoKernel.riskFor(ds.watchlist.find((w) => w.code === code), RA.STOCK_ADVISORY[code] || null).checks.find((c) => /监管/.test(c.dim));
   ["688121", "603366"].forEach((code) => {
     const chk = auditOf(code);
     const h = rh.find((x) => x.code === code);

@@ -721,149 +721,6 @@
     };
   }
 
-  // ==================== 四、A股板块与题材主线 × 波段低吸共振雷达 ====================
-  var THEME_DEFINITIONS = [
-    {
-      id: 'huawei_gpu',
-      name: '华为昇腾 / 国产 GPU 显卡与算力芯片替代',
-      tag: '硬科技国产替代',
-      catalyst: '12月海光新一代高端GPU“深算四号(DCU-4G)”与中科曙光国产GPU超节点预热 + 12-12北京昇腾开源软件大会 + DeepSeek开源昇腾算子 + 澜起Q4互连芯片在手订单25~27.9亿',
-      swingRule: '算力高标日内波动极大：严禁在 Bias20>15% 脉冲日追涨，只做回踩 MA20 箱体下沿且无毛利下调硬伤的容量龙头。',
-      sourceLabel: '科创板日报 / 东方财富核实',
-      sourceUrl: 'https://finance.eastmoney.com/a/202612083949907660.html',
-      members: [
-        { code: '688041', role: '国产x86 CPU + 深算四号GPU双核心' },
-        { code: '688256', role: '思元系列云端AI训推芯片龙头' },
-        { code: '603019', role: '国产全新GPU超节点AI服务器龙头' },
-        { code: '688008', role: 'DDR5/PCIe6互连芯片全球市占第一' },
-        { code: '688981', role: '国产先进/成熟晶圆代工底座(留意Q4毛利指引)' },
-        { code: '002261', role: '华为鲲鹏+昇腾服务器合作商(高位巨震防派发)' }
-      ]
-    },
-    {
-      id: 'harmony_xinchuang',
-      name: '鸿蒙 PC (破百万台) / 国产软件替代 Windows',
-      tag: '信创软件替代',
-      catalyst: '华为鸿蒙电脑累计发货破100万台、商用台式机擎云HM650发布（应用破2.1万款）+ WPS 365政企信创收入增34% + 银河麒麟桌面OS迁移 + 后量子密码迁移标准推进',
-      swingRule: '区分“真政企信创收入龙头（金山办公回踩MA20低乖离）”与“借抗量子概念6天5板、换手35%的高乖离游资票（格尔软件）”。',
-      sourceLabel: '财联社 / 鸿蒙办公产业峰会',
-      sourceUrl: 'https://www.cls.cn/detail/2544347',
-      members: [
-        { code: '688111', role: '原生鸿蒙PC生产力核心 · WPS 365增34%' },
-        { code: '600536', role: '控股麒麟软件 · 银河麒麟替代Windows主力' },
-        { code: '002230', role: '全国产昇腾算力星火大模型 + 信创终端' },
-        { code: '603232', role: '信创PKI密码安全（+55%超高乖离警示）' }
-      ]
-    },
-    {
-      id: 'clan_name_theme',
-      name: '“字辈 / 高辨识度”抱团题材（阳字辈 · 金字辈 · 东方系）',
-      tag: '波段过滤不盲禁',
-      catalyst: 'A股缩量轮动期常炒名字辨识度（如“羊/阳”同音单日占涨停21%、“东方系”连板）；但上交所已对无业绩纯炒名的日出东方、大东方下发监管工作函',
-      swingRule: '不搞一刀切禁买：凡收到监管函、高管减持或亏损破位妖股（日出东方、九阳股份）一律拉黑；但名字带“阳/金”且有真现金流、正好回踩波段支撑位的绩优股（太阳纸业、金螳螂企稳后）完全可按波段条件做！',
-      sourceLabel: '中新经纬·上交所监管工作函复盘',
-      sourceUrl: 'https://wap.eastmoney.com/a/202611123929896074.html',
-      members: [
-        { code: '002078', role: '【阳字辈·绩优】造纸龙头 PE低+有分红，按箱体低吸' },
-        { code: '300274', role: '【阳字辈·光储】逆变器龙头，盯回踩企稳不抄急跌' },
-        { code: '002081', role: '【金字辈·持仓】公装龙头，冲高回落守4.39下沿观察' },
-        { code: '601899', role: '【金字辈·资源】铜金资源龙头，沿通道波段跟踪' },
-        { code: '002242', role: '【阳字辈·破位】放量长阴跌破MA20护城河，回避' },
-        { code: '603366', role: '【东方系·监管函】上交所监管工作函+减持期，严禁接刀' }
-      ]
-    },
-    {
-      id: 'grid_dividend_core',
-      name: '特高压电网 / 传统工业修复 / 央企高股息底盘',
-      tag: '震荡市高胜率主线',
-      catalyst: '12-07政治局稳市定调 + 社保基金权益上限40% + 特高压主干网招标高景气与通用自动化订单回暖（震荡缩量市抗跌压舱石）',
-      swingRule: '最贴合“低买高卖箱体波段”的稳健池：回踩 MA20 大胆低吸，冲高至波段上沿（如许继电气 26.55~26.85）分批减 3 成做差价。',
-      sourceLabel: '澎湃新闻 / 国金12月策略',
-      sourceUrl: 'https://www.thepaper.cn/newsDetail_forward_34660387',
-      members: [
-        { code: '000400', role: '【持仓底仓】特高压核心，26.55~26.85上沿分批减3成' },
-        { code: '300124', role: '工控自动化龙头，订单扎实符合波段低乖离' },
-        { code: '601088', role: '煤炭高股息压舱石，缩量市资金回流首选' },
-        { code: '600031', role: '工程机械出海修复，站稳均线波段向上' },
-        { code: '601857', role: '石油央企高分红领涨风向标' }
-      ]
-    }
-  ];
-
-  function computeThemeRotationMatrix(stocksList, stockBarsMap, holdingsMap, advisoryMap) {
-    var sMap = {};
-    (stocksList || []).forEach(function (s) { sMap[s.code] = s; });
-
-    return THEME_DEFINITIONS.map(function (th) {
-      var sumPct = 0, upCnt = 0, cnt = 0;
-      var buyableCount = 0, trapCount = 0;
-      var enrichedMembers = th.members.map(function (m) {
-        var st = sMap[m.code] || { code: m.code, name: m.code, px: 0, ret1: 0 };
-        var bars = (stockBarsMap && stockBarsMap[m.code]) || [];
-        var hold = holdingsMap ? holdingsMap[m.code] : null;
-        var adv = advisoryMap ? advisoryMap[m.code] : null;
-        var plan = computeUnifiedSwingPlan(st, bars, hold, adv);
-        if (Number.isFinite(plan.ret1)) {
-          sumPct += plan.ret1;
-          if (plan.ret1 > 0) upCnt++;
-          cnt++;
-        }
-        var verdictTier = 'watch';
-        var verdictTag = '通道观察·等低吸';
-        if (plan.state === 'DIP_BUY') {
-          verdictTier = 'buy';
-          verdictTag = '题材×波段低吸可做';
-          buyableCount++;
-        } else if (plan.state === 'CHANNEL_HOLD') {
-          verdictTier = 'hold';
-          verdictTag = '波段持仓·盯上沿减仓';
-        } else if (plan.state === 'UPPER_TRIM') {
-          verdictTier = 'trim';
-          verdictTag = '触及上沿·只减不追';
-        } else if (plan.state === 'ROLLOVER_DEFENSE') {
-          verdictTier = 'warn';
-          verdictTag = '冲高回落·守下沿不补';
-        } else if (plan.state === 'VETO_TRAP' || plan.state === 'STOP_BREACH') {
-          verdictTier = 'trap';
-          verdictTag = '高危/破位·避坑禁买';
-          trapCount++;
-        } else if (plan.state === 'CHANNEL_HOLD_WARN') {
-          verdictTier = 'warn';
-          verdictTag = '基本面背离·降级观察';
-        }
-        return {
-          code: m.code,
-          name: st.name || m.code,
-          role: m.role,
-          px: plan.px,
-          ret1: plan.ret1,
-          buyZone: plan.buyLow.toFixed(2) + '~' + plan.buyHigh.toFixed(2),
-          trimZone: plan.trimLow.toFixed(2) + '~' + plan.trimHigh.toFixed(2),
-          hardStop: plan.hardStop.toFixed(2),
-          verdictTier: verdictTier,
-          verdictTag: verdictTag,
-          plan: plan
-        };
-      });
-
-      var avgPct = cnt > 0 ? round2(sumPct / cnt) : 0;
-      return {
-        id: th.id,
-        name: th.name,
-        tag: th.tag,
-        catalyst: th.catalyst,
-        swingRule: th.swingRule,
-        sourceLabel: th.sourceLabel,
-        sourceUrl: th.sourceUrl,
-        avgPct: avgPct,
-        upCnt: upCnt,
-        totalCnt: cnt,
-        buyableCount: buyableCount,
-        trapCount: trapCount,
-        members: enrichedMembers
-      };
-    });
-  }
 
   // ==================== 五、历史相似 K 线匹配引擎 (Causal Z-Score K-NN) + 三道防过拟合红绿灯 ====================
   function getLimitPct(code, name) {
@@ -1301,16 +1158,14 @@
   }
 
   global.SwingQuantEngine = {
-    VERSION: '3.4.0',
+    VERSION: '4.1.0',
     GITHUB_FACTOR_DEFS: GITHUB_FACTOR_DEFS,
-    THEME_DEFINITIONS: THEME_DEFINITIONS,
     FACTOR_COMBO_PRESETS: FACTOR_COMBO_PRESETS,
     computeStockFactors: computeStockFactors,
     computeFactorsAt: computeFactorsAt,
     computeUnifiedSwingPlan: computeUnifiedSwingPlan,
     setPlanProfile: setPlanProfile,
     getPlanProfile: getPlanProfile,
-    computeThemeRotationMatrix: computeThemeRotationMatrix,
     matchHistoricalAnalogs: matchHistoricalAnalogs,
     scanCustomFactorCombo: scanCustomFactorCombo,
     evaluateOverfittingGates: evaluateOverfittingGates

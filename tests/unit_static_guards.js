@@ -121,4 +121,20 @@ for (const f of shipped) {
   ok(/temperatureNow\(\)/.test(desk) && !/tempScore/.test(desk), "the top-bar badge and the desk read the one Kernel temperature");
   ok(!/tempScore/.test(read("assets/terminal_ui.js").slice(read("assets/terminal_ui.js").indexOf("function S(e)"), read("assets/terminal_ui.js").indexOf("function b(e)"))), "the top-bar badge no longer shows the news-count score as a temperature");
 }
+// U11 · 板块题材：写死的 24 板块矩阵和重复的排雷扫描器已删除，页面只画内核 themeBoard 的输出
+{
+  ok(!fs.existsSync(path.join(root, "assets/guanchao_boards_risk.js")), "guanchao_boards_risk.js (static 24-board matrix) is gone");
+  const html = read("index.html");
+  ok(!/guanchao_boards_risk/.test(html), "index.html no longer loads the static board file");
+  const view = html.slice(html.indexOf('id="viewThemes"'), html.indexOf('id="viewMacroAuction"'));
+  ok(view.length > 200 && /id="gcThemeMain"/.test(view) && /id="gcThemeTraps"/.test(view) && /id="gcThemeAll"/.test(view), "the themes view is the live skeleton (mainlines, traps, drawer)");
+  ok(!/\b[0368]\d{5}\b/.test(view) && !/20\d\d-\d\d-\d\d/.test(view), "the themes skeleton carries no stock code and no date");
+  const v340 = read("assets/v340_controller.js");
+  ok(!/data-board-cat|data-board-pick|boardCategory|renderThemesAndAlertsView/.test(v340), "the v340 static board renderer is gone");
+  const sq = read("assets/swing_quant_engine.js");
+  ok(!/THEME_DEFINITIONS|computeThemeRotationMatrix|scanAllStocksRisk/.test(sq), "the quant engine carries no static theme table or duplicate risk scanner");
+  const desk = read("assets/market_desk.js");
+  const themes = desk.slice(desk.indexOf("var th = "));
+  ok(themes.length > 2000 && /core\.themeBoard\(/.test(themes) && !/\b[0368]\d{5}\b/.test(themes) && !/BK\d{4}/.test(themes), "the themes renderer draws Kernel output only: no stock code, no board code literal");
+}
 console.log("=== STATIC GUARD SUITE PASSED: " + n + " assertions ===");

@@ -525,5 +525,179 @@
     }, 1000);
   }
 
-  root.GuanChaoMarketDesk = { render: render, badge: badge, renderElder: renderElder, tapeRows: tapeRows };
+  /* ---------------- 板块题材：主线前五、陷阱前三、全部板块抽屉 ---------------- */
+  var th = { built: false, crowd: {}, kind: "industry", concept: null, conceptErr: "", conceptBusy: false, q: "" };
+  function yi(v) {
+    return isNum(v) ? (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + " 亿" : "未核验";
+  }
+  function crowdLoad(code, name) {
+    var k = K(),
+      V = root.GuanChaoV10 && root.GuanChaoV10.core;
+    var base = k && k.apiBase();
+    if (!base || !V || th.crowd[code]) return;
+    th.crowd[code] = { pct: null, text: "拥挤度正在算", busy: true };
+    root
+      .fetch(base + "/api/boards/crowding?code=" + encodeURIComponent(code) + "&name=" + encodeURIComponent(name || ""))
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j || !j.ok) throw new Error((j && j.error) || "unknown");
+        th.crowd[code] = V.crowdingLabel(j, Date.now());
+      })
+      .catch(function (e) {
+        th.crowd[code] = V.crowdingError(e);
+      })
+      .then(renderThemes);
+  }
+  function crowdMap() {
+    var out = {};
+    Object.keys(th.crowd).forEach(function (c) {
+      out[c] = { pct: th.crowd[c].pct, text: String(th.crowd[c].text || "").replace(/--/g, "未核验") };
+    });
+    return out;
+  }
+  function tickers(list, kind) {
+    return list
+      .map(function (x) {
+        return jump(x.code, x.name) + (kind === "sealed" ? (x.streak > 1 ? '<span class="gc-md-chip">' + x.streak + " 连板</span>" : "") : '<span class="gc-md-chip">炸 ' + x.breakCount + " 次</span>");
+      })
+      .join("");
+  }
+  function themeCard(r, k, isTrap) {
+    var lead = r.sealed[0];
+    if (lead && !isTrap) k.loadCatalysts(lead.code);
+    return (
+      '<article class="gc-th' + (isTrap ? " trap" : r.alsoTrap ? " warn" : "") + '" data-theme-code="' + esc(r.code) + '">' +
+      '<header><b>' + (isTrap ? "" : r.rank + " · ") + esc(r.name) + '</b><span class="num ' + tone(r.pct) + '">' + pct(r.pct) + '</span><span class="num ' + tone(r.netInflowYi) + '">净流入 ' + yi(r.netInflowYi) + '</span><span class="gc-md-chip' + (r.crowdPct !== null && r.crowdPct > 90 ? " hot" : "") + '">' + esc(r.crowdPct !== null ? "60 日拥挤度 " + r.crowdPct + "%" : r.crowdText) + "</span>" +
+      (r.ztCount !== null ? '<span class="num">封 ' + r.ztCount + " · 炸 " + r.zbCount + "</span>" : "") + "</header>" +
+      (isTrap ? '<ul class="gc-th-why">' + r.reasons.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>" : "") +
+      "<p>" + esc(r.verdict) + "</p>" +
+      (r.sealed.length ? '<div class="gc-th-row"><span>封住的</span>' + tickers(r.sealed, "sealed") + "</div>" : "") +
+      (r.broken.length ? '<div class="gc-th-row"><span>炸过板的</span>' + tickers(r.broken, "broken") + "</div>" : "") +
+      (r.boardNote ? '<p class="gc-md-note">' + esc(r.boardNote) + "</p>" : "") +
+      (lead && !isTrap ? '<div class="gc-th-row"><span>' + esc(lead.name) + " 最新快讯</span>" + headline(lead.code, k) + "</div>" : "") +
+      "</article>"
+    );
+  }
+  function conceptLoad() {
+    var k = K();
+    var base = k && k.apiBase();
+    if (!base || th.conceptBusy || th.concept) return;
+    th.conceptBusy = true;
+    root
+      .fetch(base + "/api/boards?kind=concept")
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (j) {
+        th.conceptBusy = false;
+        if (j && j.ok) th.concept = j;
+        else th.conceptErr = "概念板块未核验：上游没有返回数据（" + String((j && j.error) || "unknown") + "）。";
+        renderThemes();
+      })
+      .catch(function () {
+        th.conceptBusy = false;
+        th.conceptErr = "概念板块未核验：本站接口没有连上。";
+        renderThemes();
+      });
+  }
+  function renderThemeTable(m) {
+    var el = $("gcThemeTable"),
+      fold = $("gcThemeAll");
+    if (!el || !fold || !fold.open) return;
+    if (th.kind === "concept") conceptLoad();
+    var src = th.kind === "concept" ? th.concept : m.boards;
+    var err = th.kind === "concept" ? th.conceptErr : m.boardsErr;
+    if (!src || !Array.isArray(src.items)) return void (el.innerHTML = '<p class="gc-md-empty">' + esc(err ? (th.kind === "concept" ? err : "板块行情未核验：" + err) : "正在取板块行情。") + "</p>");
+    var q = th.q.trim();
+    var rows = src.items.filter(function (x) {
+      return x && x.name && (!q || String(x.name).indexOf(q) >= 0);
+    });
+    el.innerHTML =
+      '<p class="gc-md-asof num">' + rows.length + " / " + src.items.length + " 个板块 · " + esc(src.flowLabel || "主力净流入") + " · 快照 " + esc(bjStamp(src.asOf) || "未核验") + (src.stale ? " · 上游不可用，这是上一次真实取到的数" : "") + "</p>" +
+      (rows.length
+        ? '<div class="gc-md-scroll"><table class="gc-md-table"><thead><tr><th>板块</th><th>涨跌</th><th>净流入</th><th>成交额</th><th>60 日拥挤度</th></tr></thead><tbody>' +
+          rows
+            .map(function (x) {
+              var c = th.crowd[x.code];
+              return (
+                '<tr><th scope="row">' + esc(x.name) + '</th><td class="num ' + tone(x.pct) + '">' + pct(x.pct) + '</td><td class="num ' + tone(x.netInflow) + '">' + (isNum(x.netInflow) ? yi(x.netInflow / 1e8) : "未核验") + '</td><td class="num">' + (isNum(x.amount) ? (x.amount / 1e8).toFixed(0) + " 亿" : "未核验") + "</td><td>" +
+                (c ? esc(String(c.text).replace(/--/g, "未核验")) : '<button type="button" class="gc-md-mini" data-theme-crowd="' + esc(x.code) + '" data-theme-name="' + esc(x.name) + '">算一下</button>') +
+                "</td></tr>"
+              );
+            })
+            .join("") +
+          "</tbody></table></div>"
+        : '<p class="gc-md-note">没有名字里带“' + esc(q) + "”的板块。</p>");
+  }
+  function renderThemes() {
+    var host = $("gcThemes"),
+      k = K();
+    if (!host || !k) return;
+    if (!th.built) {
+      th.built = true;
+      host.addEventListener("input", function (ev) {
+        if (ev.target && ev.target.id === "gcThemeSearch") {
+          th.q = ev.target.value || "";
+          renderThemeTable(K().marketNow());
+        }
+      });
+      host.addEventListener("click", function (ev) {
+        var kind = ev.target.closest("[data-theme-kind]");
+        if (kind) {
+          th.kind = kind.getAttribute("data-theme-kind");
+          host.querySelectorAll("[data-theme-kind]").forEach(function (b) {
+            b.classList.toggle("on", b === kind);
+          });
+          return renderThemeTable(K().marketNow());
+        }
+        var cr = ev.target.closest("[data-theme-crowd]");
+        if (cr) return crowdLoad(cr.getAttribute("data-theme-crowd"), cr.getAttribute("data-theme-name"));
+        if (ev.target.closest("[data-theme-refresh]")) {
+          th.concept = null;
+          K().loadMarket(true);
+        }
+      });
+      var fold = $("gcThemeAll");
+      fold && fold.addEventListener("toggle", function () { renderThemeTable(K().marketNow()); });
+    }
+    k.loadMarket();
+    var m = k.marketNow();
+    var b = m.boards;
+    var t = k.core.themeBoard({ boards: b ? b.items : null, flowLabel: b ? b.flowLabel : "", pulse: m.pulse, crowding: crowdMap(), asOf: b ? b.asOf : null, source: b ? b.source : null });
+    var stampEl = $("gcThemeStamp"),
+      main = $("gcThemeMain"),
+      traps = $("gcThemeTraps");
+    if (stampEl)
+      stampEl.innerHTML =
+        (b ? "板块快照 " + esc(bjStamp(b.asOf) || "未核验") + " 北京时间 · 来源：" + esc(b.source === "sina_moneyflow" ? "新浪财经板块资金流" : "东方财富板块行情") + (b.stale ? " · 上游不可用，这是上一次真实取到的数" : "") : "板块行情未核验") +
+        (m.pulse ? " · 涨停炸板名单 " + esc(bjTime(m.pulse.asOf)) : " · 涨停炸板名单未核验") +
+        ' <button type="button" class="gc-md-mini" data-theme-refresh>刷新</button>';
+    if (t.status !== "OK") {
+      var why = m.boardsBusy && !b ? "正在取板块行情。" : "未核验：" + (t.note || m.boardsErr || "板块行情没有取到。") + (m.boardsErr && b ? "" : m.boardsErr ? " " + m.boardsErr : "");
+      if (main) main.innerHTML = '<div class="gc-md-hd"><h3>资金主线 · 前 5</h3></div><p class="gc-md-empty">' + esc(why) + "</p>";
+      if (traps) traps.innerHTML = '<div class="gc-md-hd"><h3>拥挤与炸板陷阱 · 前 3</h3></div><p class="gc-md-empty">' + esc(why) + "</p>";
+      return renderThemeTable(m);
+    }
+    t.mainlines.concat(t.traps).forEach(function (r) {
+      crowdLoad(r.code, r.name);
+    });
+    b.items
+      .filter(function (x) { return isNum(x.amount); })
+      .sort(function (p, q) { return q.amount - p.amount; })
+      .slice(0, 4)
+      .forEach(function (x) { crowdLoad(x.code, x.name); });
+    if (main)
+      main.innerHTML =
+        '<div class="gc-md-hd"><h3>资金主线 · 前 5</h3><span class="gc-md-sub">' + esc(t.flowLabel) + "为正、板块在涨，按净流入排</span></div>" +
+        (t.mainlines.length ? '<div class="gc-th-list">' + t.mainlines.map(function (r) { return themeCard(r, k, false); }).join("") + "</div>" : '<p class="gc-md-empty">' + esc(t.note) + "</p>");
+    if (traps)
+      traps.innerHTML =
+        '<div class="gc-md-hd"><h3>拥挤与炸板陷阱 · 前 3</h3><span class="gc-md-sub">炸板率 ≥ 40%、涨而净流出、拥挤度 &gt; 90%，命中任意一条</span></div>' +
+        (t.traps.length ? '<div class="gc-th-list">' + t.traps.map(function (r) { return themeCard(r, k, true); }).join("") + "</div>" : '<p class="gc-md-empty">' + esc(t.trapNote) + "</p>");
+    renderThemeTable(m);
+  }
+
+  root.GuanChaoMarketDesk = { render: render, badge: badge, renderElder: renderElder, renderThemes: renderThemes, tapeRows: tapeRows };
 })(typeof window !== "undefined" ? window : globalThis);

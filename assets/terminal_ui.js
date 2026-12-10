@@ -2410,6 +2410,7 @@
       (!liveTickOnly || "viewChart" === s.activeView) && B(e),
       "viewNews" === s.activeView && E(e),
       "viewMacroAuction" === s.activeView && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.render(),
+      "viewThemes" === s.activeView && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderThemes(),
       (function (e) {
         const tbody = document.getElementById("portfolioTableBody"),
           simBox = document.getElementById("simTradeDrawer"),
@@ -2996,7 +2997,8 @@
       "viewNews" === e && E(x()),
       "viewScreener" === e && C(x()),
       "viewChart" === e && requestAnimationFrame(() => B(x())),
-      "viewMacroAuction" === e && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.render());
+      "viewMacroAuction" === e && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.render(),
+      "viewThemes" === e && window.GuanChaoMarketDesk && window.GuanChaoMarketDesk.renderThemes());
   }
   function z(e) {
     (e && resetShock(),
