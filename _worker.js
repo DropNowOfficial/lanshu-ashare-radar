@@ -5835,6 +5835,8 @@ const GuanChaoSymbols = (function () {
       name: st.strategy.name,
       strategy: st.strategy,
       capital: capital,
+      // 叠加大盘 MA20 与缩量阳线确认：默认开。只有明确传 false 才关；没有这个字段的旧槽位按关处理（保留原来的因子直买口径）
+      confirmRightSide: req.confirmRightSide !== false,
       createdAt: new Date(nowMs).toISOString(),
       startDate: null,
       lastSettled: null,
@@ -5943,7 +5945,9 @@ const GuanChaoSymbols = (function () {
     });
   }
   function buildBuyOrders(slot, D, ctx, deps, room, nowMs) {
-    var notes = { stale: 0, suspended: 0, short: 0, cross: 0, noZone: 0, tooFar: 0, noLot: 0, star: 0, picked: 0 };
+    var notes = { stale: 0, suspended: 0, short: 0, cross: 0, noZone: 0, unconfirmed: 0, tooFar: 0, noLot: 0, star: 0, picked: 0 };
+    var strict = slot.confirmRightSide === true;
+    var mktBars = strict && ctx.mkt && Array.isArray(ctx.mkt.bars) ? barsUpTo(ctx.mkt.bars, D) : null;
     var held = {};
     slot.positions.forEach(function (p) {
       held[p.code] = true;
@@ -5959,9 +5963,11 @@ const GuanChaoSymbols = (function () {
     picks.forEach(function (r) {
       if (isStar(r.code) && !ctx.star688) return void notes.star++;
       var close = Number(r.bars[r.bars.length - 1].c);
-      var dec = deps.kernel.decide({ code: r.code, name: r.name, bars: r.bars, nowMs: closeMs(D) + 60000, quote: { px: close } }, { engine: deps.engine });
+      var dec = deps.kernel.decide({ code: r.code, name: r.name, bars: r.bars, marketBars: mktBars, nowMs: closeMs(D) + 60000, quote: { px: close } }, { engine: deps.engine });
       var L = dec && dec.status === "OK" ? dec.levels : null;
       if (!L || !(L.stop > 0) || !(L.buyHigh > 0) || dec.zone === "STOP_BREACH" || dec.zone === "VETO_TRAP" || !(close > L.stop) || close > L.buyHigh) return void notes.noZone++;
+      // 开关打开：图表上写「回踩观察 · 不买」的日子，模拟盘也不买——只有内核亮了 DIP_BUY 才生成买单
+      if (strict && dec.zone !== "DIP_BUY") return void notes.unconfirmed++;
       var distPct = ((close - L.stop) / close) * 100;
       if (distPct > LIMITS.STOP_MAX_PCT) return void notes.tooFar++;
       var riskYuan = (slot.capital * LIMITS.RISK_PCT) / 100;
@@ -5987,7 +5993,7 @@ const GuanChaoSymbols = (function () {
         stop: c.stop,
         buyHigh: c.buyHigh,
         trim: c.trim,
-        reason: c.row.why + "；" + D.slice(5) + " 收盘 " + fmt(c.close, c.decimals) + " 在买入区上沿 " + fmt(c.buyHigh, c.decimals) + " 以内，止损 " + fmt(c.stop, c.decimals) + "（距离 " + fmt(c.distPct, 1) + "%，不超过 7%）；按单笔风险 1% 算出 " + c.shares + " 股。",
+        reason: c.row.why + (strict ? "；内核已确认（缩量阳线、大盘不逆风）" : "") + "；" + D.slice(5) + " 收盘 " + fmt(c.close, c.decimals) + " 在买入区上沿 " + fmt(c.buyHigh, c.decimals) + " 以内，止损 " + fmt(c.stop, c.decimals) + "（距离 " + fmt(c.distPct, 1) + "%，不超过 7%）；按单笔风险 1% 算出 " + c.shares + " 股。",
       };
     });
     return { orders: orders, notes: notes };
@@ -6244,11 +6250,12 @@ const GuanChaoSymbols = (function () {
         return u.code;
       }),
       capital: slot.capital,
+      confirmRightSide: slot.confirmRightSide === true,
       timing: { signal: "T 日 15:00 收盘后，用已收盘的前复权日线算信号", order: "委托在 T+1 日 09:15 之前锁定，锁定后不改", fill: "T+1 日开盘价成交；开盘价高于买入区上沿或不高于止损线则不买", tPlus1: true },
       sizing: { boardLot: LIMITS.LOT, starBoardMinLot: LIMITS.STAR_MIN_LOT, riskPerTradePctOfCapital: LIMITS.RISK_PCT, maxStopDistancePct: LIMITS.STOP_MAX_PCT, positionCapPctOfCapital: LIMITS.POS_CAP_PCT, maxPositions: LIMITS.MAX_POS, formula: "股数 = 向下取整到 100 股( min( 本金 × 1% ÷ (信号日收盘 − 止损), 本金 × 30% ÷ 信号日收盘 ) )" },
       entry: {
         select: st.rules ? "全部条件同时满足" : "股票池横截面按读数排序，只取前 " + LIMITS.TOP_SHARE * 100 + "%（至少 " + LIMITS.MIN_CROSS + " 只有效读数才出信号）",
-        filter: ["信号日收盘价高于内核硬止损、且不高于内核买入区上沿", "止损距离不超过 " + LIMITS.STOP_MAX_PCT + "%", "科创板 688 需要账户权限", "ST、停牌、已收盘日线不足 " + LIMITS.MIN_BARS + " 根的不买"],
+        filter: (slot.confirmRightSide === true ? ["信号日内核状态为 DIP_BUY：已收盘日线满 50 根、当天是缩量阳线（量不高于前 20 日均量、收盘高于开盘且不低于昨收）、上证指数收盘不在自己的 20 日均线下方"] : []).concat(["信号日收盘价高于内核硬止损、且不高于内核买入区上沿", "止损距离不超过 " + LIMITS.STOP_MAX_PCT + "%", "科创板 688 需要账户权限", "ST、停牌、已收盘日线不足 " + LIMITS.MIN_BARS + " 根的不买"]),
       },
       exit: [
         { rule: "hard_stop", text: "收盘价跌破买入时锁定的内核硬止损 → 次日开盘卖出" },
@@ -6849,7 +6856,7 @@ let next = stored;
 const extra = {};
 // 请求体里只认「跟跑哪个策略、多少本金、哪些股票」；持仓、委托、成交、净值一个字都不收，全部由服务端结算产生
 if (action === "enroll") {
-const res = P.enroll(stored, { strategy: body.strategy, capital: body.capital, universe: body.universe, nowMs }, paperDeps());
+const res = P.enroll(stored, { strategy: body.strategy, capital: body.capital, universe: body.universe, confirmRightSide: body.confirmRightSide, nowMs }, paperDeps());
 if (!res.ok) return jsonResponse({ ok: false, error: res.error, hint: res.hint || "" }, res.error === "slots_full" ? 409 : 400);
 next = res.record;
 extra.enrolled = res.slot.id;

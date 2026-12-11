@@ -65,6 +65,9 @@ const M = [
   ["assets/paper_sim.js", "var late = !(num(o.lockedAtMs) !== null && o.lockedAtMs < openMs(D));", "var late = false;", "unit_paper_sim.js", "锁单晚于成交日 09:15 的委托必须作废（不补做事后成交）"],
   ["assets/paper_sim.js", "if (!(pos.buyDate < D)) return void carry.push(o);", "", "unit_paper_sim.js", "T+1：当天买的当天不能卖"],
   ["assets/paper_sim.js", "SIDE_COST: 0.0015,", "SIDE_COST: 0.0005,", "unit_paper_sim.js", "买卖各扣 0.15%（来回 0.30%）"],
+  ["assets/paper_sim.js", 'if (strict && dec.zone !== "DIP_BUY") return void notes.unconfirmed++;', "", "unit_paper_sim.js", "开关打开时图表没亮买入，模拟盘不许买"],
+  ["assets/paper_sim.js", "confirmRightSide: req.confirmRightSide !== false,", "confirmRightSide: req.confirmRightSide === true,", "unit_paper_sim.js", "右侧确认开关默认开启"],
+  ["assets/paper_sim.js", "var strict = slot.confirmRightSide === true;", "var strict = slot.confirmRightSide !== false;", "unit_paper_sim.js", "没有开关字段的旧槽位保留原口径"],
   // V10.3 · 隔夜科技重挫、7% 保守预留、池外持仓的前复权兜底
   [K, "var SEVERE = { SOX: -2.5,", "var SEVERE = { SOX: -9.5,", "unit_v103_fixes.js", "费城半导体 ≤ −2.5% 单独就触发高危档"],
   [K, "var RESERVE = { PCT: 7 };", "var RESERVE = { PCT: 0 };", "unit_v103_fixes.js", "价位未核验的持仓按 7% 保守预留"],

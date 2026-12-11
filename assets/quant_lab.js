@@ -1160,7 +1160,8 @@
     if (!strat) return paperSay("先在上面选一个要跟跑的战法或因子。", "warn");
     var uni = paperUniverse();
     var cap = Number(($("gcPaperCap") || {}).value) || 100000;
-    paperCall({ action: "enroll", strategy: strat, capital: cap, universe: uni }, "报名", function (pj) {
+    var confirm = (($("gcPaperConfirm") || {}).value || "1") !== "0";
+    paperCall({ action: "enroll", strategy: strat, capital: cap, universe: uni, confirmRightSide: confirm }, "报名", function (pj) {
       var s = pj.slots[pj.slots.length - 1];
       return s ? "「" + s.name + "」已报名，虚拟本金 " + s.capital / 10000 + " 万元。" + (s.startDate ? "起点是 " + s.startDate + " 收盘；" + (s.pendingOrders.length ? "已经锁好 " + s.pendingOrders.length + " 笔委托，下一个交易日开盘成交。" : "今天没有同时满足策略和买入区的股票，所以没有委托——这是实话，不是坏了。") : "日线归档还在建，第一次结算后才有起点。") : "已报名。";
     });
@@ -1208,7 +1209,7 @@
     var sm = slot.summary || (p ? p.summary(slot) : {});
     var kind = (p && p.KINDS[slot.strategy && slot.strategy.kind]) || "策略";
     var head =
-      '<header><b>' + esc(slot.name) + '</b><span class="gc-md-chip">' + esc(kind) + '</span><span class="gc-md-chip">本金 ' + slot.capital / 10000 + " 万</span>" +
+      '<header><b>' + esc(slot.name) + '</b><span class="gc-md-chip">' + esc(kind) + '</span><span class="gc-md-chip">本金 ' + slot.capital / 10000 + " 万</span>" + '<span class="gc-md-chip">' + (slot.confirmRightSide === true ? "右侧确认：开" : "右侧确认：关") + "</span>" +
       (slot.strategy && slot.strategy.demo ? '<span class="gc-md-chip hot">反面教材</span>' : "") +
       '<span class="gc-forge-acts"><button type="button" class="gc-md-mini" data-paper-settle="' + esc(slot.id) + '"' + (paper.busy ? " disabled" : "") + '>结算到最新</button><button type="button" class="gc-md-mini" data-paper-export="' + esc(slot.id) + '">导出 QMT / PTrade 策略契约 JSON</button><button type="button" class="gc-md-mini" data-paper-remove="' + esc(slot.id) + '"' + (paper.busy ? " disabled" : "") + ">" + (paper.confirm === slot.id ? "再点一次确认移除" : "移除") + "</button></span></header>";
     var line = !sm.started
@@ -1332,7 +1333,8 @@
           return '<option value="' + c + '"' + (c === ((p && p.LIMITS.DEFAULT_CAPITAL) || 100000) ? " selected" : "") + ">" + c / 10000 + " 万元</option>";
         })
         .join("") +
-      '</select></label><button type="button" class="gc-md-addbtn" data-paper-enroll>一键报名跟跑</button></div>' +
+      '</select></label><label class="gc-forge-f"><span>叠加大盘 MA20 与缩量阳线确认</span><select id="gcPaperConfirm"><option value="1" selected>开（图表写不买，这里也不买）</option><option value="0">关（因子选中就买）</option></select></label>' +
+      '<button type="button" class="gc-md-addbtn" data-paper-enroll>一键报名跟跑</button></div>' +
       '<p class="gc-forge-note" id="gcPaperNote" aria-live="polite"></p>' +
       '<div class="gc-paper-slots" id="gcPaperSlots"></div>';
     host.addEventListener("click", function (ev) {
