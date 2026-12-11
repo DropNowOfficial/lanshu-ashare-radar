@@ -133,7 +133,8 @@ const minFont = (page, sel) =>
     ok(/中国石油\s*601857/.test(t1) && /逐日回放/.test(t1), "A2 the replay is for the selected stock: " + t1);
     const head1 = await p.innerText("#btHeadline");
     ok(WANT857.status === "OK" && WANT857.trades.length >= 2 && head1.trim() === WANT857.headline, "A2 601857 replay is the kernel's own sentence, word for word: " + head1);
-    const rows857 = await p.$$eval("#btStockTrades tr", (els) => els.map((e) => e.innerText.replace(/\s+/g, " ")));
+    // 按单元格取字再用空格拼：innerText 在表格还没完成布局时不带分隔符，CI 上会偶发粘在一起
+    const rows857 = await p.$$eval("#btStockTrades tr", (els) => els.map((e) => Array.from(e.cells).map((c) => c.innerText.replace(/\s+/g, " ").trim()).join(" ")));
     const last857 = WANT857.trades[WANT857.trades.length - 1];
     ok(rows857.length === WANT857.trades.length && rows857[0].indexOf(last857.sigDate + " " + last857.entryDate + " " + last857.entryPx.toFixed(2) + " " + last857.stop.toFixed(2)) === 0 && rows857[0].indexOf(last857.exits[0].reason) > 0 && /未走完/.test(rows857[0]) === last857.open, "A2 each trade lists signal day, next-open entry, stop, exits and why: " + rows857[0]);
     ok(cs.recess > 2000, "A2 the in-position shading is painted " + JSON.stringify(cs));
