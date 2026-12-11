@@ -65,10 +65,18 @@ const M = [
   ["assets/paper_sim.js", "var late = !(num(o.lockedAtMs) !== null && o.lockedAtMs < openMs(D));", "var late = false;", "unit_paper_sim.js", "锁单晚于成交日 09:15 的委托必须作废（不补做事后成交）"],
   ["assets/paper_sim.js", "if (!(pos.buyDate < D)) return void carry.push(o);", "", "unit_paper_sim.js", "T+1：当天买的当天不能卖"],
   ["assets/paper_sim.js", "SIDE_COST: 0.0015,", "SIDE_COST: 0.0005,", "unit_paper_sim.js", "买卖各扣 0.15%（来回 0.30%）"],
+  ["assets/paper_sim.js", 'if (strict && dec.zone !== "DIP_BUY") return void notes.unconfirmed++;', "", "unit_paper_sim.js", "开关打开时图表没亮买入，模拟盘不许买"],
+  ["assets/paper_sim.js", "confirmRightSide: req.confirmRightSide !== false,", "confirmRightSide: req.confirmRightSide === true,", "unit_paper_sim.js", "右侧确认开关默认开启"],
+  ["assets/paper_sim.js", "var strict = slot.confirmRightSide === true;", "var strict = slot.confirmRightSide !== false;", "unit_paper_sim.js", "没有开关字段的旧槽位保留原口径"],
   // V10.3 · 隔夜科技重挫、7% 保守预留、池外持仓的前复权兜底
   [K, "var SEVERE = { SOX: -2.5,", "var SEVERE = { SOX: -9.5,", "unit_v103_fixes.js", "费城半导体 ≤ −2.5% 单独就触发高危档"],
   [K, "var RESERVE = { PCT: 7 };", "var RESERVE = { PCT: 0 };", "unit_v103_fixes.js", "价位未核验的持仓按 7% 保守预留"],
   ["_worker.js", 'if (adjMode === "qfq" && bars.length === 0) {', "if (false) {", "unit_v103_fixes.js", "腾讯两个域名都没给前复权时，先用 KV 前复权归档，新浪排在它后面"],
+  // V10.4 · 买入区三处缺陷：假趋势、文案与代码不一致、大盘闸门
+  ["assets/swing_quant_engine.js", "var trendKnown = !frozen || bars.length >= 50;", "var trendKnown = true;", "unit_v104_kernel.js", "日线不足 50 根算不出 MA50，不许亮买入"],
+  ["assets/swing_quant_engine.js", "? Number(cfm.v) <= volAvg20 : null;", "? true : null;", "unit_v104_kernel.js", "买入日必须缩量（不高于前 20 日均量）"],
+  ["assets/swing_quant_engine.js", "? Number(cfm.c) > Number(cfm.o) && Number(cfm.c) >= Number(cfmPrev.c) : null;", "? true : null;", "unit_v104_kernel.js", "买入日必须收阳且不低于前收"],
+  ["assets/swing_quant_engine.js", "market = marketClose >= marketMa20 ? 'OK' : 'HEADWIND';", "market = 'OK';", "unit_v104_kernel.js", "指数收在 20 日均线下方不许亮买入"],
   // 个人持仓守卫
   ["_worker.js", "holdings: [],\nstars: [],\nelderMode: false", 'holdings: [{ code: "600000", shares: 100, cost: 10 }],\nstars: [],\nelderMode: false', "unit_no_personal_data.js", "默认账本模板必须是空持仓"],
 ];

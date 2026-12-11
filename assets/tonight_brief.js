@@ -326,6 +326,7 @@
       app().switchView(view);
       var anchor = t.getAttribute("data-gb-anchor");
       var el = anchor ? doc.getElementById(anchor) : null;
+      if (el && root.GuanChaoShell && root.GuanChaoShell.openDrawerFor) root.GuanChaoShell.openDrawerFor(el);
       if (el && el.scrollIntoView) el.scrollIntoView({ block: "start" });
     }
   }

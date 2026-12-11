@@ -126,7 +126,7 @@
 <button type="button" class="c-tab" data-view="viewNews">快讯研判 <span class="tab-pill num" id="newsTabCount" style="display:none;">LIVE</span></button>
 <button type="button" class="c-tab gc-sec-tab" data-view="viewScreener">全池扫描</button>
 <button type="button" class="c-tab gc-sec-tab" data-view="viewBacktest">回测</button>
-<button type="button" class="c-tab gc-sec-tab" data-view="viewStress">压力推演</button>
+<button type="button" class="c-tab gc-sec-tab" data-view="viewStress" data-gc-tucked>压力推演</button>
 </div>
 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
 <select class="ctrl-select" id="selQuickIndex" aria-label="核心指数快切" title="切换沪深创科北核心宽基指数" style="height:26px;font-size:12px;">
@@ -561,8 +561,12 @@
 <div class="v10-wrap">
 <section class="v10-box" id="v10AccountBox"></section>
 <section class="v10-box" id="v10HoldBox"></section>
+<details class="gc-drawer" id="v10Toolbox">
+<summary class="gc-drawer-sum"><span class="gc-drawer-t">高级风控工具箱</span><span class="gc-drawer-d">睡前条件单规划表 · 危机定性与价值契约 · 压力推演。平时收起，点这里展开。</span></summary>
 <section class="v10-box" id="v10OrderBox"></section>
 <section class="v10-box" id="v10PodBox"></section>
+<p class="gc-drawer-foot"><button type="button" class="ctrl-btn" data-open-view="viewStress">打开压力推演 →</button></p>
+</details>
 <section class="v10-box" id="v10BoardBox"></section>
 <section class="v10-box" id="v10ReplayBox"></section>
 </div>

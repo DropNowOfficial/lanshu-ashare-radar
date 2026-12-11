@@ -13,7 +13,7 @@ require(path.join(__dirname, "../assets/ashare_ledger.js"));
 const K = require(path.join(__dirname, "../assets/decision_kernel.js"));
 const OP = require(path.join(__dirname, "../assets/conditional_order_planner.js"));
 const feed = require("./helpers/load_feed.js")();
-const { synthBars } = require("./helpers/synth_bars.js");
+const { synthBars, confirmDip } = require("./helpers/synth_bars.js");
 const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/live_20261210.json"), "utf8"));
 let n = 0;
 function ok(c, m) {
@@ -109,7 +109,7 @@ ok(typeof core.limitEvent === "function" && typeof core.newsTape === "function",
 }
 // ---- 7. 当日禁买锁：炸板覆盖「买入区」 ----
 {
-  const bars = synthBars("2026-12-09", 80, 25.04, 1, { vol: 0.03, drift: 0 }); // 合成日线，只为让 25.59 落在买入区里
+  const bars = confirmDip(synthBars("2026-12-09", 80, 25.04, 1, { vol: 0.03, drift: 0 })); // 合成日线，只为让 25.59 落在买入区里；最后一根改成缩量阳线（V10.4 起买入区要确认）
   const input = { code: "000034", name: "神州数码", bars, nowMs: NOW, quote: { px: 25.59, pct: 2.2, live: true }, holding: null };
   const free = core.decide(input);
   ok(free.status === "OK" && free.zone === "DIP_BUY" && free.plan.addLots > 0 && /可分两笔建仓/.test(free.plan.actionHeadline) && free.buyLock === null && free.event === null, "precondition: without tape data this price is a plain buy zone");

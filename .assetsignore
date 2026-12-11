@@ -7,3 +7,6 @@ tests
 README.md
 CHANGELOG.md
 docs
+quant_py
+CLAUDE.md
+.gitignore

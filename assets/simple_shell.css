@@ -61,6 +61,8 @@ html.gc-simple .rail-head .add-row{display:none}
 html[data-gc-dest="brief"] #centerTabs .c-tab:not([data-dest="brief"]),
 html[data-gc-dest="chart"] #centerTabs .c-tab:not([data-dest="chart"]),
 html[data-gc-dest="risk"] #centerTabs .c-tab:not([data-dest="risk"]){display:none}
+/* 收进工具箱的标签：平时不占标签栏，正在看它的时候才出现（入口在「账户与双舱 → 高级风控工具箱」和简报底部） */
+#centerTabs .c-tab[data-gc-tucked]:not(.active){display:none}
 html.gc-simple .center-tabs{position:relative;z-index:20}
 html.gc-simple .c-tab{font-size:13px;padding:0 12px}
 /* 简报、持仓风控是整页的事：两侧的自选池与盘口栏只属于图表 */

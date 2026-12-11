@@ -337,7 +337,7 @@ tr.gc-sig-row .gc-sig{margin:0 0 6px}
 .gc-lego-words li{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:10px;align-items:start;padding:6px 8px;border-radius:6px;background:var(--panel)}
 .gc-lego-words code{font-family:"JetBrains Mono",Consolas,monospace;font-size:12.5px;color:var(--indigo);overflow-wrap:anywhere}
 .gc-lego-words span{font-size:13px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
-.gc-paper-enroll{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(120px,1fr) auto;gap:8px;align-items:end;margin-top:10px}
+.gc-paper-enroll{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(110px,1fr) minmax(170px,1.3fr) auto;gap:8px;align-items:end;margin-top:10px}
 .gc-paper-enroll .gc-md-addbtn{height:36px}
 .gc-paper-slots{display:grid;gap:10px;margin-top:10px}
 .gc-paper-slot{min-width:0;padding:12px;border:1px solid var(--rule-strong);border-radius:10px;background:var(--panel)}

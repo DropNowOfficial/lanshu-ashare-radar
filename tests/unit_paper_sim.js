@@ -103,8 +103,9 @@ function market(base) {
     },
   };
 }
-function enrolled(capital, nowMs, strategy) {
-  const e = P.enroll(P.emptyRecord("unit"), { strategy: strategy || STRAT, capital: capital || 100000, universe: UNI, nowMs: nowMs === undefined ? after(60) : nowMs }, FAKE);
+/* confirm 不传 = 关掉「右侧确认」开关：下面的老用例守的是原来的因子直买口径；开关本身在 confirmLayer 里正反都测 */
+function enrolled(capital, nowMs, strategy, confirm) {
+  const e = P.enroll(P.emptyRecord("unit"), { strategy: strategy || STRAT, capital: capital || 100000, universe: UNI, confirmRightSide: confirm === true, nowMs: nowMs === undefined ? after(60) : nowMs }, FAKE);
   ok(e.ok, "enrol works: " + JSON.stringify(e.error || ""));
   return e.record;
 }
@@ -416,6 +417,46 @@ function rulesLayer() {
 }
 
 /* ============================================================ 二、回放层 ============================================================ */
+/* 「叠加大盘 MA20 与缩量阳线确认」开关：开 = 只有内核亮 DIP_BUY 才出买单；关或旧槽位 = 原来的因子直买 */
+function confirmLayer() {
+  const base = { strategy: STRAT, capital: 100000, universe: UNI, nowMs: after(60) };
+  const on = P.enroll(P.emptyRecord("unit"), base, FAKE);
+  const off = P.enroll(P.emptyRecord("unit"), Object.assign({ confirmRightSide: false }, base), FAKE);
+  ok(on.ok && on.slot.confirmRightSide === true, "the switch is ON by default when enrolling");
+  ok(off.ok && off.slot.confirmRightSide === false, "it is off only when the request says false");
+  ok(P.enroll(P.emptyRecord("unit"), Object.assign({ confirmRightSide: "no" }, base), FAKE).slot.confirmRightSide === true && P.enroll(P.emptyRecord("unit"), Object.assign({ confirmRightSide: 0 }, base), FAKE).slot.confirmRightSide === true, "anything but a literal false keeps it on");
+  const legacy = JSON.parse(JSON.stringify(off.record));
+  delete legacy.slots[0].confirmRightSide; // V10.3 存下来的槽位没有这个字段
+  /* 第 61 天三只票同时被因子选中：一只内核已确认、一只「回踩观察」、一只老内核的普通买入区状态 */
+  const m = market();
+  m.set("600001", 61, { sig: 1, zone: "DIP_BUY" }).set("600002", 61, { sig: 1, zone: "DIP_WATCH" }).set("600003", 61, { sig: 1, zone: "CHANNEL_HOLD" });
+  const seen = [];
+  const SPY = Object.assign({}, FAKE, { kernel: Object.assign({}, FAKE.kernel, { decide: (input) => (seen.push(input.marketBars), FAKE.kernel.decide(input)) }) });
+  const run = (rec) => P.settle(P.settle(rec, m.ctx(60), SPY).record, m.ctx(61), SPY).record.slots[0];
+  const sOn = run(on.record);
+  const buys = (x) => x.pendingOrders.filter((o) => o.side === "BUY").map((o) => o.code).sort().join(",");
+  ok(buys(sOn) === "600001" && sOn.lastNotes.unconfirmed === 2 && sOn.lastNotes.picked === 3, "ON: only the DIP_BUY stock gets an order; the watch and plain-zone picks are counted as unconfirmed: " + buys(sOn) + " " + JSON.stringify(sOn.lastNotes));
+  ok(/内核已确认（缩量阳线、大盘不逆风）/.test(sOn.pendingOrders[0].reason), "ON: the order says why it was allowed");
+  ok(seen.length === 3 && seen.every((b) => Array.isArray(b) && b.length === 62 && b[b.length - 1].d === DAYS[61]), "ON: the kernel is given the index bars up to the signal day and not one bar more");
+  seen.length = 0;
+  const sOff = run(off.record);
+  ok(buys(sOff) === "600001,600002,600003" && sOff.lastNotes.unconfirmed === 0, "OFF: the original behaviour, every pick inside the zone is bought: " + buys(sOff));
+  ok(seen.length === 3 && seen.every((b) => b === null) && !/内核已确认/.test(sOff.pendingOrders[0].reason), "OFF: no index bars are handed over and the reason does not claim a confirmation");
+  const sOld = run(legacy);
+  ok(sOld.confirmRightSide === undefined && buys(sOld) === "600001,600002,600003", "a slot stored before the switch existed keeps buying the old way and is not silently migrated: " + buys(sOld));
+  /* 开关不改出场、不改价位：同一只确认过的票，开和关锁定的止损、上沿、股数一模一样 */
+  const a = sOn.pendingOrders[0],
+    b = sOff.pendingOrders.find((o) => o.code === "600001");
+  ok(a.stop === b.stop && a.buyHigh === b.buyHigh && a.trim === b.trim && a.shares === b.shares && a.refClose === b.refClose, "the switch filters entries only: levels and size are identical");
+  /* STOP_BREACH / VETO_TRAP 两种口径都不买 */
+  const m2 = market().set("600001", 61, { sig: 1, zone: "VETO_TRAP" }).set("600002", 61, { sig: 1, zone: "STOP_BREACH" });
+  const run2 = (rec) => P.settle(P.settle(rec, m2.ctx(60), FAKE).record, m2.ctx(61), FAKE).record.slots[0];
+  ok(run2(on.record).pendingOrders.length === 0 && run2(off.record).pendingOrders.length === 0 && run2(off.record).lastNotes.noZone === 2, "veto and stop-breach days are refused with the switch on or off");
+  const cOn = P.exportContract(sOn, FAKE),
+    cOff = P.exportContract(sOff, FAKE);
+  ok(cOn.confirmRightSide === true && /DIP_BUY/.test(cOn.entry.filter[0]) && /缩量阳线/.test(cOn.entry.filter[0]) && /20 日均线/.test(cOn.entry.filter[0]), "the exported contract states the confirmation rule when the switch is on");
+  ok(cOff.confirmRightSide === false && !cOff.entry.filter.some((t) => /DIP_BUY/.test(t)) && cOn.entry.filter.length === cOff.entry.filter.length + 1 && P.exportContract(sOld, FAKE).confirmRightSide === false, "and does not claim it when the switch is off or absent");
+}
 function replayLayer(ds) {
   const bench = ds.stock_bars["000300"];
   const uni = ds.watchlist.filter((w) => /^(00|30|60|68)\d{4}$/.test(w.code) && ds.stock_bars[w.code] && w.code !== "000300").slice(0, 24).map((w) => ({ code: w.code, name: w.name }));
@@ -423,8 +464,9 @@ function replayLayer(ds) {
   const dates = bench.map((b) => b.d);
   const N = 45;
   const i0 = dates.length - N;
-  function replay(strategy, star, peek) {
-    const e = P.enroll(P.emptyRecord("replay"), { strategy, capital: 100000, universe: uni, nowMs: P.closeMs(dates[i0]) + 5 * 60000 }, REAL);
+  const zoneSeen = { strict: [], legacy: [] };
+  function replay(strategy, star, peek, confirm) {
+    const e = P.enroll(P.emptyRecord("replay"), { strategy, capital: 100000, universe: uni, confirmRightSide: confirm === true, nowMs: P.closeMs(dates[i0]) + 5 * 60000 }, REAL);
     ok(e.ok, "enrol " + strategy.kind + ":" + (strategy.id || strategy.name));
     let rec = e.record;
     for (let i = i0; i < dates.length; i++) {
@@ -435,6 +477,14 @@ function replayLayer(ds) {
       uni.forEach((u) => (bars[u.code] = { bars: cut(ds.stock_bars[u.code]), asOfMs: now }));
       const ctx = { nowMs: now, star688: star, bench: { bars: cut(bench), asOfMs: now }, mkt: { bars: cut(ds.sse_bars) }, bars };
       const r = P.settle(rec, ctx, REAL);
+      /* 当天新锁定的买单，在同一天的图表（内核 + 指数日线）上是什么状态 */
+      if (!peek)
+        r.record.slots[0].pendingOrders.filter((o) => o.side === "BUY" && o.signalDate === D).forEach((o) => {
+          const hist = cut(ds.stock_bars[o.code]);
+          const dec = K.core.decide({ code: o.code, name: o.name, bars: hist, marketBars: cut(ds.sse_bars), nowMs: P.closeMs(D) + 60000, quote: { px: hist[hist.length - 1].c } }, { engine: REAL.engine });
+          zoneSeen[confirm ? "strict" : "legacy"].push(dec.zone);
+          if (confirm) ok(dec.zone === "DIP_BUY" && /内核已确认/.test(o.reason), "switch on: " + o.code + " bought on " + D + " only because the chart says DIP_BUY (got " + dec.zone + ")");
+        });
       ok(r.report[0].settled.length === 1 && r.report[0].settled[0] === D, "one session settled per day: " + D);
       ok(!P.settle(r.record, ctx, REAL).changed, "idempotent on " + D);
       rec = r.record;
@@ -454,7 +504,11 @@ function replayLayer(ds) {
   ];
   let fills = 0;
   cases.forEach(([tag, strategy, star]) => {
+    /* 开关打开再跑一遍同样的 45 天：每一张买单都在 replay() 里逐张对过图表状态 */
+    const strict = replay(strategy, star, false, true);
+    ok(strict.confirmRightSide === true && strict.equity.length === N && strict.lastNotes && typeof strict.lastNotes.unconfirmed === "number", tag + ": the confirmed replay runs the same sessions and counts what it skipped");
     const s = replay(strategy, star, false);
+    ok(s.confirmRightSide === false, tag + ": the legacy replay really runs with the switch off");
     ok(s.startDate === dates[i0] && s.equity.length === N && s.equity[0].eq === 100000 && s.trades.every((t) => t.d > s.startDate), tag + ": starts at capital, one equity point per session, no trade on or before the start date");
     const open = {};
     s.trades.forEach((t) => {
@@ -488,6 +542,10 @@ function replayLayer(ds) {
   const jump = P.settle(start.record, { nowMs: P.closeMs(dates[dates.length - 1]) + 5 * 60000, star688: true, bench: { bars: bench }, mkt: { bars: ds.sse_bars }, bars: full }, REAL);
   const js = jump.record.slots[0];
   ok(jump.report[0].settled.length === N - 1 && js.trades.filter((t) => t.side === "BUY").every((t) => t.d === dates[i0 + 1] && firstBatch.indexOf(t.code) >= 0), "catching up 44 sessions at once: only orders locked before their open ever fill (" + js.trades.filter((t) => t.side === "BUY").length + " buys, " + js.trades.filter((t) => t.side === "VOID").length + " voided)");
+  /* 开关不是摆设：同样的 45 天，关着的时候确实买过图表上「不是 DIP_BUY」的票；开着的时候有买单，而且全是 DIP_BUY */
+  const notBuy = zoneSeen.legacy.filter((z) => z !== "DIP_BUY");
+  ok(zoneSeen.legacy.length >= 10 && notBuy.length >= 1, "legacy replays bought on days the chart did not confirm (" + notBuy.length + " of " + zoneSeen.legacy.length + ": " + Array.from(new Set(notBuy)).join("/") + ")");
+  ok(zoneSeen.strict.length >= 1 && zoneSeen.strict.length < zoneSeen.legacy.length && zoneSeen.strict.every((z) => z === "DIP_BUY"), "confirmed replays still trade, less often, and only on DIP_BUY days (" + zoneSeen.strict.length + " vs " + zoneSeen.legacy.length + ")");
 }
 
 /* ============================================================ 三、边缘层 ============================================================ */
@@ -667,6 +725,7 @@ async function workerLayer(ds) {
 
 (async () => {
   rulesLayer();
+  confirmLayer();
   const ds = loadDataset();
   replayLayer(ds);
   await workerLayer(ds);

@@ -863,6 +863,7 @@
     if (state === "UPPER_TRIM") return "现价已在波段上沿，不追高；等回到低吸带后再生成。";
     if (state === "CHANNEL_HOLD") return "方案状态为通道中轨（CHANNEL_HOLD），不是低吸窗口；本表只对 DIP_BUY 状态生成埋伏单。";
     if (state === "CHANNEL_HOLD_WARN") return "回踩支撑但基本面承压，方案已降级观察，不生成低吸单。";
+    if (state === "DIP_WATCH") return "价格在买入区但还没确认（缩量阳线 / 大盘 / 趋势至少缺一项），方案为回踩观察，不生成低吸单。";
     return "方案状态 " + String(state || "--") + " 不在可低吸状态内，不生成低吸单。";
   }
 
@@ -1370,6 +1371,7 @@
     DIP_BUY: "DIP_BUY",
     CHANNEL_HOLD: "HOLD",
     CHANNEL_HOLD_WARN: "WATCH",
+    DIP_WATCH: "WATCH",
     UPPER_TRIM: "TRIM",
     ROLLOVER_DEFENSE: "DEFEND",
     STOP_BREACH: "EXIT",

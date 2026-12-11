@@ -441,7 +441,7 @@
         return "<tr><td>" + esc(r[0]) + '</td><td class="r num ' + r[2] + '"><strong>' + esc(r[1]) + "</strong></td></tr>";
       })
       .join("");
-    setText("btStockNote", few ? "只有 " + s.n + " 笔，样本太少：这个胜率只能当参考，不能当规律。" : s.n ? "" : "一笔都没触发不等于规则失效：说明这段时间价格没给过「回踩买入区并收盘站稳」的机会。");
+    setText("btStockNote", few ? "只有 " + s.n + " 笔，样本太少：这个胜率只能当参考，不能当规律。" : s.n ? "" : "一笔都没触发不等于规则失效：说明这段时间价格没给过「回踩买入区并收出缩量阳线、大盘又不逆风」的机会。");
     rows.innerHTML = rep.trades.length
       ? rep.trades
           .slice()

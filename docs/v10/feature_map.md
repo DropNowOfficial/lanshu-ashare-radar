@@ -34,6 +34,9 @@
 | 全池扫描 `viewScreener` | 全池打分、可按生命周期和排雷结果筛 | 内置日线 + 实时行情 | 标注内置日线截止日 | `tests/stress_test_v340.js` |
 | 回测 `viewBacktest` | 顶部开关：当前个股历史波段回放（内核规则逐日重放，T+1、来回 0.30%）/ 全池组合总回测（样本内 / 样本外分段）；自适应坐标净值曲线、图例、十字线读数、一分钟看懂 | 已收盘日线（单股）；内置日线（组合） | 少于 41 根已收盘日线 →「未核验」不回放；样本外起点由数据集自己给出 | `tests/unit_signature.js`、`tests/e2e/v102_flow.js`、`tests/stress_test_v340.js` |
 | 压力推演 `viewStress` | 历史极端行情回放、价值锚、金字塔协议 | 压力回放引擎 | — | `tests/stress_test_v400.js`、`tests/unit_conditional_order_planner.js` |
+| 回踩确认（V10.4） | 个股图表的波段方案、今晚简报、条件单规划、策略回放 | `swing_quant_engine.js` 的 `dipCheck`（缩量阳线、满 50 根日线、大盘不逆风） | `DIP_WATCH` / `DIP_BUY` | `tests/unit_v104_kernel.js`、变异探针 4 条 |
+| 高级风控工具箱（V10.4） | 风控页底部默认折叠的抽屉 `#v10Toolbox`：条件单规划表、黑天鹅定性、压力推演入口 | 页面结构，不含计算 | — | `tests/e2e/brief_flow.js`、`tests/e2e/tutorial_targets.js` |
+| Python 研究目录（V10.4） | 不在页面上：`python3 -m quant_py` | 内核导出的 `quant_py/data/snapshot.json` | — | `tests/unit_quant_snapshot.js`、`quant_py/tests/test_quant_py.py` |
 
 ## 2. 跨页面的能力
 

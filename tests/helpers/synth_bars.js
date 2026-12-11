@@ -35,4 +35,21 @@ function synthBars(endDate, count, lastClose, seed, opts) {
     return { d, o: pc, h, l, c, v: (o.baseVolume || 100000) + Math.floor(rnd() * 50000) };
   });
 }
-module.exports = { rng, tradingDays, synthBars };
+/* 把最后一根改成「缩量阳线」（收盘价不变）：前一根收盘压到它下方、今天开在前收、量缩到很小。
+ * 只给需要「买入区已确认」这个前提的测试用；返回新数组，不改原数组。 */
+function confirmDip(bars) {
+  const out = bars.map((b) => Object.assign({}, b));
+  const n = out.length;
+  const last = out[n - 1];
+  const prev = out[n - 2];
+  const pc = +(last.c * 0.99).toFixed(2);
+  prev.c = pc;
+  prev.h = Math.max(prev.h, pc);
+  prev.l = Math.min(prev.l, pc);
+  last.o = pc;
+  last.h = Math.max(last.h, last.c);
+  last.l = Math.min(last.l, pc);
+  last.v = 1000;
+  return out;
+}
+module.exports = { rng, tradingDays, synthBars, confirmDip };

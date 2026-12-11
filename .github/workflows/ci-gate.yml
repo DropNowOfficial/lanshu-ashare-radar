@@ -2,6 +2,8 @@
 # 变异探针和全矩阵样式审计这类重活不必再在对话里跑。
 # gh-pages 的同步是最后一个任务：只有 main 上的推送、且前两个任务都通过，才会把 main 合并进 gh-pages，
 # 坏的提交到不了静态镜像。仓库保持零依赖：Playwright 装在工作区之外的 /tmp/pw。
+# 只改了 docs/、CHANGELOG.md、CLAUDE.md 的推送：仍然校验 Worker 副本和仓库守卫（网址、README、代号），
+# 跳过单元全套、变异探针和端到端；main 上照常同步 gh-pages。
 name: CI gate
 
 on:
@@ -18,27 +20,64 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # 只有「推送」且拿得到上一个提交时才判断；PR、手动触发、新分支的第一次推送一律跑全套
+      - name: Is this push documentation only
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          docs_only=false
+          if [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+            echo "$files"
+            if [ -n "$files" ] && ! echo "$files" | grep -qvE '^(docs/|CHANGELOG\.md$|CLAUDE\.md$)'; then docs_only=true; fi
+          fi
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
   unit-and-mutation:
     name: unit-and-mutation
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # 零 npm install：这三步只用 Node 自带的模块
+      # 零 npm install、零 pip install：下面几步只用 Node 和 Python 自带的模块
       - name: Worker copies are byte-identical
         run: node scripts/sync_worker.js --check
+      - name: Repository guards (no deployment URL, no README, no old slug)
+        run: node tests/unit_v102_guards.js
       - name: Unit suites with assertion floors
+        if: needs.changes.outputs.docs_only != 'true'
         run: node tests/run_all.js
+      - name: Python research suite (standard library only)
+        if: needs.changes.outputs.docs_only != 'true'
+        run: python3 -m unittest discover -s quant_py/tests
       - name: Mutation probes
+        if: needs.changes.outputs.docs_only != 'true'
         run: node scripts/mutation_probe.js
       - name: Working tree is still clean
         run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
 
   e2e-and-style:
     name: e2e-and-style
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -79,9 +118,15 @@ jobs:
 
   sync-gh-pages:
     name: sync-gh-pages
-    # 只在 main 上、且两个门禁任务都通过之后才同步。手动触发同样要先过门禁。
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [unit-and-mutation, e2e-and-style]
+    # 只在 main 上、且门禁任务都通过之后才同步。手动触发同样要先过门禁。
+    # 只改文档的推送：端到端被跳过（skipped）也算过，但第一个任务必须成功。
+    if: >-
+      always() && github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && needs.unit-and-mutation.result == 'success'
+      && (needs.e2e-and-style.result == 'success'
+          || (needs.e2e-and-style.result == 'skipped' && needs.changes.outputs.docs_only == 'true'))
+    needs: [changes, unit-and-mutation, e2e-and-style]
     runs-on: ubuntu-latest
     permissions:
       contents: write
