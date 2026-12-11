@@ -1177,6 +1177,7 @@
     getPlanProfile: getPlanProfile,
     matchHistoricalAnalogs: matchHistoricalAnalogs,
     scanCustomFactorCombo: scanCustomFactorCombo,
+    evalFactorRule: evalFactorRule,
     evaluateOverfittingGates: evaluateOverfittingGates,
     cleanTradableBars: cleanTradableBars,
     samplePool: getOrBuildPool,

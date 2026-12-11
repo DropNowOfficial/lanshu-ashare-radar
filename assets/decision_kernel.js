@@ -134,6 +134,23 @@
       cadence: { mode: "SWING", label: "波段", stopPct: null, t1Pct: null, atrPct: null, riskPerShare: null, waitLow: null, waitHigh: null, stopBasis: null, sizing: null },
     };
   }
+  /* 价位未核验的持仓，风险不能按 0 元记：按成本下方 7% 保守预留；成本没登记就按现价下方 7%。
+   * 两样都没有才是「算不了」——那时照实说未计入，不编一个数。7% 和持仓硬止损的上限是同一个数。 */
+  var RESERVE = { PCT: 7 };
+  function unverifiedReserve(input) {
+    input = input || {};
+    var shares = Math.max(0, Math.round(Number(input.shares) || 0));
+    var cost = num(input.cost);
+    var px = num(input.px);
+    var basis = cost !== null && cost > 0 ? "cost" : px !== null && px > 0 ? "px" : null;
+    if (!shares || !basis) return { ok: false, basis: null, pct: RESERVE.PCT, refYuan: null, yuan: null, note: "持仓数量、成本和现价都没有，预留算不了" };
+    var ref = basis === "cost" ? cost : px;
+    return { ok: true, basis: basis, pct: RESERVE.PCT, refYuan: ref, yuan: Math.round(ref * (RESERVE.PCT / 100) * shares * 100) / 100, note: "价位未核验，按" + (basis === "cost" ? "成本" : "现价") + "下方 " + RESERVE.PCT + "% 保守预留" };
+  }
+  function reserveNote(count) {
+    var n = Math.max(0, Math.round(Number(count) || 0));
+    return n ? "含 " + n + " 只未核验持仓按 " + RESERVE.PCT + "% 保守预留" : "";
+  }
   /* 最小报价单位：场内基金（ETF / LOF）三位小数，其余两位 */
   function priceDecimals(code, name) {
     return instrumentKind(code, name) === "ETF" ? 3 : 2;
@@ -1243,9 +1260,41 @@
     { key: "SAMSUNG", name: "三星电子", side: "KR", w: 0.15 },
     { key: "KOSPI", name: "韩国 KOSPI", side: "KR", w: 0.2 },
   ];
+  /* 不进加权分的两条辅助线：纳指 100（科技 / 算力情绪）和 VIX（恐慌斜率）。它们只用来判「科技重挫」这一档。 */
+  var LEAD_AUX = [
+    { key: "NDX", name: "纳斯达克 100", side: "US" },
+    { key: "VIX", name: "VIX 恐慌指数", side: "VOL" },
+  ];
+  /* 隔夜科技重挫（高危共振）：四个条件任何一个成立就触发。每个条件只认带行情时间、没过期的那条线。 */
+  var SEVERE = { SOX: -2.5, NDX: -2.0, SCORE: -3.0, VIX_LEVEL: 24, VIX_JUMP: 15 };
+  var SEVERE_TIER = "SEVERE_TECH_HEADWIND";
   function bjShort(ms) {
     var d = new Date(ms + 8 * 3600 * 1000).toISOString();
     return d.slice(5, 10) + " " + d.slice(11, 16);
+  }
+  /* ---------- 科技 / 半导体 / 算力 / 信创 / 消费电子关联识别 ----------
+   * 三层证据，命中哪一层照实写：① 名单（名字里看不出来、但主营确实是这条链的）；② 名字或行业标签里的关键词；
+   * ③ 科创板（688 / 689）。创业板不按板块一刀切：里面有电池、医药、券商，只认前两层。认不出来就是「未识别」，不硬凑。 */
+  var TECH_RX = /半导体|芯片|集成电路|存储|算力|信创|软件|数码|电子|光模块|光通信|服务器|计算机|通信设备|人工智能|云计算|数据中心|封测|晶圆|光刻|元器件|元件|印制电路|互联网|科创|AI/;
+  var TECH_MAP = {
+    "000034": "IT 分销与算力 / 信创", "688008": "内存接口芯片", "688981": "晶圆代工", "688041": "国产 CPU", "688256": "AI 芯片", "688012": "半导体设备", "688111": "信创办公软件",
+    "002371": "半导体设备", "603986": "存储芯片", "002049": "芯片设计", "600584": "芯片封测", "603501": "图像传感器芯片", "300782": "射频芯片", "600745": "半导体与消费电子", "300474": "国产 GPU",
+    "000977": "AI 服务器", "603019": "服务器与算力", "601138": "AI 服务器代工", "000938": "算力与网络设备", "000063": "通信设备", "300308": "光模块", "300502": "光模块",
+    "002230": "人工智能", "002415": "安防与智能硬件", "002475": "消费电子", "002241": "消费电子",
+  };
+  function techExposure(stock) {
+    stock = stock || {};
+    var code = String(stock.code || "").replace(/^(sh|sz|bj)/i, "");
+    var name = String(stock.name || "");
+    var none = { exposed: false, level: null, why: "" };
+    if (!/^\d{6}$/.test(code)) return none;
+    if (instrumentKind(String(stock.code || ""), name) === "INDEX") return none;
+    if (TECH_MAP[code]) return { exposed: true, level: "map", why: TECH_MAP[code] };
+    var text = [name, stock.sector, stock.industry, stock.sw_industry].filter(function (x) { return typeof x === "string" && x; }).join(" ");
+    var m = TECH_RX.exec(text);
+    if (m) return { exposed: true, level: "keyword", why: (m[0] === "科创" ? "科创板方向" : m[0]) + "关联" };
+    if (/^68[89]/.test(code)) return { exposed: true, level: "board", why: "科创板高弹性成长股" };
+    return none;
   }
   function overnightLead(input) {
     input = input || {};
@@ -1259,31 +1308,33 @@
     var pc = function (v) {
       return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%";
     };
-    var legs = LEAD_LEGS.map(function (L) {
+    var readLeg = function (L) {
       var it = byKey[L.key];
-      var leg = { key: L.key, name: L.name, side: L.side, weight: L.w, chgPct: null, asOf: null, ageHours: null, used: false, note: "" };
+      var leg = { key: L.key, name: L.name, side: L.side, weight: L.w || 0, chgPct: null, price: null, asOf: null, ageHours: null, used: false, note: "" };
       if (!it) return Object.assign(leg, { note: "未取到" });
       var chg = num(it.chgPct);
       var ms = typeof it.asOf === "string" ? Date.parse(it.asOf) : NaN;
       if (chg === null) return Object.assign(leg, { note: "没有涨跌幅，未核验" });
       leg.chgPct = chg;
+      leg.price = num(it.price);
       if (!isFinite(ms)) return Object.assign(leg, { note: "没有行情时间，未核验" });
       leg.asOf = bjShort(ms);
       leg.ageHours = Math.round(((nowMs - ms) / 3600000) * 10) / 10;
       if (leg.ageHours > LEAD.MAX_AGE_H || leg.ageHours < -1) return Object.assign(leg, { note: "已过期（" + Math.round(leg.ageHours) + " 小时前）" });
       leg.used = true;
       return leg;
-    });
+    };
+    var legs = LEAD_LEGS.map(readLeg);
+    var aux = LEAD_AUX.map(readLeg);
     var used = legs.filter(function (l) { return l.used; });
     var sox = used.filter(function (l) { return l.side === "US"; });
     var kr = used.filter(function (l) { return l.side === "KR"; });
-    var res = { status: "UNVERIFIED", bias: null, score: null, label: "隔夜传导未核验", detail: "", tone: "muted", legs: legs, script: [], targets: ["588200", "512480"] };
+    var ndx = aux[0].used ? aux[0] : null;
+    var vix = aux[1].used ? aux[1] : null;
+    var res = { status: "UNVERIFIED", bias: null, score: null, label: "隔夜传导未核验", detail: "", tone: "muted", legs: legs, aux: aux, script: [], targets: ["588200", "512480"], tier: null, severe: null, exposure: [] };
     var out = function (o) {
       return deepFreeze(Object.assign(res, o));
     };
-    if (!sox.length && kr.length < 2) {
-      return out({ detail: items === null ? "隔夜外盘未取到，不给方向。" : "外盘数据不够用（" + legs.map(function (l) { return l.name + "：" + (l.used ? "可用" : l.note); }).join("；") + "），不给方向，未核验。" });
-    }
     var wsum = function (ls) {
       var w = 0;
       var s = 0;
@@ -1293,18 +1344,86 @@
       });
       return w ? s / w : null;
     };
-    var score = Math.round(wsum(used) * 100) / 100;
+    var enough = !!sox.length || kr.length >= 2;
+    var score = enough ? Math.round(wsum(used) * 100) / 100 : null;
+    /* —— 科技重挫这一档：四个条件各看各的线；点名驱动时写到两位小数（−4.69% 和 −4.7% 读起来不是一回事） —— */
+    var trig = [];
+    var soxLeg = sox[0] || null;
+    if (soxLeg && soxLeg.chgPct <= SEVERE.SOX) trig.push({ key: "SOX", text: "费城半导体 " + pc2(soxLeg.chgPct) });
+    if (ndx && ndx.chgPct <= SEVERE.NDX) trig.push({ key: "NDX", text: "纳指 100 " + pc2(ndx.chgPct) });
+    if (score !== null && score <= SEVERE.SCORE) trig.push({ key: "SCORE", text: "芯片链加权 " + pc2(score) });
+    if (vix && vix.price !== null && vix.price >= SEVERE.VIX_LEVEL && vix.chgPct >= SEVERE.VIX_JUMP) trig.push({ key: "VIX", text: "VIX " + vix.price.toFixed(1) + "（单日 " + pc2(vix.chgPct) + "）" });
+    var severe = null;
+    if (trig.length) {
+      var has = function (k) {
+        return trig.some(function (t) { return t.key === k; });
+      };
+      /* 点名的驱动：触发的线 + 同方向的韩国芯片线（跌超 2% 的才点名），VIX 只在自己触发时写 */
+      var drv = [];
+      if (soxLeg && soxLeg.chgPct < 0) drv.push("费城半导体 " + pc2(soxLeg.chgPct));
+      if (ndx && ndx.chgPct < 0) drv.push("纳指 100 " + pc2(ndx.chgPct));
+      kr.forEach(function (l) {
+        if (l.chgPct <= -2) drv.push(l.name + " " + pc2(l.chgPct));
+      });
+      if (has("VIX")) drv.push("VIX " + vix.price.toFixed(1) + "（单日 " + pc2(vix.chgPct) + "）");
+      if (!drv.length) drv = trig.map(function (t) { return t.text; });
+      var chipHit = has("SOX") || has("SCORE");
+      var krHit = kr.some(function (l) { return l.chgPct <= -2; });
+      var cause = (chipHit ? (krHit ? "美韩芯片" : "美股芯片") : "") + (has("NDX") ? (chipHit ? "与纳指" : "纳指") : "") + (chipHit || has("NDX") ? "重挫" : "") + (has("VIX") ? (chipHit || has("NDX") ? " + " : "") + "VIX 飙升" : "");
+      /* 持仓与观察名单里的科技 / 算力关联标的 */
+      var seen = {};
+      var exposure = [];
+      (Array.isArray(input.positions) ? input.positions : []).forEach(function (p) {
+        if (!p || !p.code || seen[p.code]) return;
+        var x = techExposure(p);
+        if (!x.exposed) return;
+        seen[p.code] = true;
+        exposure.push({ code: String(p.code), name: String(p.name || p.code), held: !!p.held, level: x.level, why: x.why });
+      });
+      var heldNames = exposure.filter(function (e) { return e.held; }).map(function (e) { return "【" + e.name + "】"; });
+      var watchNames = exposure.filter(function (e) { return !e.held; }).map(function (e) { return "【" + e.name + "】"; });
+      var discipline = ["早盘低开严禁盲目补仓：先等 30 分钟，看它自己能不能收回昨收。", "科技 / 算力股的反弹不追：隔夜利空没消化完之前，冲高是给减仓的，不是给买的。", "冲高滞涨（拉不动、放量回落）优先防守，先减弱的那只。", "收盘跌破各自的底线，按认错线执行，不找理由。"];
+      var who = heldNames.length
+        ? "持仓" + heldNames.join("") + "早盘严禁低开盲补，冲高滞涨优先防守，收盘破底线严守止损。"
+        : watchNames.length
+          ? "持仓里没有识别出科技 / 算力关联标的；观察名单里的" + watchNames.join("") + "今天不追、不抄底。"
+          : Array.isArray(input.positions)
+            ? "持仓和观察名单里没有识别出科技 / 算力关联标的；今天不新开这个方向的仓。"
+            : "今天不新开科技 / 算力方向的仓；已有的按各自底线执行。";
+      severe = {
+        tier: SEVERE_TIER,
+        title: "隔夜科技重挫 · 高危共振预警",
+        triggers: trig,
+        drivers: drv,
+        driversText: drv.join("、"),
+        cause: cause,
+        summary: "隔夜" + cause + " → 今日 A 股科技 / 算力板块高危承压。" + who,
+        discipline: discipline,
+        heldCount: heldNames.length,
+        watchCount: watchNames.length,
+      };
+      res.exposure = exposure;
+    }
+    if (!enough && !severe) {
+      return out({ detail: items === null ? "隔夜外盘未取到，不给方向。" : "外盘数据不够用（" + legs.map(function (l) { return l.name + "：" + (l.used ? "可用" : l.note); }).join("；") + "），不给方向，未核验。" });
+    }
     var us = wsum(sox);
     var korea = wsum(kr);
     var status = sox.length && kr.length >= 2 ? "OK" : "PARTIAL";
-    var legTxt = used.map(function (l) { return l.name + " " + pc(l.chgPct) + "（" + l.asOf + "）"; }).join("、");
+    var auxUsed = aux.filter(function (l) { return l.used; });
+    var legTxt = used.concat(auxUsed).map(function (l) { return l.name + " " + (l.key === "VIX" && l.price !== null ? l.price.toFixed(1) + "，单日 " : "") + pc(l.chgPct) + "（" + l.asOf + "）"; }).join("、");
     var missTxt = "";
     if (status === "PARTIAL") missTxt = (!sox.length ? "美股半导体未取到；" : "") + (kr.length < 2 ? "韩国芯片" + legs.filter(function (l) { return l.side === "KR" && !l.used; }).map(function (l) { return l.name; }).join("、") + "未取到；" : "");
     var bias;
     var label;
     var tail;
     var tone = "muted";
-    if (us !== null && korea !== null && us * korea < 0 && Math.abs(us) >= LEAD.TH && Math.abs(korea) >= LEAD.TH) {
+    if (severe) {
+      bias = "HEADWIND";
+      tone = "broken";
+      label = severe.title;
+      tail = severe.summary;
+    } else if (us !== null && korea !== null && us * korea < 0 && Math.abs(us) >= LEAD.TH && Math.abs(korea) >= LEAD.TH) {
       bias = "MIXED";
       label = "隔夜方向相反 · 美股 " + pc(us) + " / 韩国 " + pc(korea);
       tail = "美股半导体 " + pc(us) + "，韩国芯片 " + pc(korea) + "，两边方向相反：不因外盘改任何单子，开盘 30 分钟后看 A 股自己的方向。";
@@ -1340,7 +1459,26 @@
         } else script.push({ kind: "avoid", code: code, when: nm + " 竞价高开超过 2%（昨收未取到）", then: "不在竞价追，等回踩。" });
       });
     }
-    return out({ status: status, bias: bias, score: score, label: label, tone: tone, detail: legTxt + "。" + missTxt + tail, script: script });
+    return out({ status: status, bias: bias, score: score, label: label, tone: tone, detail: legTxt + "。" + missTxt + tail, script: script, tier: severe ? SEVERE_TIER : null, severe: severe });
+  }
+  /* 一只票在「隔夜科技重挫」下的点名警示：只在那一档触发、且这只票被识别为关联标的时才有；否则是 null。
+   * stopText：这只票已核验的底线（没核验就不写价）。 */
+  function techAlertFor(lead, stock, stopText) {
+    if (!lead || lead.tier !== SEVERE_TIER || !lead.severe || !stock) return null;
+    var code = String(stock.code || "");
+    var hit = null;
+    (lead.exposure || []).forEach(function (e) {
+      if (e.code === code) hit = e;
+    });
+    if (!hit) return null;
+    var nm = "【" + hit.name + "】";
+    return deepFreeze({
+      tier: SEVERE_TIER,
+      code: code,
+      why: hit.why,
+      badge: "隔夜科技重挫 · 高危",
+      text: "隔夜" + lead.severe.driversText + "。" + nm + "（" + hit.why + "）" + (hit.held ? "早盘严禁低开盲补，不追反弹；冲高滞涨优先防守；收盘破底线" + (stopText ? " " + stopText + " " : "") + "严守止损。" : "今天不追、不抄底；等它自己收回昨收、走稳了再看买入区。"),
+    });
   }
   /* ---------------- 集合竞价时钟 ----------------
    * 只按北京时间的周一到周五判断；法定节假日这里不知道，照实说。 */
@@ -1859,20 +1997,20 @@
   var LAB_PRESETS = {
     box_dip_cmf: { title: "跌到箱底、有资金接", plain: "股价回到最近 20 天区间的下半段，收盘常收在当天高位（有人接），而且没有跌破 20 日均价太多。", demo: false },
     alpha54_pinbar: { title: "探底被接住", plain: "当天盘中跌下去又被买回来，股价还在区间下半段，成交平稳、没有异常巨量。", demo: false },
-    oversold_er_revert: { title: "跌过头等反弹", plain: "涨跌力度已经很弱、股价贴着区间最底部，但不是一路直线下跌。", demo: false },
+    oversold_er_revert: { title: "跌过头等反弹", plain: "上涨的力气已经很弱、股价贴着区间最底部，但不是一路直线下跌。", demo: false },
     overfit_demo_warn: { title: "反面教材：条件堆太多", plain: "故意同时卡六个很窄的条件。历史上碰巧好看，其实样本太少，专门用来看红灯长什么样。", demo: true },
   };
   var FACTORS = {
-    RSV20: { label: "股价位置", what: "股价在最近 20 天最高和最低之间站在哪（0% 是最低，100% 是最高）。", unit: "share", read: function (v) { return "现在在 " + Math.round(v * 100) + "%，" + (v <= 0.35 ? "靠近区间下沿。" : v >= 0.78 ? "靠近区间上沿。" : "在区间中段。"); } },
-    RESI20: { label: "离趋势线", what: "把最近 20 天的走势拉成一条直线，看股价在这条线的上方还是下方。", unit: "pct", read: function (v) { return v < 0 ? "在趋势线下方 " + Math.abs(v * 100).toFixed(1) + "%。" : "在趋势线上方 " + (v * 100).toFixed(1) + "%" + (v > 0.05 ? "，短期涨得离线太远。" : "。"); } },
-    IMXD20: { label: "高低点先后", what: "最近 20 天里，最高点和最低点哪个离今天更近。", unit: "raw", read: function (v) { return v >= 0.15 ? "低点在前、高点在后：是涨上去之后的回踩。" : v < -0.2 ? "高点在前、低点在后：重心在往下走。" : "高点和低点挨得近，分不出先后。"; } },
-    ER20: { label: "走势直不直", what: "这 20 天是一路走过去，还是来回折腾（0 是来回折腾，1 是一路直走）。", unit: "raw", read: function (v) { return v > 0.5 ? "走得很直，是单边行情；如果方向向下，不接。" : "来回走，是箱体或者缓慢的趋势。"; } },
-    CORD20: { label: "涨时放不放量", what: "价格上涨的日子，成交量是不是也在放大。", unit: "raw", read: function (v) { return v >= 0.08 ? "涨的时候放量、跌的时候缩量。" : v < -0.15 ? "跌的时候反而放量：有人在卖。" : "量和价没有明显的同步关系。"; } },
-    WVMA20: { label: "成交稳不稳", what: "放量那几天的波动，比平时大多少（数越大越不稳）。", unit: "raw", read: function (v) { return v > 1.6 ? "有异常巨量的日子，不稳。" : v <= 1.3 ? "成交平稳。" : "成交略有起伏。"; } },
-    CMF20: { label: "资金进出", what: "这 20 天收盘更靠近当天最高还是最低，按成交量加权。", unit: "raw", read: function (v) { return v >= 0.03 ? "收盘多收在高位：有资金在接。" : v < -0.15 ? "收盘多收在低位：有资金在出。" : "进和出差不多。"; } },
-    ALPHA54: { label: "探底回收", what: "当天盘中跌下去之后，收盘有没有被买回来。", unit: "raw", read: function (v) { return v >= 0.5 ? "探底之后收了回来。" : v < 0.22 ? "收在当天最低附近：还没止跌。" : "收在当天中间位置。"; } },
-    RSI14: { label: "涨跌力度", what: "最近 14 天里，上涨的力气占多少（0 到 100）。", unit: "int", read: function (v) { return "现在是 " + Math.round(v) + "，" + (v <= 30 ? "已经跌过头。" : v >= 70 ? "已经涨过头。" : "不冷不热。"); } },
-    BIAS20: { label: "离 20 日均价", what: "股价离最近 20 天的平均价有多远。", unit: "pct", read: function (v) { return "在均价" + (v < 0 ? "下方 " : "上方 ") + Math.abs(v * 100).toFixed(1) + "%。"; } },
+    RSV20: { label: "20日箱体水位", gist: "把最近 20 天的最低价当池底、最高价当池沿，看现在的水位到哪儿。", what: "股价在最近 20 天最高和最低之间站在哪（0% 是最低，100% 是最高）。", unit: "share", read: function (v) { return "现在在 " + Math.round(v * 100) + "%，" + (v <= 0.35 ? "靠近区间下沿。" : v >= 0.78 ? "靠近区间上沿。" : "在区间中段。"); } },
+    RESI20: { label: "偏离趋势线幅度", gist: "给这 20 天画一条趋势直线，看今天的价钱飘在线上还是沉在线下。", what: "把最近 20 天的走势拉成一条直线，看股价在这条线的上方还是下方。", unit: "pct", read: function (v) { return v < 0 ? "在趋势线下方 " + Math.abs(v * 100).toFixed(1) + "%。" : "在趋势线上方 " + (v * 100).toFixed(1) + "%" + (v > 0.05 ? "，短期涨得离线太远。" : "。"); } },
+    IMXD20: { label: "高低点先后", gist: "先见底后见顶是在上台阶，先见顶后见底是在下台阶。", what: "最近 20 天里，最高点和最低点哪个离今天更近。", unit: "raw", read: function (v) { return v >= 0.15 ? "低点在前、高点在后：是涨上去之后的回踩。" : v < -0.2 ? "高点在前、低点在后：重心在往下走。" : "高点和低点挨得近，分不出先后。"; } },
+    ER20: { label: "走势顺畅度", gist: "像开车：一路直行是 1，原地来回绕圈是 0。", what: "这 20 天是一路走过去，还是来回折腾（0 是来回折腾，1 是一路直走）。", unit: "raw", read: function (v) { return v > 0.5 ? "走得很直，是单边行情；如果方向向下，不接。" : "来回走，是箱体或者缓慢的趋势。"; } },
+    CORD20: { label: "量价配合度", gist: "涨的时候跟的人越来越多才算真涨；涨了却没人跟，是虚涨。", what: "价格上涨的日子，成交量是不是也在放大。", unit: "raw", read: function (v) { return v >= 0.08 ? "涨的时候放量、跌的时候缩量。" : v < -0.15 ? "跌的时候反而放量：有人在卖。" : "量和价没有明显的同步关系。"; } },
+    WVMA20: { label: "放量日颠簸度", gist: "放量的那几天是不是特别颠 —— 越颠，说明筹码换手越乱。", what: "放量那几天的波动，比平时大多少（数越大越不稳）。", unit: "raw", read: function (v) { return v > 1.6 ? "有异常巨量的日子，不稳。" : v <= 1.3 ? "成交平稳。" : "成交略有起伏。"; } },
+    CMF20: { label: "收盘资金站队", gist: "每天收盘时，钱站在当天高位那一头还是低位那一头，按成交量记票。", what: "这 20 天收盘更靠近当天最高还是最低，按成交量加权。", unit: "raw", read: function (v) { return v >= 0.03 ? "收盘多收在高位：有资金在接。" : v < -0.15 ? "收盘多收在低位：有资金在出。" : "进和出差不多。"; } },
+    ALPHA54: { label: "尾盘抢筹力度", gist: "盘中被砸下去之后，收盘前有没有人把它抢回来。", what: "当天盘中跌下去之后，收盘有没有被买回来。", unit: "raw", read: function (v) { return v >= 0.5 ? "探底之后收了回来。" : v < 0.22 ? "收在当天最低附近：还没止跌。" : "收在当天中间位置。"; } },
+    RSI14: { label: "涨跌力气占比", gist: "把 14 天里涨的力气和跌的力气放上天平，看涨方占几成。", what: "最近 14 天里，上涨的力气占多少（0 到 100）。", unit: "int", read: function (v) { return "现在是 " + Math.round(v) + "，" + (v <= 30 ? "已经跌过头。" : v >= 70 ? "已经涨过头。" : "不冷不热。"); } },
+    BIAS20: { label: "离20日均价远近", gist: "股价像被皮筋拴在 20 日均价上，拉得越远越容易被拽回来。", what: "股价离最近 20 天的平均价有多远。", unit: "pct", read: function (v) { return "在均价" + (v < 0 ? "下方 " : "上方 ") + Math.abs(v * 100).toFixed(1) + "%。"; } },
   };
   function labPreset(id) {
     var p = LAB_PRESETS[String(id || "")];
@@ -1882,7 +2020,7 @@
     var f = FACTORS[String(id || "")];
     if (!f) return null;
     var v = typeof value === "number" && isFinite(value) ? value : null;
-    return deepFreeze({ id: String(id), label: f.label, what: f.what, reading: v === null ? "未核验：这只股票的日线不够算这一项。" : f.read(v) });
+    return deepFreeze({ id: String(id), code: String(id), label: f.label, gist: f.gist, what: f.what, reading: v === null ? "未核验：这只股票的日线不够算这一项。" : f.read(v) });
   }
   function factorValue(id, v) {
     var f = FACTORS[id];
@@ -2557,7 +2695,7 @@
     return { offerBars: offerBars, bars: barsOf, barsVersion: versionOf, decide: decideFor, replay: replayFor, has: function (c) { return !!book[c]; } };
   }
 
-  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, elderNote: elderNote, plainZh: plainZh, auctionClock: auctionClock, auctionRead: auctionRead, catalystTags: catalystTags, auctionPlaybook: auctionPlaybook, premiumMeter: premiumMeter, marketTemperature: marketTemperature, transmission: transmission, themeBoard: themeBoard, signature: signature, replaySwing: replaySwing, factorHealth: factorHealth, labPreset: labPreset, factorPlain: factorPlain, factorValue: factorValue, rulePlain: rulePlain, labRead: labRead, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead };
+  var core = { SLOTS: SLOTS, VERSION: VERSION, MIN_CLOSED_BARS: MIN_CLOSED_BARS, beijing: beijing, settleMs: settleMs, tidyBars: tidyBars, closedBars: closedBars, barsVersion: barsVersion, sma: sma, instrumentKind: instrumentKind, priceDecimals: priceDecimals, fmtPx: fmtPx, holdingKey: holdingKey, decide: decide, riskAudit: riskAudit, limitEvent: limitEvent, newsTape: newsTape, fmtYuan: fmtYuan, LIFECYCLE: LIFECYCLE, lifecycleNext: lifecycleNext, lifecycle: lifecycle, limitPct: limitPct, playbook: playbook, elderNote: elderNote, plainZh: plainZh, auctionClock: auctionClock, auctionRead: auctionRead, catalystTags: catalystTags, auctionPlaybook: auctionPlaybook, premiumMeter: premiumMeter, marketTemperature: marketTemperature, transmission: transmission, themeBoard: themeBoard, signature: signature, replaySwing: replaySwing, factorHealth: factorHealth, labPreset: labPreset, factorPlain: factorPlain, factorValue: factorValue, rulePlain: rulePlain, labRead: labRead, squeeze: squeeze, squeezeTrack: squeezeTrack, overnightLead: overnightLead, techExposure: techExposure, techAlertFor: techAlertFor, SEVERE: SEVERE, SEVERE_TIER: SEVERE_TIER, RESERVE: RESERVE, unverifiedReserve: unverifiedReserve, reserveNote: reserveNote };
   var api = { VERSION: VERSION, core: core, createStore: createStore };
 
   /* ==== BROWSER ADAPTER ==== */
@@ -2857,6 +2995,34 @@
     });
   }
   /* 隔夜传导。两只 ETF 的「昨收」：页面上有它的行情就用行情（收盘后用收盘价，盘中用行情里的昨收），没有就用最后一根已收盘日线。 */
+  /* 持仓与观察名单，带上行业标签，给「科技重挫」做关联识别用 */
+  function leadPositions(st) {
+    var ds = pageDataset();
+    var meta = {};
+    ((ds && ds.watchlist) || []).forEach(function (w) {
+      if (w && w.code) meta[w.code] = w;
+    });
+    var lq = (st && st.liveQuotes) || {};
+    var out = [];
+    var seen = {};
+    var push = function (code, name, held) {
+      code = String(code || "");
+      if (!code || seen[code]) return;
+      seen[code] = true;
+      var w = meta[code] || {};
+      var qn = lq[code] && !lq[code].isSeed && lq[code].name ? String(lq[code].name) : "";
+      out.push({ code: code, name: (name && name !== code ? name : "") || w.name || qn || code, sector: w.sector || "", sw_industry: w.sw_industry || "", held: held });
+    };
+    ((st && st.holdings) || []).forEach(function (h) {
+      if (h && h.code && Number(h.shares) > 0) push(h.code, h.name, true);
+    });
+    try {
+      Array.from((st && st.stars) || []).forEach(function (c) {
+        push(c, "", false);
+      });
+    } catch (e) {}
+    return out;
+  }
   function leadFor() {
     var st = pageState();
     var now = Date.now();
@@ -2877,7 +3043,7 @@
       }
       if (ref !== null && ref > 0) quotes[e.code] = { prevClose: ref };
     });
-    return overnightLead({ items: radar.global ? radar.global.items : null, nowMs: now, etfQuotes: quotes });
+    return overnightLead({ items: radar.global ? radar.global.items : null, nowMs: now, etfQuotes: quotes, positions: st ? leadPositions(st) : null });
   }
   /* ---------------- 盘面页面状态：竞价轨迹、全市场脉搏、行业板块 ----------------
    * 纯计算都在上面的 core 里；这里只管取数、留样本，取不到就是 null（上面的函数会回「未核验」）。 */

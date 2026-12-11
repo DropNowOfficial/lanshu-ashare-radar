@@ -72,14 +72,16 @@ const sinaBody = () => JSON.stringify(DAYS.map((d, i) => ({ day: d, open: String
     ok(r.status === 200 && r.j && r.j.ok === true, "Tencent " + mode + " → still 200");
     ok(r.j.source === "sina_kline_fallback" && r.j.bars.length === 60 && r.j.bars[59].d === "2026-12-09" && r.j.bars[59].c === +(px(59) + 0.3).toFixed(2), "Tencent " + mode + " → real Sina bars");
     ok(r.j.adj === "none" && r.j.degraded === true, "Tencent " + mode + " → labelled unadjusted + degraded");
-    ok(Array.isArray(r.j.attempts) && r.j.attempts[0].source === "tencent_fqkline" && r.j.attempts[0].ok === (mode === "empty") && r.j.attempts[1].source === "sina_kline" && r.j.attempts[1].ok === true, "Tencent " + mode + " → attempts list says what happened");
+    const at = Array.isArray(r.j.attempts) ? r.j.attempts : [];
+    const sinaAt = at[at.length - 1] || {};
+    ok(at.length >= 3 && at[0].source === "tencent_fqkline" && at[0].ok === (mode === "empty") && at[1].source === "tencent_fqkline_alt" && at[1].ok === (mode === "empty") && sinaAt.source === "sina_kline" && sinaAt.ok === true, "Tencent " + mode + " → attempts list says what happened (main host, alt host, then Sina last)");
   }
   // 3) 全部来源失败 → 502，结构化 JSON，不是裸异常
   for (const mode of ["html", "http500", "throw", "timeout"]) {
     tencent = mode; sina = "down";
     const r = await get("code=sh688008&count=60");
     ok(r.status === 502 && /json/.test(r.ct) && r.j && r.j.ok === false && r.j.error === "all_upstreams_failed", "both down (" + mode + ") → structured 502");
-    ok(r.j.attempts.length === 2 && r.j.attempts.every((a) => a.ok === false && typeof a.error === "string" && a.error.length > 0 && a.error.length < 120) && !("bars" in r.j), "both down (" + mode + ") → reasons listed, no bars invented");
+    ok(r.j.attempts.length >= 3 && r.j.attempts[1].source === "tencent_fqkline_alt" && r.j.attempts.every((a) => a.ok === false && typeof a.error === "string" && a.error.length > 0 && a.error.length < 120) && !("bars" in r.j), "both down (" + mode + ") → reasons listed, no bars invented");
   }
   // 腾讯确认为空 + 新浪也挂：不是故障，是「确实没有」→ 200 空数组（与旧行为一致）
   tencent = "empty"; sina = "down";

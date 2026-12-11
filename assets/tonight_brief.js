@@ -126,6 +126,7 @@
       value: null,
       /* 两行决策签名（为什么是现在 / 哪个价作废）：和上面的价位是同一次决策，文字由内核给；价值舱不走波段签名 */
       sig: null,
+      techAlert: null,
     };
     if (pod !== "VALUE_CRISIS" && G.signatureFor) {
       var sg = G.signatureFor(stock, holding || null);
@@ -201,6 +202,11 @@
         return cardFor(stockOf(c, c, sim, st), null, ctx);
       });
     var lead = G.leadFor();
+    /* 隔夜科技重挫时，被识别为科技 / 算力关联的持仓卡和观察卡各带一条点名警示；文字由内核给，底线用这张卡自己已核验的那个数 */
+    if (lead && lead.tier && G.core.techAlertFor)
+      holdings.concat(watch).forEach(function (c) {
+        c.techAlert = G.core.techAlertFor(lead, { code: c.code }, c.status === "OK" && c.stop !== null && !c.value ? c.stopText : "");
+      });
     var radar = G.squeezeBoard();
     var clk = summary ? summary.clock : null;
     var slots = {};

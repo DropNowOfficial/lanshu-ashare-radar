@@ -64,7 +64,7 @@ jobs:
           echo "dev server did not answer /api/health with 200"; cat /tmp/dev_server.log; exit 1
       - name: Playwright E2E suites
         run: |
-          for f in v102_flow elder_standalone_smoke brief_flow vault_flow quant_lab themes_live auction_desk elder_honesty tutorial_targets v1011_live_defects page_errors; do
+          for f in v103_flow v102_flow elder_standalone_smoke brief_flow vault_flow quant_lab themes_live auction_desk elder_honesty tutorial_targets v1011_live_defects page_errors; do
             echo "::group::$f"
             node "tests/e2e/$f.js"
             echo "::endgroup::"

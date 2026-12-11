@@ -55,7 +55,7 @@ const engineRead = (page, presetId, trials) =>
       ok(presets.length === 4 && presets[0].on && presets.filter((p) => p.on).length === 1, "four presets, the first one active");
       ok(presets.every((p) => !/[A-Za-z]{2,}/.test(p.text) && !/\d+\s*%/.test(p.text)), "preset cards carry no Latin jargon and no hardcoded win rate: " + presets.map((p) => p.text.slice(0, 12)).join(" / "));
       const pickText = await page.innerText("#gcLabPick");
-      ok(/股价位置在 10% ～ 42% 之间/.test(pickText) && /资金进出不低于 0\.04/.test(pickText) && /离 20 日均价不低于 −2\.0%/.test(pickText), "the active rules are spelled out in plain Chinese");
+      ok(/20日箱体水位在 10% ～ 42% 之间/.test(pickText) && /收盘资金站队不低于 0\.04/.test(pickText) && /离20日均价远近不低于 −2\.0%/.test(pickText), "the active rules are spelled out in plain Chinese");
       // ---------- 2. 灯与引擎一致 ----------
       const want = await engineRead(page, "box_dip_cmf", 1);
       const lamp = await page.$eval("#gcLabLight .gc-lab-lamp", (e) => ({ light: e.getAttribute("data-light"), text: e.textContent.trim() }));
@@ -103,15 +103,21 @@ const engineRead = (page, presetId, trials) =>
       await page.selectOption("#gcLabOp", "<=");
       await page.fill("#gcLabVal", "40");
       await page.click("#gcLabPick [data-lab-add]");
-      ok(/涨跌力度不高于 40/.test(await page.innerText("#gcLabPick")) && (await page.$eval("#gcLabCustom", (e) => e.open)), "adding a condition shows it in plain Chinese and keeps the builder open");
+      ok(/涨跌力气占比不高于 40/.test(await page.innerText("#gcLabPick")) && (await page.$eval("#gcLabCustom", (e) => e.open)), "adding a condition shows it in plain Chinese and keeps the builder open");
       // ---------- 5. 体检 / 相似 / 公式抽屉 ----------
       ok((await page.innerText("#gcLabFactorBox")).trim() === "" && (await page.innerText("#gcLabFormulaBox")).trim() === "", "drawers render nothing until opened");
       const visible = (await page.evaluate(() => Array.from(document.querySelectorAll("#gcLab a[href*='github.com']")).filter((a) => a.getClientRects().length).length));
       ok(visible === 0, "no GitHub link is visible outside the formula drawer");
       await page.click("#gcLabFactors > summary");
       await page.waitForSelector("#gcLabFactorBox [data-lab-factor]");
-      const facts = await page.$$eval("#gcLabFactorBox [data-lab-factor]", (els) => els.map((e) => e.innerText.replace(/\s+/g, " ")));
-      ok(facts.length === 10 && facts.every((t) => !/[A-Za-z]{3,}/.test(t)), "ten factor one-liners, none with a Latin code name: " + facts[0]);
+      // V10.3：每项先写中文名和大白话；英文代号只允许出现在名字后面那个灰色小角标（sub.gc-fcode）里，正文里一个都没有
+      const facts = await page.$$eval("#gcLabFactorBox [data-lab-factor]", (els) => els.map((e) => {
+        const subs = Array.from(e.querySelectorAll("sub.gc-fcode"));
+        const code = subs.length === 1 ? subs[0].textContent : "";
+        const text = Array.from(e.querySelectorAll("*")).filter((n) => !n.closest("sub.gc-fcode")).reduce((acc, n) => acc + Array.from(n.childNodes).filter((c) => c.nodeType === 3).map((c) => c.textContent).join(" "), Array.from(e.childNodes).filter((c) => c.nodeType === 3).map((c) => c.textContent).join(" "));
+        return { id: e.getAttribute("data-lab-factor"), code, text: text.replace(/\s+/g, " ").trim() };
+      }));
+      ok(facts.length === 10 && facts.every((f) => f.code === f.id && f.text.length > 20 && !/[A-Za-z]{3,}/.test(f.text)), "ten factor one-liners: plain Chinese, the Latin code only as the grey subscript: " + facts[0].text);
       const startOn = await page.$eval("#gcLabStock", (e) => e.value);
       ok(startOn === (want.hits.length ? want.hits[0] : "000034"), "the health check starts on the stock you just opened, else on the ledger's first holding: " + startOn);
       ok(/^★ /.test(await page.$eval("#gcLabStock option", (e) => e.textContent)), "ledger stocks are listed first and starred in the picker");
@@ -123,7 +129,7 @@ const engineRead = (page, presetId, trials) =>
       await page.waitForSelector("#gcLabFormulaBox table");
       const links = await page.$$eval("#gcLabFormulaBox a", (els) => els.map((a) => a.href));
       ok(links.length === 8 && links.every((h) => /^https:\/\/github\.com\//.test(h)), "formula drawer keeps the 8 GitHub sources");
-      ok(/RSV20/.test(await page.innerText("#gcLabFormulaBox")) && /股价位置/.test(await page.innerText("#gcLabFormulaBox")), "formula drawer maps each plain name to its code and formula");
+      ok(/RSV20/.test(await page.innerText("#gcLabFormulaBox")) && /20日箱体水位/.test(await page.innerText("#gcLabFormulaBox")), "formula drawer maps each plain name to its code and formula");
       const all = await page.innerText("#gcLab");
       ok(!BANNED.test(all), "no fence-sitting phrases in the lab");
       ok(!/2026-12-0[89]/.test(all.replace(new RegExp(want.asOf, "g"), "")), "no frozen archive date other than the bundled bars' own date");

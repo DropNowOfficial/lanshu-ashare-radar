@@ -387,6 +387,15 @@
 </div>
 <div class="view-panel" id="viewQuantLab">
 <div class="gc-md" id="gcLab" aria-label="量化因子：三步向导">
+<nav class="gc-lab-road" id="gcLabRoad" aria-label="零基础四级闯关路线">
+<p class="gc-lab-road-h">零基础也能走完的四级闯关 <span id="gcLabRoadNote">一级一级来，点哪一级就带你到哪</span></p>
+<ol>
+<li><button type="button" data-lab-road="1"><i>Lv.1</i><b>看懂单股十项白话体检</b><span>一只票、十句大白话</span></button></li>
+<li><button type="button" data-lab-road="2"><i>Lv.2</i><b>点中文积木零代码拼因子</b><span>三个下拉框拼出公式</span></button></li>
+<li><button type="button" data-lab-road="3"><i>Lv.3</i><b>过期末真题卷筛掉红灯</b><span>没见过的行情里还灵不灵</span></button></li>
+<li><button type="button" data-lab-road="4"><i>Lv.4</i><b>丢进云端模拟盘静默跟跑</b><span>每天收盘自动结算，不用盯</span></button></li>
+</ol>
+</nav>
 <ol class="gc-lab-steps" id="gcLabSteps" aria-label="三步走">
 <li><button type="button" data-lab-step="1"><b>① 选战法</b><span>用大白话挑一个</span></button></li>
 <li><button type="button" data-lab-step="2"><b>② 看灯</b><span>扣费后净胜率 · 防过拟合</span></button></li>
@@ -398,7 +407,10 @@
 <li><b>① 选战法：</b>每个战法就是几条条件（比如「跌到箱体下沿」加「有资金在接」）。点一个，下面的统计跟着变。</li>
 <li><b>② 看灯：</b>绿灯 = 扣完 0.30% 来回费用、去掉扎堆的重复样本、再扣掉「多试几次总能碰对」的水分之后，仍然站得住；黄灯只观察；红灯别用。</li>
 <li><b>③ 进图表定止损：</b>名单只说明「现在满足这几条」。买不买、买多少、哪里认错，看每只票下面那两行：为什么是现在、哪个价作废。</li>
-<li><b>想自己动手：</b>往下翻到「自建因子工坊」，写一条公式，样本外会告诉你它是真有用还是凑出来的。</li>
+<li><b>想自己动手：</b>往下翻到「自建因子工坊」。不会写公式也行：点三个中文下拉框，积木替你拼。</li>
+<li><b>这里的「考试」是怎么考的：</b>把历史日线按时间切三段。前面一大段是<b>平时练习册</b>，只在这里定分数线；中间<b>空 11 天撕掉不用</b>，隔离防偷看答案（一笔信号要拿 5 天才出结果，不隔开就等于带着答案进考场）；最后一段是<b>期末没见过的真题卷</b>，分数线原样搬过去、一个数都不许改，这叫冻结大考。</li>
+<li><b>为什么试得越多灯越难绿：</b>蒙一百次总能蒙对几次。页面会记下你一共试了几个，试得越多，就从成绩里扣掉越多「撞大运的水分」（学名叫降偏夏普 DSR）。</li>
+<li><b>考过了再干什么：</b>丢进最下面的「云端静默模拟盘」，让它从今天起用真实开盘价一天一天跟跑，不花一分钱。</li>
 </ol>
 <p><button type="button" class="gc-md-mini" data-forge-jump>去自建因子工坊 ↓</button></p>
 </details>
@@ -406,6 +418,7 @@
 <section class="gc-md-card" id="gcLabLight" aria-label="第二步：看灯"></section>
 <section class="gc-md-card" id="gcLabHits" aria-label="第三步：今日命中，进图表定止损"></section>
 <section class="gc-md-card" id="gcForge" aria-label="自建因子工坊"></section>
+<section class="gc-md-card" id="gcPaper" aria-label="我的云端静默模拟盘"></section>
 <details class="gc-md-card gc-md-fold" id="gcLabFactors"><summary>单只股票的十项体检（一项一句大白话）</summary><div id="gcLabFactorBox"></div></details>
 <details class="gc-md-card gc-md-fold" id="gcLabAnalogs"><summary>历史上长得像的时候，后来怎么走</summary><div id="gcLabAnalogBox"></div></details>
 <details class="gc-md-card gc-md-fold" id="gcLabFormula"><summary>公式与开源出处（想核对数学的人看）</summary><div id="gcLabFormulaBox"></div></details>
@@ -777,6 +790,7 @@
 <script src="assets/swing_quant_engine.js"></script>
 <script src="assets/factor_forge.js"></script>
 <script src="assets/decision_kernel.js"></script>
+<script src="assets/paper_sim.js"></script>
 <script src="assets/backtest_view.js"></script>
 <script src="assets/plan_cadence.js"></script>
 <script src="assets/market_desk.js"></script>

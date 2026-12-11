@@ -57,9 +57,9 @@ const combo = (o) =>
   ok(/未核验/.test(core.factorPlain("RSV20", NaN).reading) && /未核验/.test(core.factorPlain("CMF20", null).reading), "no value → 'unverified', never a default reading");
   ok(core.factorPlain("MADE_UP", 1) === null, "an unknown factor is not described");
   // 规则翻译
-  ok(core.rulePlain({ factor: "RSV20", op: "between", min: 0.1, max: 0.42 }) === "股价位置在 10% ～ 42% 之间" && core.rulePlain({ factor: "NOPE", op: ">=", val: 1 }) === "", "between rule → plain: " + core.rulePlain({ factor: "RSV20", op: "between", min: 0.1, max: 0.42 }));
-  ok(core.rulePlain({ factor: "RSI14", op: "<=", val: 36 }) === "涨跌力度不高于 36", "<= rule → plain: " + core.rulePlain({ factor: "RSI14", op: "<=", val: 36 }));
-  ok(core.rulePlain({ factor: "BIAS20", op: ">=", val: -0.02 }) === "离 20 日均价不低于 −2.0%", ">= rule with percent unit: " + core.rulePlain({ factor: "BIAS20", op: ">=", val: -0.02 }));
+  ok(core.rulePlain({ factor: "RSV20", op: "between", min: 0.1, max: 0.42 }) === "20日箱体水位在 10% ～ 42% 之间" && core.rulePlain({ factor: "NOPE", op: ">=", val: 1 }) === "", "between rule → plain: " + core.rulePlain({ factor: "RSV20", op: "between", min: 0.1, max: 0.42 }));
+  ok(core.rulePlain({ factor: "RSI14", op: "<=", val: 36 }) === "涨跌力气占比不高于 36", "<= rule → plain: " + core.rulePlain({ factor: "RSI14", op: "<=", val: 36 }));
+  ok(core.rulePlain({ factor: "BIAS20", op: ">=", val: -0.02 }) === "离20日均价远近不低于 −2.0%", ">= rule with percent unit: " + core.rulePlain({ factor: "BIAS20", op: ">=", val: -0.02 }));
   ok(!LATIN.test(core.rulePlain({ factor: "ALPHA54", op: ">=", val: 0.55 })), "rule text has no Latin jargon");
 }
 // ---------- 3. 灯：扣费净胜率 + 防过拟合三道门，一句能被证伪的话 ----------

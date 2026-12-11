@@ -23,6 +23,9 @@
   function sign(v, d) {
     return isNum(v) ? (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d === undefined ? 2 : d) + "%" : "未核验";
   }
+  function signed(v, d) {
+    return isNum(v) ? (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d === undefined ? 2 : d) : "未核验";
+  }
   function tone(v) {
     return isNum(v) ? (v > 0 ? "up" : v < 0 ? "down" : "") : "";
   }
@@ -53,6 +56,81 @@
     var b = Array.isArray(bars) && bars.length ? bars[bars.length - 1] : null;
     var d = b && (b.date || b.d || b[0]);
     return typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : "";
+  }
+  function P() {
+    return root.GuanChaoPaper || null;
+  }
+  /* 因子名：中文在前，英文代号是后面的灰色小字 */
+  function fname(k, id) {
+    var f = k && k.core.factorPlain ? k.core.factorPlain(id, null) : null;
+    return esc(f ? f.label : id) + '<sub class="gc-fcode">' + esc(id) + "</sub>";
+  }
+  function apiBase() {
+    var loc = root.location;
+    if (!loc || !loc.origin || loc.protocol === "file:" || /github\.io$/.test(String(loc.hostname || ""))) return null;
+    return loc.origin;
+  }
+  /* 「跟沪深300 比」的积木要用沪深300 的真实日线：数据集里没有就去取一次，取到了重画；取不到就照实显示未核验 */
+  var hs300 = { asked: false };
+  function ensureHs300() {
+    var f = F(),
+      ds = dataset();
+    if (!f || !ds || f.hs300Of(ds) || hs300.asked) return;
+    var base = apiBase();
+    if (!base || typeof root.fetch !== "function") return;
+    hs300.asked = true;
+    root
+      .fetch(base + "/api/kline?code=sh000300&period=day&adj=qfq&count=400")
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j || j.ok === false || !Array.isArray(j.bars) || j.bars.length < 30) return;
+        ds.hs300_bars = j.bars;
+        merged = { src: null, key: "", ds: null };
+        forge.boardKey = "";
+        var st = state();
+        if (st && st.activeView === "viewQuantLab") {
+          liveCheck();
+          renderBoard();
+        }
+      })
+      .catch(function () {});
+  }
+  /* 四级闯关：做过哪一级就打勾，存在这台设备上；下一级高亮 */
+  var ROAD_KEY = "guanchao_lab_road_v1";
+  var road = null;
+  function roadState() {
+    if (road) return road;
+    road = {};
+    try {
+      var j = JSON.parse(root.localStorage.getItem(ROAD_KEY) || "null");
+      if (j && typeof j === "object") [1, 2, 3, 4].forEach(function (n) { road[n] = j[n] === true; });
+    } catch (e) {}
+    return road;
+  }
+  function roadDone(n) {
+    var r = roadState();
+    if (r[n]) return;
+    r[n] = true;
+    try {
+      root.localStorage.setItem(ROAD_KEY, JSON.stringify(r));
+    } catch (e) {}
+    renderRoad();
+  }
+  function renderRoad() {
+    var nav = $("gcLabRoad");
+    if (!nav) return;
+    var r = roadState();
+    var next = [1, 2, 3, 4].filter(function (n) { return !r[n]; })[0] || 0;
+    nav.querySelectorAll("[data-lab-road]").forEach(function (b) {
+      var n = Number(b.getAttribute("data-lab-road"));
+      b.classList.toggle("done", !!r[n]);
+      b.classList.toggle("on", n === next);
+      n === next ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current");
+    });
+    var note = $("gcLabRoadNote");
+    if (note) note.textContent = next ? "已过 " + (4 - [1, 2, 3, 4].filter(function (n) { return !r[n]; }).length) + " / 4 级 · 下一级：Lv." + next : "四级都走过了：以后每天收盘看一眼模拟盘就行";
   }
   function presets() {
     var q = Q();
@@ -193,7 +271,7 @@
     var opts = ["RSV20", "RESI20", "IMXD20", "ER20", "CORD20", "WVMA20", "CMF20", "ALPHA54", "RSI14", "BIAS20"]
       .map(function (id) {
         var f = k.core.factorPlain(id, null);
-        return '<option value="' + id + '">' + esc(f.label) + "</option>";
+        return '<option value="' + id + '">' + esc(f.label + " " + id) + "</option>";
       })
       .join("");
     el.innerHTML =
@@ -202,7 +280,7 @@
       '<p class="gc-md-note">现在用的条件（' + lab.rules.length + " 条）：" + (chips || "还没有条件，等于什么都选。") + "</p>" +
       '<details class="gc-lab-custom" id="gcLabCustom"' + (lab.customOpen ? " open" : "") + "><summary>自己加减条件</summary>" +
       '<div class="gc-md-add"><select id="gcLabFactor" aria-label="选一项指标">' + opts + '</select><select id="gcLabOp" aria-label="高于还是低于"><option value="&lt;=">不高于</option><option value="&gt;=">不低于</option></select><input type="number" id="gcLabVal" step="0.01" value="0.35" aria-label="数值（按公式里的原始刻度填）"><button type="button" class="gc-md-mini" data-lab-add>加入</button></div>' +
-      '<p class="gc-md-note">数值按“公式与开源出处”里的原始刻度填（比如股价位置 35% 填 0.35）。这次打开页面已经试了 ' + lab.trials + " 组条件；试得越多，灯越难绿，这是故意的。</p></details>";
+      '<p class="gc-md-note">数值按“公式与开源出处”里的原始刻度填（比如「20日箱体水位」35% 填 0.35）。这次打开页面已经试了 ' + lab.trials + " 组条件；试得越多，灯越难绿，这是故意的。</p></details>";
   }
   function renderLight(k, read, combo) {
     var el = $("gcLabLight");
@@ -300,7 +378,7 @@
           ids
             .map(function (id) {
               var f = k.core.factorPlain(id, feat[id]);
-              return '<li data-lab-factor="' + id + '"><b>' + esc(f.label) + '</b><span class="num">' + esc(k.core.factorValue(id, feat[id])) + "</span><p>" + esc(f.reading) + '</p><small>' + esc(f.what) + "</small></li>";
+              return '<li data-lab-factor="' + id + '"><b>' + fname(k, id) + '</b><span class="num">' + esc(k.core.factorValue(id, feat[id])) + "</span><p>" + esc(f.reading) + "</p><small>" + esc(f.gist) + " " + esc(f.what) + "</small></li>";
             })
             .join("") +
           "</ul>"
@@ -345,7 +423,7 @@
       '<div class="gc-md-scroll"><table class="gc-md-table"><thead><tr><th>大白话</th><th>代号与公式</th><th>开源出处</th><th>偏买的区间</th><th>偏卖 / 回避的区间</th></tr></thead><tbody>' +
       q.GITHUB_FACTOR_DEFS.map(function (d) {
         var f = k.core.factorPlain(d.id, null);
-        return '<tr><th scope="row">' + esc(f ? f.label : d.id) + "</th><td><b>" + esc(d.id) + "</b><br><code>" + esc(d.formula) + '</code></td><td><a href="' + esc(d.repoUrl) + '" target="_blank" rel="noopener">' + esc(d.repo) + " ↗</a></td><td>" + esc(d.buyZoneText) + "</td><td>" + esc(d.trimZoneText) + "</td></tr>";
+        return '<tr><th scope="row">' + fname(k, d.id) + (f ? '<br><small class="gc-md-sub">' + esc(f.gist) + "</small>" : "") + "</th><td><b>" + esc(d.id) + "</b><br><code>" + esc(d.formula) + '</code></td><td><a href="' + esc(d.repoUrl) + '" target="_blank" rel="noopener">' + esc(d.repo) + " ↗</a></td><td>" + esc(d.buyZoneText) + "</td><td>" + esc(d.trimZoneText) + "</td></tr>";
       }).join("") +
       "</tbody></table></div>";
   }
@@ -389,6 +467,13 @@
           lab.trials++;
           return renderAnalogs();
         }
+        var rd = ev.target.closest("[data-lab-road]");
+        if (rd) {
+          var lv = rd.getAttribute("data-lab-road");
+          var dest = $({ 1: "gcLabFactors", 2: "gcLego", 3: "gcForgeBoard", 4: "gcPaper" }[lv]);
+          if (lv === "1" && dest && !dest.open) dest.open = true;
+          return void (dest && dest.scrollIntoView({ block: "start", behavior: "smooth" }));
+        }
         if (ev.target.closest("[data-forge-jump]")) {
           var fg = $("gcForge");
           return void (fg && fg.scrollIntoView({ block: "start", behavior: "smooth" }));
@@ -410,6 +495,7 @@
         var f = $(id);
         f &&
           f.addEventListener("toggle", function () {
+            if (id === "gcLabFactors" && f.open) roadDone(1);
             renderFactors(K());
             renderAnalogs();
             renderFormula();
@@ -439,6 +525,8 @@
     renderAnalogs();
     renderFormula();
     renderForge();
+    renderPaper();
+    renderRoad();
   }
   /* ============================ 自建因子工坊 ============================
    * 公式 → GuanChaoForge.parse（白名单语法树，零 eval）→ evaluate（样本内 60% → 隔离 11 天 → 冻结样本外）
@@ -567,7 +655,7 @@
     if (!f || !q || !ds || !code || !hasBars(code) || looksIndex(code)) return null;
     var w = stockOf(code);
     var bars = q.cleanTradableBars ? q.cleanTradableBars(ds.stock_bars[code]) : ds.stock_bars[code];
-    var r = f.compute(expr, bars, { mkt: ds.sse_bars });
+    var r = f.compute(expr, bars, { mkt: ds.sse_bars, hs300: f.hs300Of(ds) });
     if (!r.ok) return null;
     for (var i = r.series.length - 1; i >= 0 && i >= r.series.length - 5; i--) if (isFinite(r.series[i])) return { name: (w && w.name) || code, date: bars[i].d, value: r.series[i] };
     return { name: (w && w.name) || code, date: "", value: null };
@@ -601,13 +689,13 @@
   }
   function healthCard(k, row, extraBtns) {
     var h = k.core.factorHealth(row.stats);
-    var nm = row.kind === "builtin" ? (k.core.factorPlain(row.id, null) || {}).label || row.id : row.name;
+    var nm = row.kind === "builtin" ? fname(k, row.id) : esc(row.name);
     var line = function (x) {
       return '<p class="gc-forge-line" data-tone="' + esc(x.tone) + '">' + esc(x.text) + "</p>";
     };
     return (
       '<article class="gc-forge-row" data-forge-row="' + esc(row.id) + '" data-kind="' + esc(row.kind) + '" data-light="' + esc(h.light) + '">' +
-      '<header><span class="gc-lab-lamp sm" data-light="' + esc(h.light) + '">' + esc(h.lightLabel) + "</span><b>" + esc(nm) + '</b><span class="gc-md-chip">' + esc(KIND_LABEL[row.kind] || "草稿") + '</span><span class="gc-forge-dir">押：数值越' + (row.dir === -1 ? "小" : "大") + "，之后越容易涨</span>" + (extraBtns || "") + "</header>" +
+      '<header><span class="gc-lab-lamp sm" data-light="' + esc(h.light) + '">' + esc(h.lightLabel) + "</span><b>" + nm + '</b><span class="gc-md-chip">' + esc(KIND_LABEL[row.kind] || "草稿") + '</span><span class="gc-forge-dir">押：数值越' + (row.dir === -1 ? "小" : "大") + "，之后越容易涨</span>" + (extraBtns || "") + "</header>" +
       '<p class="gc-forge-head">' + esc(h.headline) + "</p>" +
       line(h.aim) + line(h.money) + line(h.state) +
       (row.expr ? '<code class="gc-forge-expr">' + esc(row.expr) + "</code>" : "") +
@@ -643,14 +731,15 @@
       .map(function (r) {
         var h = k.core.factorHealth(r.stats);
         cnt[h.light] = (cnt[h.light] || 0) + 1;
-        var btn = r.kind === "builtin" ? "" : '<span class="gc-forge-acts"><button type="button" class="gc-md-mini" data-forge-load="' + esc(r.id) + '">拿来改</button>' + (r.kind === "mine" ? '<button type="button" class="gc-md-mini" data-forge-del="' + esc(r.id) + '">删除</button>' : "") + "</span>";
+        var toPaper = '<button type="button" class="gc-md-mini" data-paper-add="' + esc((r.kind === "mine" ? "custom" : r.kind) + ":" + r.id) + '" title="用默认本金一键报名，从今天起每天收盘自动结算">丢进模拟盘</button>';
+        var btn = '<span class="gc-forge-acts">' + (r.kind === "builtin" ? "" : '<button type="button" class="gc-md-mini" data-forge-load="' + esc(r.id) + '">拿来改</button>') + (r.kind === "mine" ? '<button type="button" class="gc-md-mini" data-forge-del="' + esc(r.id) + '">删除</button>' : "") + toPaper + "</span>";
         return healthCard(k, r, btn);
       })
       .join("");
     var sp = lb.split;
     el.innerHTML =
       (sp
-        ? '<p class="gc-md-note" id="gcForgeSplit">怎么考的：前 ' + sp.isDates + " 个交易日（" + esc(sp.isStart.slice(5)) + " ~ " + esc(sp.isEnd.slice(5)) + "）是样本内，只在这一段里定「读数排前两成」的门槛；中间空出 " + sp.embargoDates + " 个交易日不用（防止答案漏过去）；最后 " + sp.oosDates + " 个交易日（" + esc(sp.oosStart.slice(5)) + " ~ " + esc(sp.oosEnd.slice(5)) + "）是冻结样本外，门槛原样搬过去，一个数都不调。信号第二天开盘买、拿 5 个交易日、来回扣 0.30%。</p>"
+        ? '<p class="gc-md-note" id="gcForgeSplit">怎么考的：前 ' + sp.isDates + " 个交易日（" + esc(sp.isStart.slice(5)) + " ~ " + esc(sp.isEnd.slice(5)) + "）是「平时练习册」（样本内），只在这一段里定分数线——读数排前两成才算及格；中间空出 " + sp.embargoDates + " 个交易日撕掉不用（隔离带，防偷看答案）；最后 " + sp.oosDates + " 个交易日（" + esc(sp.oosStart.slice(5)) + " ~ " + esc(sp.oosEnd.slice(5)) + "）是「期末没见过的真题卷」（冻结样本外），分数线原样搬过去，一个数都不调。信号第二天开盘买、拿 5 个交易日、来回扣 0.30%。</p>"
         : "") + html;
     if (lead)
       lead.textContent =
@@ -668,6 +757,7 @@
     }
     forge.tried[normExpr(def.expr)] = true;
     forge.boardKey = "";
+    roadDone(3);
     var stats = f.evaluate(v.factor, scanDataset(), { trials: trialCount() });
     el.innerHTML = '<h4>试算结果（还没保存）</h4>' + healthCard(k, { kind: "draft", id: "draft", name: v.factor.name, expr: v.factor.expr, dir: v.factor.dir, stats: stats }, "");
     renderBoard();
@@ -702,13 +792,22 @@
       '<p class="gc-lab-head" id="gcForgeLead">正在体检……</p>' +
       '<details class="gc-teach" id="gcForgeTeach"><summary>一分钟学会自己造因子</summary><ol>' +
       "<li><b>因子是什么：</b>一条算术，把每只股票每天的日线算成一个数。这个数的大小要能说明「之后几天更容易涨还是更容易跌」，才算有用。</li>" +
-      "<li><b>怎么写：</b>用现成的名字（close 收盘、open 开盘、high 最高、low 最低、vol 成交量、mkt 大盘收盘）加函数（ma 平均、std 波动、max / min 区间最高最低、delay 往回看几天、rank_pct 在自己过去里排第几）和加减乘除。比如 <code>close / ma(close, 20) - 1</code> 就是「比二十日均线高出多少」。</li>" +
-      "<li><b>怎么判：</b>看三句话。<i>预测准星</i>——读数的排序和之后涨跌的排序对不对得上，0 是瞎猜；<i>扣费后真钱</i>——按样本内定好的门槛，第二天开盘买、拿 5 天、来回扣 0.30% 后赚不赚；<i>近期状态</i>——样本内好、没见过的样本外也好，才给绿灯。</li>" +
-      "<li><b>怎么改才不骗自己：</b>每改一次就算多试一次，灯会更难绿，这是故意的。先想清楚「这个数为什么会有用」再动手；参数用 5、10、20 这种常见的整数，别调成 17 这种只为好看的数；红灯就放弃，不要救。</li>" +
+      "<li><b>怎么写：</b>用现成的名字（close 收盘、open 开盘、high 最高、low 最低、vol 成交量、mkt 上证指数收盘、hs300 沪深300 收盘）加函数（ma 平均、std 波动、max / min 区间最高最低、delay 往回看几天、rank_pct 在自己过去里排第几）和加减乘除。比如 <code>close / ma(close, 20) - 1</code> 就是「比二十日均线高出多少」。</li>" +
+      "<li><b>怎么判：</b>看三句话。<i>预测准星</i>——读数的排序和之后涨跌的排序对不对得上（学名排序相关 Rank IC），0 是瞎猜；<i>扣费后真钱</i>——按练习册上定好的分数线，第二天开盘买、拿 5 天、来回扣 0.30% 后赚不赚；<i>近期状态</i>——练习册（样本内）上好、没见过的期末真题卷（样本外）上也好，才给绿灯。</li>" +
+      "<li><b>考试怎么考：</b>前面一大段日线是平时练习册，只在这里定分数线；中间空 11 天撕掉不用，隔离防偷看答案；最后一段是期末没见过的真题卷，分数线原样搬过去、一个数都不许改（冻结大考）。</li>" +
+      "<li><b>怎么改才不骗自己：</b>每改一次就算多试一次，试得越多就扣掉越多「撞大运的水分」（学名降偏夏普 DSR），灯会更难绿，这是故意的。先想清楚「这个数为什么会有用」再动手；参数用 5、10、20 这种常见的整数，别调成 17 这种只为好看的数；红灯就放弃，不要救。</li>" +
       "<li><b>这里没有「一键优化」：</b>机器替你调参数，调出来的多半只是把过去背下来了。公式由你写，考试由样本外来判。</li>" +
       "</ol></details>" +
       '<h4>先点一个模板（6 个，都能直接改）</h4><div class="gc-forge-tpls">' + tpls + "</div>" +
       '<div class="gc-forge-tplnote" id="gcForgeTplNote"></div>' +
+      '<section class="gc-lego" id="gcLego" aria-label="中文积木：点选拼公式"><h4>不会写公式？点三下，中文积木替你拼</h4>' +
+      '<div class="gc-lego-row">' +
+      '<label class="gc-forge-f"><span>① 找什么盘面现象</span><select id="gcLegoWhat">' + f.LEGO.WHAT.map(function (w) { return '<option value="' + esc(w.id) + '">' + esc(w.label) + "</option>"; }).join("") + "</select></label>" +
+      '<label class="gc-forge-f"><span>② 观察几天窗口</span><select id="gcLegoWin">' + f.LEGO.WIN.map(function (n) { return '<option value="' + n + '"' + (n === 5 ? " selected" : "") + ">最近 " + n + " 天</option>"; }).join("") + "</select></label>" +
+      '<label class="gc-forge-f"><span>③ 跟谁比</span><select id="gcLegoRef">' + f.LEGO.REF.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.label) + "</option>"; }).join("") + "</select></label>" +
+      "</div>" +
+      '<div class="gc-lego-out" id="gcLegoOut" aria-live="polite"></div>' +
+      '<div class="gc-forge-btns"><button type="button" class="gc-md-addbtn" data-lego-use>用这块积木试算（看灯，不保存）</button></div></section>' +
       '<div class="gc-forge-edit">' +
       '<label class="gc-forge-f"><span>名字</span><input id="gcForgeName" type="text" maxlength="24" placeholder="给它起个自己看得懂的名字" autocomplete="off"></label>' +
       '<label class="gc-forge-f wide"><span>公式</span><input id="gcForgeExpr" type="text" maxlength="240" placeholder="例如 close / ma(close, 20) - 1" spellcheck="false" autocomplete="off" autocapitalize="off"></label>' +
@@ -726,6 +825,13 @@
     });
     host.addEventListener("change", function (ev) {
       if (ev.target && ev.target.id === "gcForgeDir") liveCheck();
+      if (ev.target && /^gcLego(What|Win|Ref)$/.test(ev.target.id)) {
+        var lg = renderLego();
+        if (lg) {
+          fillEditor({ name: lg.name, expr: lg.expr, dir: lg.dir }, "<p><b>这块积木在找什么：</b>" + esc(lg.plain) + "</p>");
+          roadDone(2);
+        }
+      }
     });
     host.addEventListener("click", function (ev) {
       var kk = K(),
@@ -752,6 +858,23 @@
           inp.setSelectionRange(a + tok.length, a + tok.length);
         } catch (e) {}
         return void liveCheck();
+      }
+      if (ev.target.closest("[data-lego-use]")) {
+        var lg = renderLego();
+        if (!lg) return;
+        fillEditor({ name: lg.name, expr: lg.expr, dir: lg.dir }, "<p><b>这块积木在找什么：</b>" + esc(lg.plain) + "</p>");
+        roadDone(2);
+        say("积木已经放进公式栏。下面这张卡就是它在期末真题卷上的成绩；满意再点「保存到我的因子」。", "ok");
+        return renderTry(kk, { name: lg.name, expr: lg.expr, dir: lg.dir });
+      }
+      var pa = ev.target.closest("[data-paper-add]");
+      if (pa) {
+        var pv = pa.getAttribute("data-paper-add");
+        var pk = $("gcPaperPick");
+        if (pk) pk.value = pv;
+        var box0 = $("gcPaper");
+        box0 && box0.scrollIntoView({ block: "start", behavior: "smooth" });
+        return void paperEnroll(pv);
       }
       if (ev.target.closest("[data-forge-try]")) {
         if (!liveCheck()) return say("公式还不能用，先按上面那行提示改。", "warn");
@@ -865,6 +988,439 @@
         }
       });
   }
+  /* 中文积木：三个下拉框 → 一条合法公式 + 逐段大白话。拼出来的和手写的走同一个解释器、同一场考试。 */
+  function renderLego() {
+    var f = F(),
+      out = $("gcLegoOut");
+    if (!f || !out || !$("gcLegoWhat")) return null;
+    var lg = f.legoCompose({ what: $("gcLegoWhat").value, win: Number($("gcLegoWin").value), ref: $("gcLegoRef").value });
+    if (!lg.ok) {
+      out.innerHTML = '<p class="gc-md-alert danger">' + esc(lg.error) + "</p>";
+      return null;
+    }
+    if (lg.ref === "hs300") ensureHs300();
+    out.innerHTML =
+      '<p class="gc-lego-plain">' + esc(lg.plain) + "</p>" +
+      '<p class="gc-lego-expr"><span>拼出来的公式</span><code class="gc-forge-expr">' + esc(lg.expr) + "</code></p>" +
+      '<ol class="gc-lego-words" aria-label="逐段翻译">' +
+      lg.words
+        .map(function (w) {
+          return "<li><code>" + esc(w.code) + "</code><span>" + esc(w.zh) + "</span></li>";
+        })
+        .join("") +
+      "</ol>";
+    return lg;
+  }
+
+  /* ============================ 我的云端静默模拟盘 ============================
+   * 结算全部在边缘节点上做（/api/paper，云端键 paper:<账户>，和账本分开）；这里只负责报名、看结果、导出契约。
+   * 页面从不上传持仓、委托或净值，所以改不了已经锁定的委托，也伪造不了历史净值。 */
+  var paper = { built: false, forAcct: null, status: "idle", data: null, note: "", tone: "", busy: false, confirm: "", exportId: "" };
+  function yuan(v) {
+    return isNum(v) ? Number(v).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "未核验";
+  }
+  function paperSay(text, toneName) {
+    paper.note = text || "";
+    paper.tone = toneName || "";
+    var el = $("gcPaperNote");
+    if (el) {
+      el.textContent = paper.note;
+      el.setAttribute("data-tone", paper.tone);
+    }
+  }
+  function paperFail(res, doing) {
+    if (res && res.stale) return;
+    if (res && res.locked) return paperSay(doing + "没成功：云端被口令锁着。解锁之后再点一次。", "warn");
+    if (res && res.hint) return paperSay(doing + "没成功：" + res.hint, "warn");
+    if (res && res.error === "rev_conflict") return paperSay(doing + "没成功：云端刚刚被另一台设备或定时结算更新过，请再点一次。", "warn");
+    paperSay(doing + "没成功：没连上边缘节点。模拟盘只在云端结算，这台设备上不会假装结算。", "warn");
+  }
+  function paperLoad() {
+    var acct = accountKey();
+    if (paper.forAcct === acct) return;
+    paper.forAcct = acct;
+    paper.confirm = "";
+    paper.exportId = "";
+    var v = vault();
+    paper.data = v && v.readPaperCache ? v.readPaperCache(acct) : null;
+    if (!v || !v.loadPaper || !v.token || !apiBase()) {
+      paper.status = "offline";
+      return;
+    }
+    paper.status = "loading";
+    v.loadPaper(v.token())
+      .then(function (res) {
+        if (paper.forAcct !== acct || (res && res.stale)) return;
+        if (res && res.ok) {
+          paper.data = res.paper;
+          paper.status = "ready";
+        } else {
+          paper.data = (res && res.cached) || paper.data;
+          paper.status = res && res.locked ? "locked" : "offline";
+        }
+        renderPaper();
+      })
+      .catch(function () {
+        if (paper.forAcct !== acct) return;
+        paper.status = "offline";
+        renderPaper();
+      });
+  }
+  /* 报名时带上的股票池：这个账户看得到的沪深 A 股（持仓、自选在前，其次内置池），最多 24 只 */
+  function paperUniverse() {
+    var p = P(),
+      ds = scanDataset(),
+      st = state();
+    if (!p || !ds) return [];
+    var first = {};
+    ((st && st.holdings) || []).forEach(function (h) {
+      if (h && Number(h.shares) > 0) first[h.code] = true;
+    });
+    if (st && st.stars)
+      Array.from(st.stars).forEach(function (c) {
+        first[c] = true;
+      });
+    var list = (ds.watchlist || []).filter(function (w) {
+      return w && !looksIndex(w.code);
+    });
+    list = list
+      .filter(function (w) {
+        return first[w.code];
+      })
+      .concat(
+        list.filter(function (w) {
+          return !first[w.code];
+        })
+      );
+    return p.sanitizeUniverse(
+      list.map(function (w) {
+        return { code: w.code, name: w.name };
+      })
+    );
+  }
+  function paperStrategy(value) {
+    var f = F();
+    var i = String(value || "").indexOf(":");
+    var kind = String(value || "").slice(0, i),
+      id = String(value || "").slice(i + 1);
+    if (kind === "rules") return { kind: "rules", name: "我改过的条件组合", rules: lab.rules };
+    if (kind === "draft") {
+      var d = draftOf();
+      return { kind: "custom", name: d.name || "公式栏草稿", expr: d.expr, dir: d.dir };
+    }
+    if (kind === "custom") {
+      var m = forge.mine.filter(function (x) {
+        return x.id === id;
+      })[0];
+      return m ? { kind: "custom", id: m.id, name: m.name, expr: m.expr, dir: m.dir } : null;
+    }
+    if (kind === "preset" || kind === "builtin" || (kind === "template" && f)) return { kind: kind, id: id };
+    return null;
+  }
+  function paperCall(body, doing, okText) {
+    var v = vault();
+    if (paper.busy) return;
+    if (!v || !v.paperAction || !v.token || !apiBase()) return paperFail(null, doing);
+    var acct = accountKey();
+    paper.busy = true;
+    paperSay(doing + "中……", "");
+    renderPaperSlots();
+    v.paperAction(v.token(), body)
+      .then(function (res) {
+        paper.busy = false;
+        if (paper.forAcct !== acct || (res && res.stale)) return;
+        if (!res || !res.ok) {
+          paperFail(res, doing);
+          return renderPaperSlots();
+        }
+        paper.data = res.paper;
+        paper.status = "ready";
+        paper.confirm = "";
+        // 边缘节点一次最多补 10 只票的归档：还有模拟盘在等数据、而且这一次确实补到了新的，就自动接着结算（最多再跟 4 次）
+        var waiting = res.paper.slots.some(function (x) {
+          return x.waiting;
+        });
+        var hops = Number(body && body._hop) || 0;
+        if (body.action !== "remove" && waiting && res.paper.warm && res.paper.warm.warmed > 0 && hops < 4) {
+          paperSay("正在给股票池建前复权日线归档（一次 10 只），马上就好……", "");
+          renderPaper();
+          return paperCall({ action: "settle", _hop: hops + 1 }, doing, okText);
+        }
+        paperSay(typeof okText === "function" ? okText(res.paper) : okText, "ok");
+        renderPaper();
+      })
+      .catch(function () {
+        paper.busy = false;
+        paperFail(null, doing);
+        renderPaperSlots();
+      });
+  }
+  function paperEnroll(value) {
+    var strat = paperStrategy(value || (($("gcPaperPick") || {}).value || ""));
+    if (!strat) return paperSay("先在上面选一个要跟跑的战法或因子。", "warn");
+    var uni = paperUniverse();
+    var cap = Number(($("gcPaperCap") || {}).value) || 100000;
+    paperCall({ action: "enroll", strategy: strat, capital: cap, universe: uni }, "报名", function (pj) {
+      var s = pj.slots[pj.slots.length - 1];
+      return s ? "「" + s.name + "」已报名，虚拟本金 " + s.capital / 10000 + " 万元。" + (s.startDate ? "起点是 " + s.startDate + " 收盘；" + (s.pendingOrders.length ? "已经锁好 " + s.pendingOrders.length + " 笔委托，下一个交易日开盘成交。" : "今天没有同时满足策略和买入区的股票，所以没有委托——这是实话，不是坏了。") : "日线归档还在建，第一次结算后才有起点。") : "已报名。";
+    });
+  }
+  function sideChip(side) {
+    var m = { BUY: ["买入", "hot"], SELL: ["卖出", "hold"], VOID: ["作废", ""], ADJ: ["除权", ""] }[side] || [side, ""];
+    return '<span class="gc-md-chip ' + m[1] + '">' + m[0] + "</span>";
+  }
+  /* 净值曲线：策略一条实线、沪深300 一条虚线，都从 100 起步。只画线，数字写在图例里。 */
+  function paperChart(slot) {
+    var eq = slot.equity || [];
+    if (eq.length < 2 || !(slot.benchBase > 0)) return '<p class="gc-md-note">净值曲线要有两个以上的结算日才画得出来；现在只有起点。</p>';
+    var a = eq.map(function (p) {
+      return (p.eq / slot.capital) * 100;
+    });
+    var b = eq.map(function (p) {
+      return (p.bench / slot.benchBase) * 100;
+    });
+    var lo = Math.min.apply(null, a.concat(b)),
+      hi = Math.max.apply(null, a.concat(b));
+    if (!(hi - lo > 0.01)) {
+      lo -= 1;
+      hi += 1;
+    }
+    var W = 320,
+      H = 96,
+      pad = 6;
+    var path = function (arr) {
+      return arr
+        .map(function (v, i) {
+          return (i ? "L" : "M") + ((i / (arr.length - 1)) * (W - 2 * pad) + pad).toFixed(1) + " " + (H - pad - ((v - lo) / (hi - lo)) * (H - 2 * pad)).toFixed(1);
+        })
+        .join(" ");
+    };
+    var base = H - pad - ((100 - lo) / (hi - lo)) * (H - 2 * pad);
+    return (
+      '<figure class="gc-paper-fig"><svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="模拟盘净值与沪深300 对比曲线">' +
+      (base > pad && base < H - pad ? '<line class="base" x1="' + pad + '" x2="' + (W - pad) + '" y1="' + base.toFixed(1) + '" y2="' + base.toFixed(1) + '"/>' : "") +
+      '<path class="bench" d="' + path(b) + '"/><path class="eq" d="' + path(a) + '"/></svg>' +
+      '<figcaption><span class="k-eq">实线 模拟盘 ' + signed(a[a.length - 1] - 100, 2) + '%</span><span class="k-bench">虚线 沪深300 ' + signed(b[b.length - 1] - 100, 2) + "%</span><span>" + esc(eq[0].d.slice(5)) + " → " + esc(eq[eq.length - 1].d.slice(5)) + "</span></figcaption></figure>"
+    );
+  }
+  function paperSlotHtml(slot) {
+    var p = P();
+    var sm = slot.summary || (p ? p.summary(slot) : {});
+    var kind = (p && p.KINDS[slot.strategy && slot.strategy.kind]) || "策略";
+    var head =
+      '<header><b>' + esc(slot.name) + '</b><span class="gc-md-chip">' + esc(kind) + '</span><span class="gc-md-chip">本金 ' + slot.capital / 10000 + " 万</span>" +
+      (slot.strategy && slot.strategy.demo ? '<span class="gc-md-chip hot">反面教材</span>' : "") +
+      '<span class="gc-forge-acts"><button type="button" class="gc-md-mini" data-paper-settle="' + esc(slot.id) + '"' + (paper.busy ? " disabled" : "") + '>结算到最新</button><button type="button" class="gc-md-mini" data-paper-export="' + esc(slot.id) + '">导出 QMT / PTrade 策略契约 JSON</button><button type="button" class="gc-md-mini" data-paper-remove="' + esc(slot.id) + '"' + (paper.busy ? " disabled" : "") + ">" + (paper.confirm === slot.id ? "再点一次确认移除" : "移除") + "</button></span></header>";
+    var line = !sm.started
+      ? '<p class="gc-forge-head">还没有起点：日线归档到齐后的第一次结算，才会记下起点净值并锁第一批委托。</p>'
+      : '<p class="gc-forge-head">从 ' + esc(sm.startDate) + " 收盘起跑，已结算 " + sm.days + ' 个交易日。净值 <span class="num">' + yuan(sm.equity) + '</span> 元（<span class="num ' + tone(sm.retPct) + '">' + signed(sm.retPct, 2) + '%</span>），同期沪深300 <span class="num ' + tone(sm.benchPct) + '">' + signed(sm.benchPct, 2) + "%</span>，" + (sm.excessPct >= 0 ? "跑赢 " : "跑输 ") + '<span class="num">' + Math.abs(sm.excessPct).toFixed(2) + "</span> 个百分点。" + "</p>" +
+        '<p class="gc-md-note">最大回撤 <span class="num">' + Number(sm.maxDrawdownPct).toFixed(2) + '%</span> · 已了结 ' + sm.closed + " 笔、其中赚钱 " + sm.wins + ' 笔 · 现金 <span class="num">' + yuan(sm.cash) + "</span> 元 · 最近结算日 " + esc(sm.lastSettled || "未核验") + "</p>";
+    var wait = slot.waiting ? '<p class="gc-md-alert">' + esc(slot.waiting.why) + "</p>" : "";
+    var pos = (slot.positions || []).length
+      ? '<ul class="gc-paper-list" aria-label="虚拟持仓">' +
+        slot.positions
+          .map(function (x) {
+            var pnl = (x.lastClose - x.cost) * x.shares;
+            return '<li><span class="gc-paper-nm">' + jump(x.code, x.name) + '</span><span class="num">' + x.shares + ' 股</span><span>成本 <i class="num">' + Number(x.cost).toFixed(2) + '</i></span><span>最新收盘 <i class="num">' + Number(x.lastClose).toFixed(2) + '</i></span><span class="num ' + tone(pnl) + '">浮动 ' + signed(pnl, 2) + ' 元</span><span>止损 <i class="num">' + Number(x.stop).toFixed(2) + "</i></span><span>" + esc(x.buyDate.slice(5)) + " 买入 · 已拿 " + x.days + " 天</span></li>";
+          })
+          .join("") +
+        "</ul>"
+      : '<p class="gc-md-empty">现在空仓。</p>';
+    var ord = (slot.pendingOrders || []).length
+      ? '<ul class="gc-paper-list locked" aria-label="明日已锁定委托">' +
+        slot.pendingOrders
+          .map(function (o) {
+            return "<li>" + sideChip(o.side) + '<span class="gc-paper-nm">' + jump(o.code, o.name) + '</span><span class="num">' + o.shares + ' 股</span><span class="gc-paper-lock">已锁定 · ' + esc(p ? p.bjStamp(o.lockedAtMs).slice(5) : "") + ' · 下一个交易日开盘价成交，中途不改</span><p>' + esc(o.reason) + "</p></li>";
+          })
+          .join("") +
+        "</ul>"
+      : '<p class="gc-md-empty">' + (sm.started ? "下一个交易日没有委托：最近一次收盘后，没有股票同时满足策略条件和买入区。" : "还没有委托。") + "</p>";
+    var tr = (slot.trades || []).slice(-30).reverse();
+    var blot = tr.length
+      ? '<details class="gc-md-fold gc-paper-blot"><summary>成交流水（最近 ' + tr.length + " 条，每一笔都写了为什么）</summary><ol>" +
+        tr
+          .map(function (t) {
+            return "<li>" + sideChip(t.side) + '<span class="num">' + esc(t.d.slice(5)) + "</span> " + esc(t.name) + " " + esc(t.code) + "<p>" + esc(t.reason) + "</p></li>";
+          })
+          .join("") +
+        "</ol></details>"
+      : "";
+    var exp = "";
+    if (paper.exportId === slot.id && p) {
+      exp = '<div class="gc-forge-json" data-paper-json="' + esc(slot.id) + '"><textarea rows="8" spellcheck="false" readonly aria-label="策略契约 JSON">' + esc(JSON.stringify(p.exportContract(slot, { forge: F() }), null, 2)) + '</textarea><div class="gc-forge-btns"><button type="button" class="gc-md-mini" data-paper-copy>复制</button><button type="button" class="gc-md-mini" data-paper-download="' + esc(slot.id) + '">下载 .json</button><button type="button" class="gc-md-mini" data-paper-json-close>收起</button></div><p class="gc-md-note">里面是因子公式和它的语法树、100 股整手的算股数规则、止损与离场规则、当前持仓和已锁委托。照着它在 QMT / PTrade 里写策略，就能复现这个模拟盘。</p></div>';
+    }
+    return '<article class="gc-paper-slot" data-paper-slot="' + esc(slot.id) + '">' + head + line + wait + paperChart(slot) + "<h4>虚拟持仓</h4>" + pos + "<h4>明日已锁定委托</h4>" + ord + blot + exp + "</article>";
+  }
+  function renderPaperSlots() {
+    var el = $("gcPaperSlots"),
+      lead = $("gcPaperLead");
+    if (!el) return;
+    var slots = (paper.data && paper.data.slots) || [];
+    if (slots.length) roadDone(4);
+    var max = (P() && P().LIMITS.SLOTS) || 3;
+    if (lead)
+      lead.textContent =
+        paper.status === "loading"
+          ? "正在读取云端模拟盘……"
+          : paper.status === "locked"
+            ? "云端被口令锁着：解锁之后才能看和报名模拟盘。" + (slots.length ? "下面是这台设备上次看到的结果。" : "")
+            : paper.status === "offline"
+              ? "没连上边缘节点：模拟盘只在云端结算，这里不会用本机数据假装结算。" + (slots.length ? "下面是这台设备上次看到的结果。" : "")
+              : slots.length
+                ? "正在跟跑 " + slots.length + " / " + max + " 个。每个交易日 15:35 收盘后自动结算一次；今天锁定的委托，下一个交易日用真实开盘价成交。"
+                : "还没有模拟盘。选一个战法或因子，点「一键报名跟跑」：它从今天的收盘起步，不回头补做任何一笔历史成交。";
+    el.innerHTML = slots.map(paperSlotHtml).join("");
+  }
+  function paperOptions(k) {
+    var f = F();
+    var grp = function (label, opts) {
+      return opts.length ? '<optgroup label="' + esc(label) + '">' + opts.join("") + "</optgroup>" : "";
+    };
+    var opt = function (v, text) {
+      return '<option value="' + esc(v) + '">' + esc(text) + "</option>";
+    };
+    return (
+      grp(
+        "内置战法（几条条件同时满足）",
+        presets().map(function (p) {
+          var t = k.core.labPreset(p.id);
+          return t ? opt("preset:" + p.id, t.title + (t.demo ? "（反面教材）" : "")) : "";
+        })
+      ) +
+      grp("第 ① 步里我自己改过的条件", !lab.presetId && lab.rules && lab.rules.length ? [opt("rules:current", "我改过的条件组合（" + lab.rules.length + " 条）")] : []) +
+      grp(
+        "内置十项因子（读数排前两成的）",
+        f
+          ? f.BUILTINS.map(function (b) {
+              return opt("builtin:" + b.id, (k.core.factorPlain(b.id, null) || {}).label + " " + b.id);
+            })
+          : []
+      ) +
+      grp(
+        "积木模板",
+        f
+          ? f.TEMPLATES.map(function (t) {
+              return opt("template:" + t.id, t.name);
+            })
+          : []
+      ) +
+      grp(
+        "我的因子",
+        forge.mine.map(function (m) {
+          return opt("custom:" + m.id, m.name);
+        })
+      ) +
+      grp("公式栏", [opt("draft:now", "公式栏里现在这条（草稿，不用先保存）")])
+    );
+  }
+  function buildPaper(host) {
+    var p = P();
+    host.innerHTML =
+      '<div class="gc-md-hd"><h3>我的云端静默模拟盘</h3><span class="gc-md-sub">不花一分钱，让战法从今天起一天一天跟跑</span></div>' +
+      '<p class="gc-lab-head" id="gcPaperLead"></p>' +
+      '<details class="gc-teach" id="gcPaperTeach"><summary>它是怎么跟跑的（五条规矩，一分钟看完）</summary><ol>' +
+      "<li><b>不回测，只往后跑：</b>报名那天的收盘是起点。之前的行情一概不补算，所以不存在「事后挑好看的起点」。</li>" +
+      "<li><b>今天出信号，明天才成交：</b>每个交易日收盘后，用当天已经收盘的日线算信号、生成委托并锁定；下一个交易日用真实开盘价成交。锁定之后谁也改不了，晚于开盘才生成的委托直接作废。</li>" +
+      "<li><b>A 股的规矩都算：</b>一手 100 股（科创板 688 起步 200 股，而且要账户有权限）；今天买的明天才能卖；一字涨停买不进、一字跌停卖不出；买卖各扣 0.15% 费用。</li>" +
+      "<li><b>价位只认图表上的那一套：</b>开盘价高于买入区上沿不追、不高于止损线不接；止损离得超过 7% 的不买；每一笔最多亏掉本金的 1%。离场三种：收盘跌破止损、到达第一减仓位、拿满 5 个交易日。</li>" +
+      "<li><b>数据没到齐就等：</b>哪天的收盘数据还没到，那天就先不结算，不拿旧价格硬算。每一笔成交、每一次作废，流水里都写了原因。</li>" +
+      "</ol></details>" +
+      '<div class="gc-paper-enroll"><label class="gc-forge-f wide"><span>跟跑什么</span><select id="gcPaperPick"></select></label>' +
+      '<label class="gc-forge-f"><span>虚拟本金</span><select id="gcPaperCap">' +
+      ((p && p.LIMITS.CAPITALS) || [50000, 100000, 200000])
+        .map(function (c) {
+          return '<option value="' + c + '"' + (c === ((p && p.LIMITS.DEFAULT_CAPITAL) || 100000) ? " selected" : "") + ">" + c / 10000 + " 万元</option>";
+        })
+        .join("") +
+      '</select></label><button type="button" class="gc-md-addbtn" data-paper-enroll>一键报名跟跑</button></div>' +
+      '<p class="gc-forge-note" id="gcPaperNote" aria-live="polite"></p>' +
+      '<div class="gc-paper-slots" id="gcPaperSlots"></div>';
+    host.addEventListener("click", function (ev) {
+      if (ev.target.closest("[data-paper-enroll]")) return void paperEnroll();
+      var st = ev.target.closest("[data-paper-settle]");
+      if (st)
+        return void paperCall({ action: "settle" }, "结算", function (pj) {
+          var w = pj.slots.filter(function (s) {
+            return s.waiting;
+          }).length;
+          return w ? "已结算到数据到齐的那一天；还有 " + w + " 个模拟盘在等收盘数据，稍后再点一次或等定时结算。" : "已经结算到最新的收盘日。没有新的交易日时，重复点不会有任何变化。";
+        });
+      var rm = ev.target.closest("[data-paper-remove]");
+      if (rm) {
+        var id = rm.getAttribute("data-paper-remove");
+        if (paper.confirm !== id) {
+          paper.confirm = id;
+          paperSay("移除之后，这个模拟盘的净值和流水都会删掉，找不回来。确定的话再点一次「再点一次确认移除」。", "warn");
+          return renderPaperSlots();
+        }
+        return void paperCall({ action: "remove", slotId: id }, "移除", "已移除。");
+      }
+      var ex = ev.target.closest("[data-paper-export]");
+      if (ex) {
+        paper.exportId = paper.exportId === ex.getAttribute("data-paper-export") ? "" : ex.getAttribute("data-paper-export");
+        return renderPaperSlots();
+      }
+      if (ev.target.closest("[data-paper-json-close]")) {
+        paper.exportId = "";
+        return renderPaperSlots();
+      }
+      var box = ev.target.closest("[data-paper-json]");
+      var ta = box && box.querySelector("textarea");
+      if (ta && ev.target.closest("[data-paper-copy]")) {
+        ta.select();
+        var done = false;
+        try {
+          if (root.navigator && root.navigator.clipboard && root.navigator.clipboard.writeText) {
+            root.navigator.clipboard.writeText(ta.value).catch(function () {});
+            done = true;
+          } else done = doc.execCommand && doc.execCommand("copy");
+        } catch (e) {}
+        return paperSay(done ? "策略契约已复制到剪贴板。" : "已全选，请手动复制。", "ok");
+      }
+      if (ta && ev.target.closest("[data-paper-download]")) {
+        try {
+          var a = doc.createElement("a");
+          a.href = root.URL.createObjectURL(new root.Blob([ta.value], { type: "application/json" }));
+          a.download = "guanchao-paper-contract-" + ev.target.closest("[data-paper-download]").getAttribute("data-paper-download") + ".json";
+          doc.body.appendChild(a);
+          a.click();
+          a.remove();
+          paperSay("策略契约 JSON 已下载。", "ok");
+        } catch (e) {
+          paperSay("这个浏览器不让直接下载，请用「复制」。", "warn");
+        }
+      }
+    });
+    var v = vault();
+    if (v && v.onChange)
+      v.onChange(function () {
+        if (paper.forAcct !== accountKey()) {
+          var st = state();
+          if (st && st.activeView === "viewQuantLab") renderPaper();
+        }
+      });
+  }
+  function renderPaper() {
+    var host = $("gcPaper"),
+      k = K();
+    if (!host || !k) return;
+    if (!P()) return void (host.innerHTML = '<p class="gc-md-empty">未核验：模拟盘引擎没有加载。</p>');
+    if (!paper.built) {
+      paper.built = true;
+      buildPaper(host);
+    }
+    if (paper.forAcct !== accountKey()) paperSay("", "");
+    paperLoad();
+    var pick = $("gcPaperPick");
+    if (pick) {
+      var keep = pick.value;
+      pick.innerHTML = paperOptions(k);
+      if (keep) pick.value = keep;
+      if (!pick.value && pick.options.length) pick.selectedIndex = 0;
+    }
+    paperSay(paper.note, paper.tone);
+    renderPaperSlots();
+  }
   function renderForge() {
     var host = $("gcForge"),
       k = K(),
@@ -875,12 +1431,14 @@
     if (!forge.built) {
       forge.built = true;
       buildForge(host, k, f);
+      renderLego();
       liveCheck();
     }
     say(forge.note, forge.noteTone);
     renderBoard();
   }
   root.GuanChaoQuantLabForge = { state: forge, trialCount: trialCount };
+  root.GuanChaoQuantLabPaper = { state: paper, universe: paperUniverse };
   /* 行情每跳一次页面都会重画；这里只在第一次进来时画，之后只有用户动了条件才重算（统计一次要扫全池历史样本） */
   function ensure() {
     if (!lab.drawn) render();
