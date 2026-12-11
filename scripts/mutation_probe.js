@@ -69,6 +69,11 @@ const M = [
   [K, "var SEVERE = { SOX: -2.5,", "var SEVERE = { SOX: -9.5,", "unit_v103_fixes.js", "费城半导体 ≤ −2.5% 单独就触发高危档"],
   [K, "var RESERVE = { PCT: 7 };", "var RESERVE = { PCT: 0 };", "unit_v103_fixes.js", "价位未核验的持仓按 7% 保守预留"],
   ["_worker.js", 'if (adjMode === "qfq" && bars.length === 0) {', "if (false) {", "unit_v103_fixes.js", "腾讯两个域名都没给前复权时，先用 KV 前复权归档，新浪排在它后面"],
+  // V10.4 · 买入区三处缺陷：假趋势、文案与代码不一致、大盘闸门
+  ["assets/swing_quant_engine.js", "var trendKnown = !frozen || bars.length >= 50;", "var trendKnown = true;", "unit_v104_kernel.js", "日线不足 50 根算不出 MA50，不许亮买入"],
+  ["assets/swing_quant_engine.js", "? Number(cfm.v) <= volAvg20 : null;", "? true : null;", "unit_v104_kernel.js", "买入日必须缩量（不高于前 20 日均量）"],
+  ["assets/swing_quant_engine.js", "? Number(cfm.c) > Number(cfm.o) && Number(cfm.c) >= Number(cfmPrev.c) : null;", "? true : null;", "unit_v104_kernel.js", "买入日必须收阳且不低于前收"],
+  ["assets/swing_quant_engine.js", "market = marketClose >= marketMa20 ? 'OK' : 'HEADWIND';", "market = 'OK';", "unit_v104_kernel.js", "指数收在 20 日均线下方不许亮买入"],
   // 个人持仓守卫
   ["_worker.js", "holdings: [],\nstars: [],\nelderMode: false", 'holdings: [{ code: "600000", shares: 100, cost: 10 }],\nstars: [],\nelderMode: false', "unit_no_personal_data.js", "默认账本模板必须是空持仓"],
 ];

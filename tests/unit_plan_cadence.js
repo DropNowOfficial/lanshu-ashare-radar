@@ -55,7 +55,8 @@ ok(sw.buyLow > sw.hardStop, "buy zone sits above the stop");
 ok(near(sw.t1TrimLow, ma20 + Math.max(0.08 * ma20, 1.5 * R)), "SWING first trim = entry + max(8%, 1.5R)");
 ok(sw.t1TrimHigh > sw.t1TrimLow && sw.trimLow > sw.t1TrimHigh && sw.trimHigh > sw.trimLow, "trim zones are ordered");
 ok(sw.cadence.stopPct < -5 && sw.cadence.stopPct > -10 && sw.cadence.t1Pct >= 7.5, "cadence summary carries stop and first-target distance in %");
-ok(sw.state === "DIP_BUY" || sw.state === "CHANNEL_HOLD", "price near MA20 is a buy-zone or hold state");
+ok(sw.state === "DIP_BUY" || sw.state === "DIP_WATCH" || sw.state === "CHANNEL_HOLD", "price near MA20 is a buy-zone, watch or hold state (got " + sw.state + ")");
+ok(sw.state !== "DIP_BUY" || (sw.dipCheck && sw.dipCheck.confirmed === true), "a buy state always carries a confirmed dip check");
 
 // 低波动票：2.2 ATR 不足 5.5% 时用 5.5% 托底；高波动票封顶 9%
 const calm = mkBars(Array.from({ length: 60 }, () => 20), 0.006);

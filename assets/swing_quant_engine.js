@@ -485,6 +485,69 @@
     var reboundTrimLow = round2(px + 0.48 * Math.max(0.08, prevBar.h - px));
     var reboundTrimHigh = round2(Math.max(reboundTrimLow + 0.04, prevBar.h - 0.03));
 
+    // —— 买入区的确认项（波段档）——
+    // 页面写的是「缩量企稳收阳」「大盘站稳 MA20 才开仓」，这里把每个词落成一条可复算的条件；
+    // 少一条就是「回踩观察」，不亮买入。全部只看已收盘的日线：
+    //   趋势：要有满 50 根日线才算得出 MA50；不够就是「趋势未核验」，不拿 MA20 顶替。
+    //   缩量：最近一根收盘日线的成交量不高于它之前 20 根的平均量。
+    //   收阳：收盘高于开盘，且不低于前一日收盘。
+    //   企稳：现价没有跌破这根确认日线的最低价。
+    //   大盘：传入了指数日线时，指数收盘不在它自己的 MA20 下方；没传就是「未核验」，不拦也不装作看过。
+    var trendKnown = !frozen || bars.length >= 50;
+    var dipCheck = null;
+    if (isSwing) {
+      var nB = bars.length;
+      var cfm = nB ? bars[nB - 1] : null;
+      var cfmPrev = nB >= 2 ? bars[nB - 2] : null;
+      var volAvg20 = null;
+      if (nB >= 21) {
+        var vs = 0;
+        for (var vi = nB - 21; vi < nB - 1; vi++) vs += Number(bars[vi].v) || 0;
+        volAvg20 = vs / 20;
+      }
+      var volShrink = volAvg20 !== null && volAvg20 > 0 ? Number(cfm.v) <= volAvg20 : null;
+      var bullish = cfm && cfmPrev ? Number(cfm.c) > Number(cfm.o) && Number(cfm.c) >= Number(cfmPrev.c) : null;
+      var holdLow = cfm ? px >= Number(cfm.l) : null;
+      var market = 'UNKNOWN', marketDate = '', marketClose = null, marketMa20 = null;
+      var mAll = opts && Array.isArray(opts.marketBars) ? opts.marketBars : null;
+      if (mAll && cfm && cfm.d) {
+        var mUse = [];
+        for (var mi = 0; mi < mAll.length; mi++) {
+          var mb = mAll[mi];
+          if (mb && mb.d && mb.d <= cfm.d && Number(mb.c) > 0) mUse.push(mb);
+        }
+        if (mUse.length >= 20) {
+          var ms = 0;
+          for (var mj = mUse.length - 20; mj < mUse.length; mj++) ms += Number(mUse[mj].c);
+          marketMa20 = ms / 20;
+          marketClose = Number(mUse[mUse.length - 1].c);
+          marketDate = mUse[mUse.length - 1].d;
+          market = marketClose >= marketMa20 ? 'OK' : 'HEADWIND';
+        }
+      }
+      var missing = [];
+      if (!trendKnown) missing.push('趋势未核验（日线不足 50 根）');
+      if (market === 'HEADWIND') missing.push('大盘逆风');
+      if (volShrink !== true) missing.push(volShrink === null ? '量能未核验' : '没有缩量');
+      if (bullish !== true) missing.push(bullish === null ? 'K 线未核验' : '没有收阳');
+      else if (holdLow === false) missing.push('跌破确认阳线低点');
+      dipCheck = {
+        confirmDate: cfm && cfm.d ? cfm.d : '',
+        trendKnown: trendKnown,
+        volShrink: volShrink,
+        bullish: bullish,
+        holdLow: holdLow,
+        market: market,
+        marketDate: marketDate,
+        marketClose: marketClose === null ? null : Math.round(marketClose * 100) / 100,
+        marketMa20: marketMa20 === null ? null : Math.round(marketMa20 * 100) / 100,
+        inZone: false,
+        confirmed: missing.length === 0,
+        missing: missing,
+        missingText: missing.join('、')
+      };
+    }
+
     var swingLot = String(code).indexOf('688') === 0 ? 200 : 100;
     var oneLotTrail = false;
     var state = 'CHANNEL_HOLD';
@@ -513,10 +576,15 @@
       state = 'UPPER_TRIM';
       stateLabel = isSwing ? (holdShares0 > 0 ? '到达第 ' + (trimStage + 1) + ' 档减仓位 · 减一半' : '高出 MA20 较多 · 不追') : '触及波段上沿压力 · 分批减仓锁利';
       badgeTone = 'warn';
-    } else if (px >= (isSwing ? buyLow : hardStop) && px <= buyHigh && (ma20 >= 0.985 * ma50 || (ma20 >= 0.975 * ma50 && ma50Slope5 >= 0))) {
+    } else if (px >= (isSwing ? buyLow : hardStop) && px <= buyHigh && (trendKnown ? (ma20 >= 0.985 * ma50 || (ma20 >= 0.975 * ma50 && ma50Slope5 >= 0)) : isSwing)) {
+      if (dipCheck) dipCheck.inZone = true;
       if (advWarn) {
         state = 'CHANNEL_HOLD_WARN';
         stateLabel = '回踩支撑但基本面承压 · 降级观察';
+        badgeTone = 'warn';
+      } else if (dipCheck && !dipCheck.confirmed) {
+        state = 'DIP_WATCH';
+        stateLabel = '回踩观察 · ' + dipCheck.missingText;
         badgeTone = 'warn';
       } else {
         state = 'DIP_BUY';
@@ -637,8 +705,10 @@
           actionHeadline = trimLots > 0
             ? '现价 ' + f2(px) + ' 元' + (px >= t1TrimLow ? '到了第 ' + (trimStage + 1) + ' 档减仓位 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元' : '比 MA20 高出 ' + bias20Pct.toFixed(0) + '%，涨得偏急') + '：卖出 ' + trimLots + ' 股（约一半），剩下的把止损抬到成本价，沿' + ma10Txt + '跟踪。'
             : '现价 ' + f2(px) + ' 元到了减仓位 ' + f2(t1TrimLow) + ' 元，但今天买的还在 T+1 锁定、没有可卖的：明天再看，仍在这个价位以上再减一半。';
+        } else if (state === 'DIP_WATCH') {
+          actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元，但还没确认（' + dipCheck.missingText + '）：老仓持有，先不加仓。';
         } else if (state === 'DIP_BUY') {
-          actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元：老仓持有；要加仓等收盘站稳，一次最多 ' + sizeTxt + '。';
+          actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元，' + dipCheck.confirmDate.slice(5) + ' 已收出缩量阳线：老仓持有；要加仓一次最多 ' + sizeTxt + '。';
         } else {
           actionHeadline = '现价 ' + f2(px) + ' 元在持有等待区（' + f2(hardStop) + ' ~ ' + f2(t1TrimLow) + ' 元）' + (costYuan ? '，成本 ' + f2(costYuan) + ' 元' : '') + '：持有不动。区间内的涨跌是正常波动，不构成加仓、减仓或止损的理由。';
         }
@@ -647,13 +717,15 @@
           : '减仓：' + doneTxt + '涨到 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元（成本 +' + ((t1TrimLow / entryRef - 1) * 100).toFixed(0) + '%）卖 ' + (trimLots > 0 ? trimLots + ' 股，约一半' : '一半（今天没有可卖的，T+1 解锁后执行）') + '；再往上到 ' + f2(trimLow) + ' 元再减剩下的一半。' + (trimStage > 0 ? '剩下的收盘跌破' + ma10Txt + '就全部卖出。' : '减过仓以后，剩下的收盘跌破' + ma10Txt + '就全部卖出。');
         addRuleText = isVeto
           ? '加仓：当前不加仓（' + stateLabel + '）。'
-          : '加仓：只在 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）且收盘站稳时加，一次最多 ' + sizeTxt + '；价格在买入区下方时不补仓。';
+          : '加仓：只在 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）且收盘是缩量阳线、大盘不在 20 日均线下方时加，一次最多 ' + sizeTxt + '；价格在买入区下方时不补仓。';
         stopRuleText = '止损：收盘价跌破 ' + f2(hardStop) + ' 元（' + stopWhy + '）卖出全部 ' + availShares + ' 股可卖仓位；只看收盘，盘中刺破不动。';
       } else {
         if (isVeto) {
           actionHeadline = stateLabel + '：不建仓。';
+        } else if (state === 'DIP_WATCH') {
+          actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元，但还没确认（' + dipCheck.missingText + '）：先不买，等收盘出现缩量阳线' + (dipCheck.market === 'HEADWIND' ? '、大盘站回 20 日均线' : '') + '再看。';
         } else if (state === 'DIP_BUY') {
-          actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元：可分两笔建仓，合计不超过 ' + sizeTxt + '。';
+          actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元，' + dipCheck.confirmDate.slice(5) + ' 已收出缩量阳线：可分两笔建仓，合计不超过 ' + sizeTxt + '。';
         } else if (state === 'UPPER_TRIM') {
           actionHeadline = '现价 ' + f2(px) + ' 元已高出 MA20 较多：不追，等回到 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元再看。';
         } else if (state === 'STOP_BREACH') {
@@ -663,7 +735,7 @@
         }
         addRuleText = isVeto
           ? '买入：当前不设买点（' + stateLabel + '）。'
-          : '买入：' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）收盘站稳后分两笔，合计不超过 ' + sizeTxt + '。';
+          : '买入：' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）收盘是缩量阳线、大盘不在 20 日均线下方时分两笔，合计不超过 ' + sizeTxt + '。';
         trimRuleText = '减仓：买入后涨到 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元卖一半，再往上到 ' + f2(trimLow) + ' 元再减剩下的一半；减过仓的部分收盘跌破 MA10 全部卖出。';
         stopRuleText = '止损：收盘价跌破 ' + f2(hardStop) + ' 元（' + stopWhy + '）离场；只看收盘，盘中刺破不动。';
       }
@@ -706,6 +778,8 @@
       state: state,
       stateLabel: stateLabel,
       badgeTone: badgeTone,
+      trendKnown: trendKnown,
+      dipCheck: dipCheck,
       hasHolding: totalShares > 0,
       totalShares: totalShares,
       availShares: availShares,

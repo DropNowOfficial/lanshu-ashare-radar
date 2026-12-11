@@ -191,6 +191,11 @@
     rankSearch: rankSearch,
   };
   var api = { core: core };
+  /* 收起的工具箱：谁要把视线带到里面的元素（简报的直达入口、教程的聚光灯），先把它外面的抽屉打开 */
+  api.openDrawerFor = function (node) {
+    for (var p = node; p; p = p.parentNode) if (p.tagName === "DETAILS" && !p.open) p.open = true;
+    return node;
+  };
   root.GuanChaoShell = api;
   var doc = root.document;
   if (!doc || !doc.documentElement) return;

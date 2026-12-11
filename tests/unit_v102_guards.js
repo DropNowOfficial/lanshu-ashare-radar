@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-/* V10.2 静态门禁：公开仓库不带部署网址、不带 README；自建因子解释器不许出现 eval / Function；
+/* V10.2 静态门禁：公开仓库不带部署网址、任何目录都不带 README（V10.4 起连同 CLAUDE.md 与 quant_py/ 一起查）；自建因子解释器不许出现 eval / Function；
  * 「六维排雷」在「个股图表」里有直达入口；新模块在页面里按依赖顺序加载。 */
 const fs = require("fs");
 const path = require("path");
@@ -40,6 +40,29 @@ const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
   for (const dir of ["docs/", "tests/", "scripts/", "assets/", ".github/workflows/"]) ok(present.some((f) => f.startsWith(dir)), "the slug guard covers " + dir);
   const leaks = present.filter((f) => SLUG.test(f) || SLUG.test(fs.readFileSync(path.join(root, f), "latin1")));
   ok(leaks.length === 0, "no tracked file may contain the old Pages project slug (found in: " + leaks.join(", ") + "): write 生产 Pages 项目 / 边缘 Worker 服务");
+  // README 在任何目录都不许出现（说明文档叫 GUIDE.md）；零依赖仓库不带 package.json / node_modules
+  const SKIP_ALL = new Set([".git", "node_modules", "__pycache__"]);
+  const onDisk = (function walkDisk(dir) {
+    return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (SKIP_ALL.has(e.name) ? [] : e.isDirectory() ? walkDisk(path.posix.join(dir, e.name)) : [path.posix.join(dir, e.name)]));
+  })(".");
+  const everywhere = Array.from(new Set(present.concat(onDisk)));
+  const readmes = everywhere.filter((f) => /(^|\/)readme(\.|$)/i.test(f));
+  ok(readmes.length === 0, "no README anywhere in the repository, subdirectories included (found: " + readmes.join(", ") + "): name it GUIDE.md");
+  const deps = everywhere.filter((f) => /(^|\/)(package(-lock)?\.json|node_modules)(\/|$)/.test(f));
+  ok(deps.length === 0, "the repository stays zero-dependency: no package.json / node_modules (found: " + deps.join(", ") + ")");
+  // CLAUDE.md 与 quant_py/ 同样不许带部署网址；CLAUDE.md 必须短
+  ok(fs.existsSync(path.join(root, "CLAUDE.md")), "CLAUDE.md exists at the repository root");
+  const claude = read("CLAUDE.md");
+  ok(claude.split("\n").length <= 40, "CLAUDE.md stays under 40 lines (" + claude.split("\n").length + ")");
+  ok(/node tests\/run_all\.js/.test(claude) && /sync_worker\.js --check/.test(claude) && /unittest discover -s quant_py\/tests/.test(claude), "CLAUDE.md lists the local test commands");
+  ok(!/https?:\/\//i.test(claude), "CLAUDE.md carries no URL at all");
+  const extra = ["CLAUDE.md"].concat(everywhere.filter((f) => /^quant_py\//.test(f) && /\.(md|py|json|txt)$/i.test(f)));
+  ok(extra.length >= 5 && extra.includes("quant_py/GUIDE.md"), "the URL guard covers CLAUDE.md and quant_py/ (" + extra.length + " files)");
+  for (const f of extra) {
+    const hit = RX.exec(read(f));
+    ok(!hit, f + " must not contain a deployment URL (found '" + (hit && hit[0]) + "')");
+    ok(!SLUG.test(read(f)), f + " must not contain the old project slug");
+  }
   // 运行时路由不受影响：账本接口照旧知道去哪
   ok(/PROD_API_ORIGIN/.test(read("assets/ashare_ledger.js")), "functional runtime routing in ashare_ledger.js is left intact");
 }

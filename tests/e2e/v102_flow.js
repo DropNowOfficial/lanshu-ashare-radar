@@ -14,7 +14,11 @@ require(path.join(__dirname, "../../assets/swing_quant_engine.js"));
 const KERNEL = require(path.join(__dirname, "../../assets/decision_kernel.js"));
 const BASE = process.env.GC_BASE || "http://127.0.0.1:8788";
 /* 页面取的是最近 120 根日线；用同一个内核在 Node 里对同样 120 根回放一遍，页面必须一字不差 */
-const WANT895 = KERNEL.core.replaySwing({ code: "000895", name: "双汇发展", bars: FIX895.bars.slice(-120), nowMs: Date.parse("2026-12-10T21:30:00+08:00") });
+const DATASET = require("../helpers/load_dataset.js")();
+/* V10.4：页面回放把上证指数日线一起交给内核（大盘逆风不买），这里也一样。000895 唯一那次回踩正好在指数 20 日线下方，按新规则一笔不买。 */
+const WANT895 = KERNEL.core.replaySwing({ code: "000895", name: "双汇发展", bars: FIX895.bars.slice(-120), marketBars: DATASET.sse_bars, nowMs: Date.parse("2026-12-10T21:30:00+08:00") });
+/* 池内有交易的一只（中国石油：一笔走完、一笔还没走完），逐字核对成交明细 */
+const WANT857 = KERNEL.core.replaySwing({ code: "601857", name: "中国石油", bars: DATASET.stock_bars["601857"], marketBars: DATASET.sse_bars, nowMs: Date.now() });
 let n = 0;
 const fails = [];
 const ok = (c, m) => {
@@ -118,7 +122,7 @@ const minFont = (page, sel) =>
     await p.evaluate((a) => fetch("/api/factors?account=" + a, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factors: [] }) }), ACCOUNT);
 
     // ---------- A. 回测 ----------
-    await p.evaluate(() => window.LanShuApp.jumpTo("688203"));
+    await p.evaluate(() => window.LanShuApp.jumpTo("601857"));
     await view(p, "viewBacktest");
     await p.waitForTimeout(600);
     ok((await p.getAttribute('#btMode [data-bt-mode="stock"]', "aria-selected")) === "true", "A1 the backtest page opens on the single-stock replay");
@@ -126,8 +130,13 @@ const minFont = (page, sel) =>
     let cs = await canvasStats(p);
     ok(cs.painted > 1500 && cs.celadon > 150 && cs.celadonRows > 8, "A2 single-stock replay: the strategy curve is really painted inside the canvas " + JSON.stringify(cs));
     const t1 = await p.innerText("#btCurveTitle");
-    ok(/海正生材\s*688203/.test(t1) && /逐日回放/.test(t1), "A2 the replay is for the selected stock: " + t1);
+    ok(/中国石油\s*601857/.test(t1) && /逐日回放/.test(t1), "A2 the replay is for the selected stock: " + t1);
     const head1 = await p.innerText("#btHeadline");
+    ok(WANT857.status === "OK" && WANT857.trades.length >= 2 && head1.trim() === WANT857.headline, "A2 601857 replay is the kernel's own sentence, word for word: " + head1);
+    const rows857 = await p.$$eval("#btStockTrades tr", (els) => els.map((e) => e.innerText.replace(/\s+/g, " ")));
+    const last857 = WANT857.trades[WANT857.trades.length - 1];
+    ok(rows857.length === WANT857.trades.length && rows857[0].indexOf(last857.sigDate + " " + last857.entryDate + " " + last857.entryPx.toFixed(2) + " " + last857.stop.toFixed(2)) === 0 && rows857[0].indexOf(last857.exits[0].reason) > 0 && /未走完/.test(rows857[0]) === last857.open, "A2 each trade lists signal day, next-open entry, stop, exits and why: " + rows857[0]);
+    ok(cs.recess > 2000, "A2 the in-position shading is painted " + JSON.stringify(cs));
     ok(/最近 \d+ 个交易日/.test(head1) && /0\.30%|一笔都不会买/.test(head1) && /一直拿着不动/.test(head1), "A2 one plain-Chinese sentence states the result: " + head1);
     ok((await p.$$("#btStockStats tr")).length === 7 && /T\+1/.test(await p.innerText("#btStockStats")) && /0\.30%/.test(await p.innerText("#btStockStats")), "A2 the stats card states T+1 and 0.30% friction");
     ok(await p.isVisible("#btStockSide") && !(await p.isVisible("#btPoolSide")) && !(await p.isVisible("#btPoolTrades")), "A2 pool tables are hidden in single-stock mode");
@@ -138,16 +147,15 @@ const minFont = (page, sel) =>
     ok(w.view === "viewBacktest" && w.code === "000034" && /神州数码\s*000034/.test(await p.innerText("#btCurveTitle")), "A3 picking another stock keeps you on the backtest page and replays that stock: " + JSON.stringify(w));
     // 搜索一只池外股（000895 双汇发展，真实日线）：同样联动
     await p.evaluate(() => window.LanShuApp.resolveAndOpen("000895"));
-    await p.waitForFunction(() => /双汇发展/.test(document.getElementById("btCurveTitle").textContent) && document.querySelectorAll("#btStockTrades tr").length >= 2 && !/未核验/.test(document.getElementById("btHeadline").textContent), null, { timeout: 15000 }).catch(() => {});
+    await p.waitForFunction(() => /双汇发展/.test(document.getElementById("btCurveTitle").textContent) && /双汇发展/.test(document.getElementById("btHeadline").textContent) && !/未核验/.test(document.getElementById("btHeadline").textContent), null, { timeout: 15000 }).catch(() => {});
     w = await where(p);
     const head895 = await p.innerText("#btHeadline");
     ok(w.view === "viewBacktest" && w.code === "000895" && hits.klines >= 1, "A4 searching an off-pool stock stays on the backtest page and fetches its bars: " + JSON.stringify(w));
-    ok(WANT895.status === "OK" && WANT895.bars === 120 && WANT895.trades.length >= 1 && head895.trim() === WANT895.headline, "A4 000895 replay on the 120 real bars is the kernel's own sentence, word for word: " + head895);
+    ok(WANT895.status === "OK" && WANT895.bars === 120 && WANT895.trades.length === 0 && /一笔都不会买/.test(WANT895.headline) && head895.trim() === WANT895.headline, "A4 000895 replay on the 120 real bars is the kernel's own sentence, word for word (index headwind: no buy): " + head895);
     const rows895 = await p.$$eval("#btStockTrades tr", (els) => els.map((e) => e.innerText.replace(/\s+/g, " ")));
-    const last = WANT895.trades[WANT895.trades.length - 1];
-    ok(rows895.length === WANT895.trades.length && rows895[0].indexOf(last.sigDate + " " + last.entryDate + " " + last.entryPx.toFixed(2) + " " + last.stop.toFixed(2)) === 0 && rows895[0].indexOf(last.exits[0].reason) > 0 && /未走完/.test(rows895[0]) === last.open, "A4 each trade lists signal day, next-open entry, stop, exits and why: " + rows895[0]);
+    ok(rows895.length === 1 && /没有触发过买入信号/.test(rows895[0]), "A4 with no trade the table says so instead of listing anything: " + rows895[0]);
     cs = await canvasStats(p);
-    ok(cs.celadon > 150 && cs.recess > 2000, "A4 the 000895 curve and its in-position shading are painted " + JSON.stringify(cs));
+    ok(cs.celadon > 150 && cs.recess === 0, "A4 the 000895 hold curve is painted and nothing is shaded as in-position " + JSON.stringify(cs));
     // 十字线读数
     const box = await p.locator("#equityCanvas").boundingBox();
     const idle = await p.innerText("#btReadout");
@@ -314,7 +322,7 @@ const minFont = (page, sel) =>
   /* ======================= 手机 ======================= */
   {
     const { p, ctx } = await open({ width: 390, height: 844 });
-    await p.evaluate(() => window.LanShuApp.jumpTo("688203"));
+    await p.evaluate(() => window.LanShuApp.jumpTo("601857"));
     await view(p, "viewBacktest");
     await p.waitForTimeout(700);
     let cs = await canvasStats(p);
