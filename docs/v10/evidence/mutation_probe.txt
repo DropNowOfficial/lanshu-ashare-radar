@@ -41,6 +41,12 @@ KILLED    unit_factor_forge.js                     公式白名单：不在名�
 KILLED    unit_signature.js                        净值曲线：100 基准要按 100 归一
 KILLED    unit_worker_v102.js                      只回一根日线时才采用 chartPreviousClose 当昨收（USDCNH）
 KILLED    run_all.js --only unit_statechart.js     断言数低于登记下限必须失败
+KILLED    unit_paper_sim.js                        锁单晚于成交日 09:15 的委托必须作废（不补做事后成交）
+KILLED    unit_paper_sim.js                        T+1：当天买的当天不能卖
+KILLED    unit_paper_sim.js                        买卖各扣 0.15%（来回 0.30%）
+KILLED    unit_v103_fixes.js                       费城半导体 ≤ −2.5% 单独就触发高危档
+KILLED    unit_v103_fixes.js                       价位未核验的持仓按 7% 保守预留
+KILLED    unit_v103_fixes.js                       腾讯两个域名都没给前复权时，先用 KV 前复权归档，新浪排在它后面
 KILLED    unit_no_personal_data.js                 默认账本模板必须是空持仓
 
-41 / 41 个变异被对应套件拦下，0 个漏网
+47 / 47 个变异被对应套件拦下，0 个漏网
