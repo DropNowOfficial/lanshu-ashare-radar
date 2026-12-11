@@ -1166,6 +1166,43 @@
     };
   }
 
+  /* 临时拿到未复权备用日线的票（多半是池外持仓股）：后台隔一会儿再要前复权，最多两次，要到了交给 onBars。
+   * 不这样做的话，这只票这次打开页面期间会一直停在「价位未核验」。同一只票同时只排一轮。 */
+  const QFQ_HEAL_DELAYS_MS = [20000, 90000];
+  const qfqHealing = {};
+  function scheduleQfqRefetch(code, onBars, opts) {
+    const o = opts || {};
+    const sym = toTxSym(code);
+    if (!/^(sh|sz|bj)\d{6}$/.test(sym) || qfqHealing[sym] || typeof onBars !== "function") return false;
+    const delays = (Array.isArray(o.delaysMs) && o.delaysMs.length ? o.delaysMs : QFQ_HEAL_DELAYS_MS).slice(0, 2);
+    const setTimer = o.setTimer || ((fn, ms) => setTimeout(fn, ms));
+    const pull = o.fetchBars || ((s) => fetchPeriodBars(s, "day", "qfq", o.count || 120, { refClose: o.refClose, allowJump: o.allowJump }));
+    qfqHealing[sym] = true;
+    let i = 0;
+    const attempt = async () => {
+      let got = null;
+      try {
+        got = await pull(sym);
+      } catch (_e) {
+        got = null;
+      }
+      const bars = got && got.bars;
+      if (Array.isArray(bars) && bars.length && !got.degraded && bars.degraded !== true && bars.adj !== "none") {
+        delete qfqHealing[sym];
+        onBars(bars, { attempt: i + 1, source: got.source || "edge" });
+        return;
+      }
+      i += 1;
+      if (i < delays.length) setTimer(attempt, delays[i]);
+      else {
+        delete qfqHealing[sym];
+        if (typeof o.onGiveUp === "function") o.onGiveUp({ attempts: i });
+      }
+    };
+    setTimer(attempt, delays[0]);
+    return true;
+  }
+
   async function fetchDailyKline(code, count, period, adj, opts) {
     const sym = toTxSym(code);
     const ident = SYM.resolveCanonicalSymbol(sym);
@@ -1255,6 +1292,8 @@
     fetchIntradayMinute,
     fetchDailyKline,
     fetchPeriodBars,
+    scheduleQfqRefetch,
+    QFQ_HEAL_DELAYS_MS,
     gateKlinePayload,
     withMovingAverages,
     isIndexSym

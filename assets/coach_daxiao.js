@@ -226,10 +226,10 @@
         chapterName: "情绪与量化",
         target: "#gcLabPick",
         view: "viewQuantLab",
-        badge: "第 23/24 讲 · 量化三步走",
+        badge: "第 23/24 讲 · 量化四级闯关",
         mood: "smile",
-        title: "量化只做一件事：数一数历史上这样做，扣完费用后赚没赚",
-        body: "页面顶上三步：选战法、看灯、进图表定止损。四个战法都用大白话写了它在找什么样的股票。统计时最近 11 个交易日不算（结果还没走完），信号第二天开盘才买，当天买的第二天才能卖，每一笔来回扣 0.30% 费用。想看某只股票“历史上长得像的时候后来怎么走”，打开下面的抽屉。",
+        title: "量化不神秘：先在练习册上定分数线，再拿没见过的真题卷考它",
+        body: "页面顶上是四级闯关：Lv.1 看懂单股十项白话体检 → Lv.2 点中文积木零代码拼因子 → Lv.3 过期末真题卷筛掉红灯 → Lv.4 丢进云端模拟盘静默跟跑。考试是这样考的：把历史日线按时间切成三段。前 N 天是平时练习册，只在这里定分数线；中间空 11 天撕掉不用，隔离防偷看答案（一笔信号要拿 5 天才出结果，不隔开就等于带着答案进考场）；最后 M 天是期末没见过的真题卷，分数线原样搬过去、一个数都不许改，这叫冻结大考。信号第二天开盘才买，当天买的第二天才能卖，每一笔来回扣 0.30% 费用。十项体检每一项都先写中文名（比如「20日箱体水位」），后面灰色小字才是它的英文代号（RSV20）。",
       },
       {
         chapter: "ch6",
@@ -238,8 +238,8 @@
         view: "viewQuantLab",
         badge: "第 24/24 讲 · 看懂那盏灯",
         mood: "warn",
-        title: "条件堆得越多，历史越好看，也越可能只是凑巧",
-        body: "绿灯要同时满足：三道防过拟合检验都通过，扣费后赚钱的占比不低于 55%。黄灯只能小仓试。红灯不下单——哪怕历史胜率写着八成，只要样本只有几次就是红灯。每换一组条件，页面都会记一次“试过的组数”，试得越多灯越难绿。公式、代号和开源出处都收在最下面的抽屉里。",
+        title: "试得越多，越要扣掉撞大运的水分；红灯就放弃，别救",
+        body: "蒙一百次总能蒙对几次，所以每换一组条件、每试一个因子，页面都会记一次数：试得越多，就从成绩里扣掉越多「撞大运的水分」（学名降偏夏普 DSR），灯也就越难绿。绿灯 = 练习册上好、期末真题卷上也好，扣完 0.30% 费用还赚钱；黄灯 = 真题卷上的成绩缩水了，只观察；红灯 = 练习册满分、真题卷不及格，这是把过去背下来了，别用——哪怕历史胜率写着八成。绿灯也不等于明天会涨：把它丢进最下面的「云端静默模拟盘」，从今天起用每天真实的开盘价跟跑，看它在还没发生的行情里做得怎么样。公式、代号和开源出处都收在抽屉里，想核对数学的人再看。",
       },
     ],
     t = {
@@ -280,7 +280,7 @@
         body: "7×24 实时电报会自动与个股波段状态交叉核验：只有「箱体下沿低吸就绪 + 实质利好」才标共振机会；高位高乖离或破位股出利好反而容易高开派发，系统会直接提示禁止追高。",
       },
       viewQuantLab: {
-        badge: "本页速讲 · 量化因子三步走",
+        badge: "本页速讲 · 量化因子四级闯关",
         mood: "smile",
         title: "① 选战法 → ② 看灯 → ③ 点命中的股票进图表定止损",
         body: "先点一个大白话战法；再看灯和灯旁边那句带数字的话；绿灯或黄灯时，点下面命中的股票进图表，按图上的底线设止损。命中名单写明了用的是哪一天的收盘价，不是实时盘面时会直接告诉你。",
@@ -421,6 +421,19 @@
       ? ((a.orbHidden = !0), (a.open = !1))
       : "1" === localStorage.getItem("guanchao_coach_open") && (a.open = !0);
   } catch (e) {}
+  /* V10.3：手机（≤860px）上讲堂没有「悬浮球」这一态 —— 收起时一律贴右缘成书签，点一下才展开。
+     圆球在窄屏上会压住「风险预算」这类靠右的数字；这里只改显示，不改用户存下来的桌面偏好。 */
+  const NARROW_MQ = "(max-width:860px)";
+  function narrow() {
+    try {
+      return "undefined" != typeof window && "function" == typeof window.matchMedia && !!window.matchMedia(NARROW_MQ).matches;
+    } catch (e) {
+      return !1;
+    }
+  }
+  function docked() {
+    return a.orbHidden || (!a.open && narrow());
+  }
   function i() {
     if ("all" === a.chapter) return e;
     const t = e.filter((e) => e.chapter === a.chapter);
@@ -511,8 +524,8 @@
     if (!o || !s || !r) return;
     if (
       (o.classList.toggle("coach-on", a.open),
-      (o.innerHTML = `<span class="coach-dot ${a.open ? "on" : ""}"></span>${a.open ? "讲堂: 开" : a.orbHidden ? "拉出讲堂" : "观潮讲堂"}`),
-      a.orbHidden)
+      (o.innerHTML = `<span class="coach-dot ${a.open ? "on" : ""}"></span>${a.open ? "讲堂: 开" : docked() ? "拉出讲堂" : "观潮讲堂"}`),
+      docked())
     )
       return (r.style.setProperty("display", "none", "important"), s.classList.remove("open"), dockTab(!0), n(), void d());
     if (!a.open) return ((r.style.display = "inline-flex"), s.classList.remove("open"), dockTab(!1), n(), void d());
@@ -578,7 +591,7 @@
   }
   function b() {
     const e = a.orbHidden;
-    ((a.open = !1), (a.orbHidden = !0), s(), m(!1, !1), e || dockToast());
+    ((a.open = !1), (a.orbHidden = !0), s(), m(!1, !1), e || narrow() || dockToast());
   }
   /* 三态之三：右缘 6px×48px 书签条。悬浮球收起后停靠在这里，点击拉出。 */
   function dockTab(e) {
@@ -591,7 +604,7 @@
         (t.className = "gc-dock-tab"),
         t.setAttribute("aria-label", "拉出观潮讲堂"),
         (t.title = "拉出观潮讲堂（快捷键 ?）"),
-        (t.innerHTML = "<span>? 讲堂</span>"),
+        (t.innerHTML = "<span>讲堂</span>"),
         t.addEventListener("click", () => {
           (hideDockToast(), h("page"));
         }),
@@ -623,11 +636,15 @@
       (dockToastTimer = setTimeout(hideDockToast, DOCK_TOAST_MS)));
   }
   function p() {
+    try {
+      const e = "undefined" != typeof window && "function" == typeof window.matchMedia ? window.matchMedia(NARROW_MQ) : null;
+      e && (e.addEventListener ? e.addEventListener("change", () => m(!1, !1)) : e.addListener && e.addListener(() => m(!1, !1)));
+    } catch (e) {}
     (!(function () {
       const e = document.getElementById("btnCoachToggle");
       e &&
         e.addEventListener("click", () => {
-          a.orbHidden ? h("page") : a.open ? g() : h();
+          docked() ? h("page") : a.open ? g() : h();
         });
       const t = document.getElementById("coachFab");
       t &&
@@ -704,7 +721,7 @@
     dismissOrbCompletely: b,
     dockToEdge: b,
     DOCK_TOAST_MS: DOCK_TOAST_MS,
-    dockState: () => (a.open ? "expanded" : a.orbHidden ? "docked" : "orb"),
+    dockState: () => (a.open ? "expanded" : docked() ? "docked" : "orb"),
     refreshPageContext: () => {
       a.open && "page" === a.mode && m(!1, !1);
     },

@@ -61,6 +61,14 @@ const M = [
   ["_worker.js", "if (prev === null && ts.length === 1 && bars.length === 1 && typeof ym.chartPreviousClose", "if (prev === null && typeof ym.chartPreviousClose", "unit_worker_v102.js", "只回一根日线时才采用 chartPreviousClose 当昨收（USDCNH）"],
   // 防空真门禁自己
   ["tests/assertion_floor.json", '"unit_statechart.js": 11', '"unit_statechart.js": 12', "run_all.js --only unit_statechart.js", "断言数低于登记下限必须失败"],
+  // V10.3 · 云端静默模拟盘：零未来函数、T+1、摩擦成本
+  ["assets/paper_sim.js", "var late = !(num(o.lockedAtMs) !== null && o.lockedAtMs < openMs(D));", "var late = false;", "unit_paper_sim.js", "锁单晚于成交日 09:15 的委托必须作废（不补做事后成交）"],
+  ["assets/paper_sim.js", "if (!(pos.buyDate < D)) return void carry.push(o);", "", "unit_paper_sim.js", "T+1：当天买的当天不能卖"],
+  ["assets/paper_sim.js", "SIDE_COST: 0.0015,", "SIDE_COST: 0.0005,", "unit_paper_sim.js", "买卖各扣 0.15%（来回 0.30%）"],
+  // V10.3 · 隔夜科技重挫、7% 保守预留、池外持仓的前复权兜底
+  [K, "var SEVERE = { SOX: -2.5,", "var SEVERE = { SOX: -9.5,", "unit_v103_fixes.js", "费城半导体 ≤ −2.5% 单独就触发高危档"],
+  [K, "var RESERVE = { PCT: 7 };", "var RESERVE = { PCT: 0 };", "unit_v103_fixes.js", "价位未核验的持仓按 7% 保守预留"],
+  ["_worker.js", 'if (adjMode === "qfq" && bars.length === 0) {', "if (false) {", "unit_v103_fixes.js", "腾讯两个域名都没给前复权时，先用 KV 前复权归档，新浪排在它后面"],
   // 个人持仓守卫
   ["_worker.js", "holdings: [],\nstars: [],\nelderMode: false", 'holdings: [{ code: "600000", shares: 100, cost: 10 }],\nstars: [],\nelderMode: false', "unit_no_personal_data.js", "默认账本模板必须是空持仓"],
 ];

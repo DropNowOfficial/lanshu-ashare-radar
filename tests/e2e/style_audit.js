@@ -23,6 +23,16 @@ const VIEWPORTS = [
 // 页面状态：名称 + 进入方式（在页面里执行）。新界面的入口加在这里即可。
 // --all：tests/e2e/style_states.json 里登记的全部状态（三个去处的每个分区、搜索、菜单、教程、讲堂、长辈版）
 const STATES = JSON.parse(opt("--states", "null")) || (args.includes("--all") ? JSON.parse(fs.readFileSync(path.join(__dirname, "style_states.json"), "utf8")) : [{ name: "home", js: "" }]);
+/* 状态专用的接口样本。时间按运行时刻现算：外盘读数过期就不出结论，写死日期的样本过几天就失效。
+ * severe_global：隔夜美韩芯片与纳指重挫 + VIX 飙升的夜晚（2026-12-10 那一晚的读数），今晚简报首屏出高危横幅。 */
+const FIXTURES = {
+  severe_global: () => {
+    const us = new Date(Date.now() - 9 * 3600e3).toISOString();
+    const kr = new Date(Date.now() - 3 * 3600e3).toISOString();
+    const g = (key, name, chgPct, asOf, price) => ({ key, name, market: "隔夜外盘", price: price === undefined ? null : price, chgPct, chgBasis: "prev_daily_close", asOf });
+    return { match: /\/api\/global/, body: { ok: true, source: "style_audit_fixture", items: [g("SOX", "费城半导体 SOX", -4.69, us), g("NDX", "纳斯达克 100", -3.25, us), g("VIX", "VIX 恐慌指数", 26.53, us, 26.23), g("SKHYNIX", "SK海力士", -7.49, kr), g("SAMSUNG", "三星电子", -3.1, kr), g("KOSPI", "韩国 KOSPI", -2.2, kr)] } };
+  },
+};
 function probe(min) {
   const vis = (el) => {
     const r = el.getBoundingClientRect();
@@ -74,6 +84,13 @@ function probe(min) {
         await pg.waitForTimeout(300);
       }
       for (const st of STATES) {
+        if (st.fixture) {
+          /* 这个状态要一份特定的接口应答（现成的数据走不到）：先挂路由，再整页重载，然后才执行 js */
+          const fx = FIXTURES[st.fixture]();
+          await pg.route(fx.match, (route) => route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", body: JSON.stringify(fx.body) }));
+          await pg.reload({ waitUntil: "domcontentloaded" });
+          await pg.waitForTimeout(2600);
+        }
         if (st.js) { await pg.evaluate(st.js); await pg.waitForTimeout(st.wait || 700); }
         const m = await pg.evaluate(probe, MIN);
         const row = Object.assign({ viewport: vp.name, theme, state: st.name, pageErrors: errs.length, foreignRequests: foreign.length }, m);

@@ -2619,6 +2619,21 @@
     } catch (e) {}
     return held.concat(stars.filter((c) => held.indexOf(c) < 0).slice(0, 6));
   }
+  /* 未复权备用日线的自愈：前复权要到了就换上，这只票的价位随即恢复核验；没要到时留给 T() 五分钟后的重试 */
+  function healDegradedBars(code) {
+    const F = window.LanShuFeed;
+    if (!F || !F.scheduleQfqRefetch) return false;
+    const q = s.liveQuotes[code];
+    return F.scheduleQfqRefetch(
+      code,
+      (bars) => {
+        (g(bars, isIdxKey(code)), isIdxKey(code) ? (s.data.index_bars[code] = bars) : (s.data.stock_bars[code] = bars));
+        (s.enrichedKlineSet.add(code), delete s.klineRetryAt[code], delete s.klineRejected[code]);
+        s.activeCode === code && A();
+      },
+      { refClose: q && !q.isSeed && q.price > 0 ? q.price : void 0 },
+    );
+  }
   async function T(e) {
     if (e && "688121" !== e && !s.enrichedKlineSet.has(e) && window.LanShuFeed && !(Date.now() < (s.klineRetryAt[e] || 0))) {
       s.enrichedKlineSet.add(e);
@@ -2627,8 +2642,8 @@
           t = await window.LanShuFeed.fetchDailyKline(e, 120, "day", "qfq", { refClose: q && !q.isSeed && q.price > 0 ? q.price : void 0 });
         if (t && t.length >= 30) {
           (g(t, isIdxKey(e)), isIdxKey(e) ? ((s.data.index_bars[e] = t), e === SSE && (s.data.sse_bars = t)) : (s.data.stock_bars[e] = t), delete s.klineRejected[e], s.activeCode === e && A());
-          /* 拿到的是未复权备用源：图先画，五分钟后再去要前复权的那份 */
-          t.degraded && (s.enrichedKlineSet.delete(e), (s.klineRetryAt[e] = Date.now() + 3e5));
+          /* 拿到的是未复权备用源：图先画；后台隔 20 秒、90 秒各再要一次前复权，都没要到就五分钟后重来 */
+          t.degraded && (s.enrichedKlineSet.delete(e), (s.klineRetryAt[e] = Date.now() + 3e5), healDegradedBars(e));
         }
       } catch (t) {
         (s.enrichedKlineSet.delete(e), (s.klineRetryAt[e] = Date.now() + 6e4));
@@ -2968,7 +2983,8 @@
       return (
         s.data.watchlist.some((x) => x.code === o) || s.data.watchlist.unshift(w),
         (s.data.stock_bars[o] = a),
-        s.enrichedKlineSet.add(o),
+        /* 池外股第一次接入就拿到未复权备用日线：不记成「已取过」，排后台重取前复权；否则这次会话再也不会去要 */
+        a && a.degraded ? ((s.klineRetryAt[o] = Date.now() + 3e5), healDegradedBars(o)) : s.enrichedKlineSet.add(o),
         l && (s.liveQuotes[o] = l),
         t && (t.value = ""),
         U(),

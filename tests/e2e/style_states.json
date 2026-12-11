@@ -67,6 +67,31 @@
   "wait": 2500
  },
  {
+  "name": "量化因子-四级闯关与十项体检中文名",
+  "js": "LanShuApp.switchView('viewQuantLab');var r=document.querySelector('#gcLabRoad [data-lab-road=\"1\"]');r&&r.click();var f=document.getElementById('gcLabFactors');f&&(f.open=true,f.scrollIntoView())",
+  "wait": 1500
+ },
+ {
+  "name": "量化因子-中文积木拼公式",
+  "js": "var set=function(id,v){var e=document.getElementById(id);if(e){e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}))}};set('gcLegoWhat','resilient');set('gcLegoWin','10');set('gcLegoRef','hs300');var l=document.getElementById('gcLego');l&&l.scrollIntoView();var u=document.querySelector('[data-lego-use]');u&&u.click()",
+  "wait": 3500
+ },
+ {
+  "name": "量化因子-云端静默模拟盘",
+  "js": "var p=document.getElementById('gcPaper');p&&p.scrollIntoView();var b=document.querySelector('[data-paper-enroll]');b&&b.click()",
+  "wait": 9000
+ },
+ {
+  "name": "量化因子-模拟盘导出策略契约",
+  "js": "var x=document.querySelector('[data-paper-export]');x&&(x.click(),x.scrollIntoView())",
+  "wait": 900
+ },
+ {
+  "name": "量化因子-模拟盘移除",
+  "js": "var c=document.querySelector('[data-paper-json-close]');c&&c.click();var r=document.querySelector('[data-paper-remove]');r&&r.click();setTimeout(function(){var r2=document.querySelector('[data-paper-remove]');r2&&r2.click()},400)",
+  "wait": 3500
+ },
+ {
   "name": "search",
   "js": "LanShuApp.switchView('viewChart');GuanChaoShell.openSearch()"
  },
@@ -107,5 +132,11 @@
   "name": "elder-off-brief",
   "js": "LanShuApp.setElderMode(false);LanShuApp.switchView('viewBrief')",
   "wait": 700
+ },
+ {
+  "name": "简报-隔夜科技重挫高危横幅",
+  "fixture": "severe_global",
+  "js": "LanShuApp.switchView('viewBrief');document.querySelectorAll('#gbTechAlert details').forEach(function(x){x.open=true})",
+  "wait": 1500
  }
 ]

@@ -28,7 +28,7 @@
     });
     return d;
   }
-  var NAMES = dict({ close: "收盘价", open: "开盘价", high: "最高价", low: "最低价", vol: "成交量", turn: "换手率", mkt: "大盘（上证指数）收盘" });
+  var NAMES = dict({ close: "收盘价", open: "开盘价", high: "最高价", low: "最低价", vol: "成交量", turn: "换手率", mkt: "大盘（上证指数）收盘", hs300: "沪深300 指数收盘" });
   /* 参数形状：s = 一列数；n = 直接写出来的整数窗口；x = 整数窗口或另一列数（max / min 两用） */
   var FUNCS = dict({
     ma: { sig: "sn", what: "最近 n 天的平均" },
@@ -408,12 +408,15 @@
   }
   function columns(bars, extra) {
     var N = bars.length;
-    var cols = { close: new Array(N), open: new Array(N), high: new Array(N), low: new Array(N), vol: new Array(N), turn: new Array(N), mkt: new Array(N) };
-    var mk = null;
-    if (extra && Array.isArray(extra.mkt)) {
-      mk = Object.create(null);
-      for (var j = 0; j < extra.mkt.length; j++) if (extra.mkt[j] && extra.mkt[j].d) mk[extra.mkt[j].d] = Number(extra.mkt[j].c);
-    }
+    var cols = { close: new Array(N), open: new Array(N), high: new Array(N), low: new Array(N), vol: new Array(N), turn: new Array(N), mkt: new Array(N), hs300: new Array(N) };
+    var byDate = function (list) {
+      if (!Array.isArray(list)) return null;
+      var m = Object.create(null);
+      for (var j = 0; j < list.length; j++) if (list[j] && list[j].d) m[list[j].d] = Number(list[j].c);
+      return m;
+    };
+    var mk = byDate(extra && extra.mkt);
+    var hs = byDate(extra && extra.hs300);
     for (var i = 0; i < N; i++) {
       var b = bars[i] || {};
       cols.close[i] = Number(b.c);
@@ -424,10 +427,18 @@
       // 换手率：日线里带了才有；不带就是 NaN，不拿成交量去猜
       cols.turn[i] = b.turn !== undefined && b.turn !== null ? Number(b.turn) : NaN;
       cols.mkt[i] = mk && mk[b.d] > 0 ? mk[b.d] : NaN;
+      cols.hs300[i] = hs && hs[b.d] > 0 ? hs[b.d] : NaN;
     }
     return cols;
   }
-  /* bars：已清洗的日线（旧 → 新）；extra.mkt：大盘日线，用来算 mkt。返回每根 K 线一个值，算不出来的是 NaN。 */
+  /* 数据集里沪深300 日线挂在哪：显式的 hs300_bars，或指数日线表里的 sh000300。没有就是没有，hs300 那一列全是 NaN。 */
+  function hs300Of(ds) {
+    if (!ds) return null;
+    if (Array.isArray(ds.hs300_bars) && ds.hs300_bars.length) return ds.hs300_bars;
+    var ib = ds.index_bars && ds.index_bars.sh000300;
+    return Array.isArray(ib) && ib.length ? ib : null;
+  }
+  /* bars：已清洗的日线（旧 → 新）；extra.mkt：大盘日线，用来算 mkt；extra.hs300：沪深300 日线。返回每根 K 线一个值，算不出来的是 NaN。 */
   function compute(expr, bars, extra) {
     var pr = typeof expr === "string" ? parse(expr) : expr && expr.ok ? expr : fail("公式看不懂。");
     if (!pr.ok) return pr;
@@ -637,7 +648,7 @@
       if (def.builtin) return Number(s.feat && s.feat[def.id]);
       if (!seriesOf[s.code]) {
         barsOf[s.code] = engine.cleanTradableBars(ds.stock_bars && ds.stock_bars[s.code]);
-        seriesOf[s.code] = run(pr.ast, columns(barsOf[s.code], { mkt: ds.sse_bars }), barsOf[s.code].length);
+        seriesOf[s.code] = run(pr.ast, columns(barsOf[s.code], { mkt: ds.sse_bars, hs300: hs300Of(ds) }), barsOf[s.code].length);
       }
       return seriesOf[s.code][s.tauIdx];
     };
@@ -651,7 +662,7 @@
       if (v > hi) hi = v;
       rows.push({ v: v, s: samples[i] });
     }
-    if (rows.length < 200) return unverified(def, pr && pr.uses.indexOf("turn") >= 0 ? "日线里没有换手率这一列，带 turn 的公式算不出来。" : pr && pr.uses.indexOf("mkt") >= 0 && !Array.isArray(ds.sse_bars) ? "没有大盘日线，带 mkt 的公式算不出来。" : "这个公式在现有日线上算不出足够多的数（只有 " + rows.length + " 个）。");
+    if (rows.length < 200) return unverified(def, pr && pr.uses.indexOf("turn") >= 0 ? "日线里没有换手率这一列，带 turn 的公式算不出来。" : pr && pr.uses.indexOf("mkt") >= 0 && !Array.isArray(ds.sse_bars) ? "没有大盘日线，带 mkt 的公式算不出来。" : pr && pr.uses.indexOf("hs300") >= 0 && !hs300Of(ds) ? "沪深300 的日线还没取到，带 hs300 的公式暂时算不出来（稍等几秒会自动补上）。" : "这个公式在现有日线上算不出足够多的数（只有 " + rows.length + " 个）。");
     if (!(hi - lo > 1e-12)) return unverified(def, "所有股票每一天的读数都一样，没有区分度，排不出先后。");
     // 阈值只用样本内那段日线上的读数来定（不看标签、不看之后的任何一根 K 线），定完就冻结
     var isVals = [];
@@ -774,6 +785,100 @@
     return isFinite(v) ? v : null;
   }
 
-  var core = { LIMITS: LIMITS, MAX_FACTORS: MAX_FACTORS, EVAL: EVAL, NAMES: NAMES, FUNCS: FUNCS, TEMPLATES: TEMPLATES, BUILTINS: BUILTINS, parse: parse, compute: compute, lastValue: lastValue, validateFactor: validateFactor, exportJson: exportJson, importJson: importJson, evaluate: evaluate, leaderboard: leaderboard, spearman: spearman };
+  /* ---------------- 七、中文积木：三个下拉框拼出一条合法公式 ----------------
+   * 「找什么盘面现象」×「观察几天窗口」×「跟谁比」→ 一条能过上面白名单解释器的公式 + 逐段大白话。
+   * 这里只是把写公式的手换成点选：拼出来的东西和手写的一样要过样本外体检，不会因为是积木就给绿灯。
+   * 「跟自身 20 日常态比」统一用 rank_pct(…, 20)：今天的读数在自己最近 20 天里排第几；
+   * 「跟沪深300 大盘比」统一是「它的读数 减 沪深300 的同一个读数」（hs300 = 沪深300 指数收盘，真实日线）。 */
+  var BOX = "(close - min(low, N)) / (max(high, N) - min(low, N))";
+  var CLV = "(close - low) / (high - low)";
+  var LEGO_WHAT = [
+    {
+      id: "dip_floor",
+      label: "缩量回踩地板",
+      hint: "跌回最近一段的箱底，而且成交在萎缩（没人抢着卖）",
+      self: { expr: BOX + " + rank_pct(vol, 20)", dir: -1, words: [[BOX, "收盘价站在最近 N 天箱体的哪个高度：0 是地板，1 是天花板"], ["rank_pct(vol, 20)", "今天的成交量在自己最近 20 天里排第几：越接近 0 越缩量"], ["+", "两个数加起来：越小 = 越贴地板、越缩量"]] },
+      hs300: { expr: BOX + " - (hs300 - min(hs300, N)) / (max(hs300, N) - min(hs300, N)) + rank_pct(vol, 20)", dir: -1, words: [[BOX, "收盘价站在最近 N 天箱体的哪个高度：0 是地板，1 是天花板"], ["(hs300 - min(hs300, N)) / (max(hs300, N) - min(hs300, N))", "沪深300 自己站在它 N 天箱体的哪个高度"], ["-", "相减：它比大盘更贴近地板多少"], ["rank_pct(vol, 20)", "今天的成交量在自己最近 20 天里排第几：越接近 0 越缩量"]] },
+    },
+    {
+      id: "break_high",
+      label: "放量突破前高",
+      hint: "收盘站上最近一段的最高价，而且成交明显放大（有人真金白银在买）",
+      self: { expr: "(close / delay(max(high, N), 1) - 1) * (1 + rank_pct(vol, 20))", dir: 1, words: [["delay(max(high, N), 1)", "到昨天为止，最近 N 天的最高价（今天不算，防止自己跟自己比）"], ["close / … - 1", "今天收盘比这个前高高出百分之几：正数 = 突破了"], ["1 + rank_pct(vol, 20)", "今天的成交量在自己最近 20 天里排第几：越放量，乘数越接近 2"]] },
+      hs300: { expr: "(close / delay(max(high, N), 1) - hs300 / delay(max(hs300, N), 1)) * (1 + rank_pct(vol, 20))", dir: 1, words: [["close / delay(max(high, N), 1)", "今天收盘 ÷ 到昨天为止最近 N 天的最高价：大于 1 = 突破了"], ["hs300 / delay(max(hs300, N), 1)", "沪深300 的同一个比值"], ["-", "相减：它比大盘离突破更近（或突破得更多）多少"], ["1 + rank_pct(vol, 20)", "今天的成交量在自己最近 20 天里排第几：越放量，乘数越接近 2"]] },
+    },
+    {
+      id: "resilient",
+      label: "大盘跌它抗跌",
+      hint: "这几天大盘在跌，它跌得少、甚至在涨",
+      self: { expr: "rank_pct(close / delay(close, N) - 1, 20)", dir: 1, words: [["close / delay(close, N) - 1", "最近 N 天它一共涨跌了百分之几"], ["rank_pct(…, 20)", "这个涨跌幅在它自己最近 20 天里排第几：越接近 1 = 比自己平时强"]] },
+      hs300: { expr: "(close / delay(close, N) - 1) - (hs300 / delay(hs300, N) - 1)", dir: 1, words: [["close / delay(close, N) - 1", "最近 N 天它一共涨跌了百分之几"], ["hs300 / delay(hs300, N) - 1", "同样这 N 天，沪深300 涨跌了百分之几"], ["-", "相减：它比大盘多涨（或少跌）了多少。大盘跌 3%、它只跌 1%，读数就是 +2%"]] },
+    },
+    {
+      id: "squeeze",
+      label: "波动越缩越紧",
+      hint: "每天的涨跌幅越来越小，像弹簧被压紧，常出现在变盘之前",
+      self: { expr: "rank_pct(std(close, N) / ma(close, N), 20)", dir: -1, words: [["std(close, N) / ma(close, N)", "最近 N 天收盘价的波动，占股价的百分之几"], ["rank_pct(…, 20)", "这个波动在它自己最近 20 天里排第几：越接近 0 = 压得越紧"]] },
+      hs300: { expr: "std(close / delay(close, 1) - 1, N) - std(hs300 / delay(hs300, 1) - 1, N)", dir: -1, words: [["std(close / delay(close, 1) - 1, N)", "最近 N 天，它每天涨跌幅的波动有多大"], ["std(hs300 / delay(hs300, 1) - 1, N)", "同样这 N 天，沪深300 每天涨跌幅的波动"], ["-", "相减：它比大盘更安静多少（负数 = 比大盘还稳）"]] },
+    },
+    {
+      id: "close_bid",
+      label: "连续尾盘吸筹",
+      hint: "连着几天收盘都收在当天的高位，说明收盘前总有人在买",
+      self: { expr: "rank_pct(ma(" + CLV + ", N), 20)", dir: 1, words: [[CLV, "收盘价站在当天最低到最高之间的哪个位置：1 = 收在最高，0 = 收在最低"], ["ma(…, N)", "最近 N 天的平均收盘位置"], ["rank_pct(…, 20)", "这个平均值在它自己最近 20 天里排第几：越接近 1 = 尾盘越强"]] },
+      hs300: { expr: "ma(" + CLV + ", N) - (hs300 / delay(hs300, N) - 1)", dir: 1, words: [[CLV, "收盘价站在当天最低到最高之间的哪个位置：1 = 收在最高，0 = 收在最低"], ["ma(…, N)", "最近 N 天的平均收盘位置"], ["hs300 / delay(hs300, N) - 1", "同样这 N 天，沪深300 涨跌了百分之几"], ["-", "相减：大盘越弱、它还天天收在高位，读数越大（逆势有人接）"]] },
+    },
+  ];
+  var LEGO_WIN = [3, 5, 10, 20];
+  var LEGO_REF = [
+    { id: "self", label: "自身 20 日常态", hint: "跟它自己最近 20 天的平常水平比" },
+    { id: "hs300", label: "沪深300 大盘", hint: "跟沪深300 指数同一段时间的表现比" },
+  ];
+  function legoCompose(pick) {
+    pick = pick || {};
+    var what = null,
+      ref = null;
+    LEGO_WHAT.forEach(function (w) {
+      if (w.id === pick.what) what = w;
+    });
+    LEGO_REF.forEach(function (r) {
+      if (r.id === pick.ref) ref = r;
+    });
+    var win = Number(pick.win);
+    if (!what) return fail("先选一个要找的盘面现象。");
+    if (LEGO_WIN.indexOf(win) < 0) return fail("观察窗口只能选 3、5、10、20 天。");
+    if (!ref) return fail("选一下跟谁比。");
+    var tpl = what[ref.id];
+    var sub = function (t) {
+      return t.replace(/\bN\b/g, String(win));
+    };
+    var expr = sub(tpl.expr);
+    var pr = parse(expr);
+    if (!pr.ok) return fail("这块积木拼不出合法公式：" + pr.error);
+    return {
+      ok: true,
+      what: what.id,
+      win: win,
+      ref: ref.id,
+      name: what.label + "·" + win + "天·" + (ref.id === "self" ? "比自己" : "比沪深300"),
+      expr: expr,
+      dir: tpl.dir,
+      nodes: pr.nodes,
+      uses: pr.uses,
+      plain: "在找「" + what.label + "」：" + what.hint + "。看最近 " + win + " 天，跟" + ref.label + "比。读数越" + (tpl.dir === -1 ? "小" : "大") + "，越符合这个现象。",
+      words: tpl.words.map(function (w) {
+        return { code: sub(w[0]), zh: sub(w[1]).replace(/\bN\b/g, String(win)) };
+      }),
+    };
+  }
+  var LEGO = freeze({
+    WHAT: LEGO_WHAT.map(function (w) {
+      return { id: w.id, label: w.label, hint: w.hint };
+    }),
+    WIN: LEGO_WIN,
+    REF: LEGO_REF,
+  });
+
+  var core = { LIMITS: LIMITS, MAX_FACTORS: MAX_FACTORS, EVAL: EVAL, NAMES: NAMES, FUNCS: FUNCS, TEMPLATES: TEMPLATES, BUILTINS: BUILTINS, parse: parse, compute: compute, lastValue: lastValue, validateFactor: validateFactor, exportJson: exportJson, importJson: importJson, evaluate: evaluate, leaderboard: leaderboard, spearman: spearman, LEGO: LEGO, legoCompose: legoCompose, hs300Of: hs300Of, columns: columns, run: run };
   return { core: core };
 });

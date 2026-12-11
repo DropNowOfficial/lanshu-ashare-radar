@@ -68,9 +68,17 @@
 /* ---- v4.1 GC-05 讲堂边缘书签停靠态 ---- */
 .gc-dock-tab{position:fixed;right:0;bottom:96px;z-index:1250;width:6px;height:48px;padding:0;border:0;border-radius:4px 0 0 4px;background:var(--rule-strong);opacity:.55;cursor:pointer;overflow:hidden;display:none;align-items:center;justify-content:center;transition:width .18s ease,opacity .18s ease,background .18s ease}
 .gc-dock-tab.on{display:flex}
-.gc-dock-tab span{opacity:0;white-space:nowrap;font-size:12px;font-weight:600;color:var(--ink);writing-mode:vertical-rl;letter-spacing:1px;transition:opacity .15s ease}
+.gc-dock-tab span{opacity:0;width:12px;font-size:12px;line-height:14px;font-weight:600;color:var(--ink);text-align:center;word-break:break-all;transition:opacity .15s ease}
 .gc-dock-tab:hover,.gc-dock-tab:focus-visible{width:24px;opacity:1;background:var(--panel);box-shadow:-2px 2px 10px rgba(0,0,0,.18);border:1px solid var(--ochre);border-right:0}
 .gc-dock-tab:hover span,.gc-dock-tab:focus-visible span{opacity:1}
+/* V10.3 手机：书签收进 16px 页边里（不压正文数字），半透明、字常显；触控热区向左多给 14px。底部避开三去处导航条和安全区。 */
+@media (max-width:860px){
+  .gc-dock-tab{width:16px;height:60px;bottom:calc(132px + env(safe-area-inset-bottom,0px));opacity:.78;overflow:visible;background:var(--panel);border:1px solid var(--rule-strong);border-right:0;box-shadow:-1px 1px 6px rgba(0,0,0,.12)}
+  .gc-dock-tab::before{content:"";position:absolute;left:-14px;right:0;top:-8px;bottom:-8px}
+  .gc-dock-tab span{opacity:1}
+  .gc-dock-tab:hover,.gc-dock-tab:focus-visible{width:16px;opacity:1;border:1px solid var(--ochre);border-right:0}
+  .gc-orb-wrap{right:0;bottom:calc(132px + env(safe-area-inset-bottom,0px))}
+}
 .gc-dock-toast{position:fixed;right:18px;bottom:24px;z-index:1260;display:none;align-items:center;gap:4px;padding:7px 12px;border-radius:6px;background:var(--panel);color:var(--ink-2);border:1px solid var(--rule-strong);font-size:12px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
 .gc-dock-toast.on{display:inline-flex}
 .gc-dock-toast button{border:0;background:none;color:var(--ochre);font-weight:700;cursor:pointer;padding:0 2px;font-size:12px;text-decoration:underline}

@@ -286,7 +286,7 @@ const minFont = (page, sel) =>
     await p.waitForFunction(() => document.querySelectorAll('#gcForgeBoard .gc-forge-row[data-kind="mine"]').length === 1, null, { timeout: 8000 }).catch(() => {});
     ok((await p.$$('#gcForgeBoard .gc-forge-row[data-kind="mine"]')).length === 1, "C9 delete removes one factor");
     await p.click("#gcForgeTeach > summary");
-    ok((await p.$$eval("#gcForgeTeach li", (els) => els.filter((e) => e.getClientRects().length).length)) === 5 && (await p.$$("#gcLabTeach")).length === 1, "C10 「一分钟学会自己造因子」 and the page-level 「一分钟看懂这一页」 are there");
+    ok((await p.$$eval("#gcForgeTeach li", (els) => els.filter((e) => e.getClientRects().length).length)) === 6 && (await p.$$("#gcLabTeach")).length === 1, "C10 「一分钟学会自己造因子」 and the page-level 「一分钟看懂这一页」 are there");
     ok((await overflow(p)) <= 0, "C11 no horizontal overflow on the factor page");
     const mf = await minFont(p, "#gcForge");
     ok(mf.min >= 12, "C11 workshop text is at least 12px (min " + mf.min + " at " + mf.who + ")");

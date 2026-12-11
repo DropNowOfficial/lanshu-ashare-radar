@@ -58,9 +58,10 @@
         ? '<div class="gc-sig" data-sig-structure="' + e(c.sig.structure) + '"><p class="gc-sig-why"><b>为什么是现在</b>' + e(c.sig.whyNow) + "</p>" + (c.sig.invalidationLine ? '<p class="gc-sig-kill"><b>哪个价作废</b>' + e(c.sig.invalidationLine) + "</p>" : "") + (c.sig.headwind ? '<p class="gc-sig-news warn">' + e(c.sig.headwindNote) + "</p>" : "") + "</div>"
         : "";
       var ev = c.event ? '<p class="gb-ev e-' + e(c.event.tone) + '">' + e(c.event.label) + (c.news && c.news.label ? " · " + e(c.news.label) : "") + "</p>" : "";
+      var alert = c.techAlert ? '<p class="gb-techwarn" data-tech-alert="' + e(c.code) + '" role="alert"><b>' + e(c.techAlert.badge) + "</b>" + e(c.techAlert.text) + "</p>" : "";
       var permit = c.permitNote ? '<p class="gb-note warn">' + e(c.permitNote) + "</p>" : "";
       var det = evidence(c);
-      return '<article class="gb-art t-' + TONE[c.tag] + '" id="gbCard-' + e(c.code) + '">' + head + sub + sig + ev + body + permit + (c.held && !c.value ? '<div class="gc-wx"><button type="button" class="gc-wx-btn" data-elder-note="' + e(c.code) + '">复制发微信长辈叮嘱</button></div>' : "") + (det ? '<details data-gb-key="ev-' + e(c.code) + '"><summary>依据与出处</summary><ul class="gb-evl">' + det + "</ul></details>" : "") + "</article>";
+      return '<article class="gb-art t-' + TONE[c.tag] + '" id="gbCard-' + e(c.code) + '">' + head + alert + sub + sig + ev + body + permit + (c.held && !c.value ? '<div class="gc-wx"><button type="button" class="gc-wx-btn" data-elder-note="' + e(c.code) + '">复制发微信长辈叮嘱</button></div>' : "") + (det ? '<details data-gb-key="ev-' + e(c.code) + '"><summary>依据与出处</summary><ul class="gb-evl">' + det + "</ul></details>" : "") + "</article>";
     };
 
     /* —— 隔夜传导 —— */
@@ -73,8 +74,21 @@
         return '<li class="' + (g.used ? "" : "off") + '"><span class="gb-legn">' + e(g.name) + '</span><span class="gb-bar ' + ui.sideOf(v) + '"><i style="width:' + w.toFixed(0) + '%"></i></span><b class="num ' + ui.sideOf(v) + '">' + (v === null ? "--" : e(ui.pct(v, 1))) + '</b><span class="gb-asof num">' + e(g.used ? g.asOf : g.note || "未核验") + "</span></li>";
       })
       .join("");
+    /* 纳指 100 与 VIX：不进加权分，只用来判「科技重挫」；VIX 同时报点位和单日涨幅（它涨是坏事，颜色按涨跌照实给） */
+    var aux = (L.aux || [])
+      .map(function (g) {
+        var v = g.used ? g.chgPct : null;
+        var w = v === null ? 0 : Math.min(100, Math.abs(v) * (g.key === "VIX" ? 4 : 20));
+        return '<li class="aux ' + (g.used ? "" : "off") + '"><span class="gb-legn">' + e(g.name) + (g.used && g.key === "VIX" && g.price !== null ? ' <i class="num">' + e(g.price.toFixed(1)) + "</i>" : "") + '</span><span class="gb-bar ' + ui.sideOf(v) + '"><i style="width:' + w.toFixed(0) + '%"></i></span><b class="num ' + ui.sideOf(v) + '">' + (v === null ? "--" : e(ui.pct(v, 1))) + '</b><span class="gb-asof num">' + e(g.used ? g.asOf : g.note || "未核验") + "</span></li>";
+      })
+      .join("");
+    var SV = L.severe || null;
+    /* 首屏的高危横幅：只在「隔夜科技重挫」这一档出现。手机上外盘明细在页面底部，所以结论和点名必须先放在这里。 */
+    var banner = SV
+      ? '<section class="gb-alert" id="gbTechAlert" data-tier="' + e(L.tier) + '" role="alert" aria-label="隔夜科技重挫高危预警"><p class="gb-alert-h"><span class="gb-alert-tag">高危</span>' + e(SV.title) + '</p><p class="gb-alert-d num">' + e(SV.driversText) + '</p><p class="gb-alert-s">' + e(SV.summary) + '</p><details data-gb-key="tech-alert"><summary>今天的四条纪律</summary><ol class="gb-alert-l">' + SV.discipline.map(function (t) { return "<li>" + e(t) + "</li>"; }).join("") + '</ol></details><p class="gb-alert-m"><button type="button" class="gb-link" data-gb-view="viewBrief" data-gb-anchor="gbLead">外盘逐项明细与行情时间 ↓</button></p></section>'
+      : "";
     var lead =
-      '<section class="gb-sec" id="gbLead"><h2 class="gb-h2">隔夜传导</h2><p class="gb-title ' + leadCls(L) + '">' + e(L.label) + '</p><ul class="gb-legs">' + legs + "</ul>" +
+      '<section class="gb-sec" id="gbLead"><h2 class="gb-h2">隔夜传导</h2><p class="gb-title ' + leadCls(L) + '">' + e(L.label) + '</p><ul class="gb-legs">' + legs + aux + "</ul>" +
       (L.script.length ? '<ol class="gb-ifs">' + L.script.map(ifRow).join("") + "</ol>" : '<p class="gb-note">' + (L.status === "UNVERIFIED" ? "能核验的外盘线不够，今晚不给方向。每条线缺什么写在它下面。" : e(L.detail)) + "</p>") +
       '<p class="gb-more"><button type="button" class="gb-link" data-gb-view="viewMacroAuction">集合竞价实战台 · 外盘与情绪 →</button></p></section>';
 
@@ -122,7 +136,7 @@
       acct += '<div class="gb-fl2">';
       if (A.floorYuan !== null)
         acct += '<div class="gb-floor"><p class="gb-fl-h"><span>保级线</span><b class="num">' + ui.yuan(A.floorYuan) + "</b></p>" + ui.meter(A.cushionYuan, 0, A.principalYuan - A.floorYuan, { cls: A.pierced ? "bad" : "ok", label: "保级垫" }) + '<p class="gb-fl-n">' + (A.pierced ? "持仓全部打到止损会跌穿保级线" : '持仓全部打到止损，还剩 <b class="num">' + ui.yuan(A.cushionYuan) + "</b> 元垫子") + "</p></div>";
-      acct += '<div class="gb-floor"><p class="gb-fl-h"><span>风险预算</span><b class="num">' + ui.yuan(A.budgetYuan) + "</b></p>" + ui.meter(A.usedYuan, 0, A.budgetYuan, { label: "已用风险预算" }) + '<p class="gb-fl-n">已用 <b class="num">' + ui.yuan(A.usedYuan) + "</b> 元 · " + e(A.stateLabel) + "</p></div>";
+      acct += '<div class="gb-floor"><p class="gb-fl-h"><span>风险预算</span><b class="num">' + ui.yuan(A.budgetYuan) + "</b></p>" + ui.meter(A.usedYuan, 0, A.budgetYuan, { label: "已用风险预算" }) + '<p class="gb-fl-n">已用 <b class="num">' + ui.yuan(A.usedYuan) + "</b> 元 · " + e(A.stateLabel) + "</p>" + (A.reserveNote ? '<p class="gb-fl-n warn" id="gbReserveNote">' + e(A.reserveNote) + "（共 " + ui.yuan(A.reservedYuan) + " 元）</p>" : "") + (A.uncountedCount ? '<p class="gb-fl-n warn">另有 ' + A.uncountedCount + " 只连成本和现价都没有，没法预留，未计入。</p>" : "") + "</div>";
       acct += "</div>";
       acct += '<ul class="gb-facts">' + (A.starPermitted ? "" : "<li>科创板权限未开：688 只看不下单，同方向用 588200 / 512480。</li>") + "<li>货币 ETF 底盘：" + (A.moneyEtfYuan > 0 ? '<span class="num">' + ui.yuan(A.moneyEtfYuan) + "</span> 元" : "还没有登记（511990 / 511880 计入日均资产）") + "</li></ul>";
     } else acct = '<p class="gb-note">这个账本没有设置本金与保级线，不计算风险预算。</p>';
@@ -158,7 +172,7 @@
       : "";
     return (
       '<div class="gb-brief"><div class="gb-wrap">' +
-      '<header class="gb-hero"><p class="gb-kicker"><span class="num">北京 ' + e(vm.at.bj) + " · 美东 " + e(vm.at.et) + " " + e(vm.at.etAbbr) + "</span> · 为" + e(vm.at.forSession) + '准备</p><h1 class="gb-h1">' + e(h1) + '</h1><p class="gb-deck ' + leadCls(L) + '">' + e(L.label) + "</p>" + todoHtml + floor + "</header>" +
+      '<header class="gb-hero"><p class="gb-kicker"><span class="num">北京 ' + e(vm.at.bj) + " · 美东 " + e(vm.at.et) + " " + e(vm.at.etAbbr) + "</span> · 为" + e(vm.at.forSession) + '准备</p><h1 class="gb-h1">' + e(h1) + "</h1>" + (banner || '<p class="gb-deck ' + leadCls(L) + '">' + e(L.label) + "</p>") + todoHtml + floor + "</header>" +
       '<main class="gb-main"><h2 class="gb-h2">持仓剧本</h2>' + (vm.holdings.map(article).join("") || '<p class="gb-note">账本里没有持仓。</p>') +
       (vm.watch.length ? '<details class="gb-watch" data-gb-key="watch"><summary>观察名单 · ' + vm.watch.length + " 只的买入剧本</summary>" + vm.watch.map(article).join("") + "</details>" : "") +
       "</main>" +

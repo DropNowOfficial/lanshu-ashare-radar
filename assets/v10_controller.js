@@ -37,8 +37,11 @@
     const label = s < 60 ? "延迟 " + s + " 秒" : s < 3600 ? "延迟 " + Math.round(s / 60) + " 分钟" : "延迟 " + Math.round(s / 3600) + " 小时";
     return { key: "delayed", label, tone: "muted", ageMs: age };
   }
-  /* 在途敞口用的持仓行。止损价优先级：持仓上登记的 > 波段方案算出的；价值舱不带价格止损。 */
-  function buildPositions(holdings, plans) {
+  /* 在途敞口用的持仓行。止损价优先级：持仓上登记的 > 波段方案算出的；价值舱不带价格止损。
+   * 两样都没有（价位未核验）的波段仓不按 0 元记：按内核的保守预留口径——成本下方 7%，成本没登记用现价下方 7%。
+   * pxOf(code) 给现价（只认真实行情）；不给就只能按成本预留。 */
+  function buildPositions(holdings, plans, pxOf) {
+    const K = root && root.GuanChaoKernel ? root.GuanChaoKernel.core : null;
     const out = [];
     (Array.isArray(holdings) ? holdings : []).forEach((h) => {
       if (!h || !(Number(h.shares) > 0)) return;
@@ -49,6 +52,15 @@
         const plan = plans && plans[h.code];
         if (num(h.hardStop) > 0) ((row.hardStop = Number(h.hardStop)), (row.stopSource = "holding"));
         else if (plan && num(plan.hardStop) > 0) ((row.hardStop = Number(plan.hardStop)), (row.stopSource = "plan"));
+        else if (K && K.unverifiedReserve) {
+          const r = K.unverifiedReserve({ shares: row.shares, cost: h.cost, px: typeof pxOf === "function" ? pxOf(h.code) : null });
+          if (r.ok) {
+            row.stopBps = r.pct * 100;
+            row.reserve = r.basis;
+            row.stopSource = "reserve";
+            if (r.basis === "px") row.cost = r.refYuan; // 成本没登记：预留的基准价换成现价，明细里照实写「现价」
+          }
+        }
       }
       out.push(row);
     });
@@ -226,6 +238,12 @@
     });
     return out;
   }
+  /* 现价只认真实行情（存档价、压力测试的假想价都不算） */
+  function realPx(code) {
+    const s = appState();
+    const q = s && s.liveQuotes && s.liveQuotes[code];
+    return q && !q.isSeed && num(q.price) !== null && q.price > 0 ? Number(q.price) : null;
+  }
   function quoteOf(code) {
     const s = appState();
     const q = s && s.liveQuotes && (s.liveQuotes[code] || s.liveQuotes[root.GuanChaoSymbols ? root.GuanChaoSymbols.stateKeyOf(code) : code]);
@@ -245,7 +263,7 @@
         const s = appState();
         const p = profileFor(accountId(), st);
         const realized = num(st.manual.realizedPnlYuan);
-        b = OS.computeRiskBudget(p, Object.assign({ positions: buildPositions(s ? s.holdings : [], plansByCode()) }, realized === null ? {} : { realizedPnlCents: Math.round(realized * 100) }));
+        b = OS.computeRiskBudget(p, Object.assign({ positions: buildPositions(s ? s.holdings : [], plansByCode(), realPx) }, realized === null ? {} : { realizedPnlCents: Math.round(realized * 100) }));
       }
       const z = sizingFromBudget(b);
       root.GuanChaoCadence.setSizing(z.riskPerTradeYuan, z.maxPositionYuan);
@@ -260,7 +278,7 @@
     st.profile = profileFor(acct, st);
     const p = st.profile;
     const plans = plansByCode();
-    const positions = buildPositions(s ? s.holdings : [], plans);
+    const positions = buildPositions(s ? s.holdings : [], plans, realPx);
     const realized = num(st.manual.realizedPnlYuan);
     const budget = OS.computeRiskBudget(p, Object.assign({ positions }, realized === null ? {} : { realizedPnlCents: Math.round(realized * 100) }));
     pushSizing(budget);
@@ -270,7 +288,7 @@
     const cur = OS.getFeePreset(p.feePresetId) || presets[0];
     const breakEven = OS.minCommBreakEvenCents(cur.id);
     const fr = freshness();
-    const noStop = positions.filter((x) => x.pod === "SWING" && x.stopSource === "none");
+    const noStop = positions.filter((x) => x.pod === "SWING" && (x.stopSource === "none" || x.stopSource === "reserve"));
     box.innerHTML =
       '<div class="v10-head"><b>账户主权与风险预算</b><span class="v10-badge ' + fr.tone + '" id="v10Fresh" title="行情时效">行情 ' + esc(fr.label) + "</span></div>" +
       '<div class="v10-row">账本 ' +
@@ -279,7 +297,7 @@
       (budget.configured
         ? '<ul class="v10-lines">' + lines(budget.lines) + "</ul>"
         : '<p class="v10-note">这个账本没有设置本金与保级线，不计算风险预算。</p>') +
-      (noStop.length ? '<p class="v10-warn">' + esc(noStop.map((x) => x.code + " " + (x.name || "")).join("、")) + " 没有可用的止损价（日线不足或未登记），敞口按账户默认单笔止损比例估算或未计入，详见上方明细。</p>" : "") +
+      (noStop.length ? '<p class="v10-warn">' + esc(noStop.map((x) => x.code + " " + (x.name || "")).join("、")) + " 没有可用的止损价（日线不足或未登记）：" + (noStop.some((x) => x.stopSource === "reserve") ? "风险按成本（没登记成本的按现价）下方 7% 保守预留，" : "") + "详见上方明细。</p>" : "") +
       '<div class="v10-row"><label>已实现盈亏（元，按交割单填，亏损填负数）<input class="v10-in" id="v10Realized" inputmode="decimal" value="' + esc(st.manual.realizedPnlYuan) + '" placeholder="未填按 0 计"></label></div>' +
       '<div class="v10-sub">交易权限（未开通的板块只看不下单）</div><div class="v10-row">' +
       perms.map((b) => '<button type="button" class="v10-chip' + (b.permitted ? " on" : "") + '" data-v10-perm="' + b.board + '" title="' + esc(b.note) + '">' + esc(b.label) + (b.permitted ? "" : " · 仅观察") + "</button>").join("") +
@@ -748,7 +766,7 @@
     const acct = accountId();
     const p = profileFor(acct, st);
     const plans = plansByCode();
-    const positions = buildPositions(s ? s.holdings : [], plans);
+    const positions = buildPositions(s ? s.holdings : [], plans, realPx);
     const realized = num(st.manual.realizedPnlYuan);
     const budget = OS.computeRiskBudget(p, Object.assign({ positions }, realized === null ? {} : { realizedPnlCents: Math.round(realized * 100) }));
     const floor = OS.computeFloorPlan(p, {});
@@ -784,6 +802,11 @@
       pierced: !!(budget.floor && budget.floor.pierced),
       budgetYuan: budget.configured ? budget.budgetCents / 100 : null,
       usedYuan: budget.configured ? budget.usedCents / 100 : null,
+      /* 价位未核验、按 7% 保守预留的持仓有几只、预留了多少；未核验又连成本和现价都没有的另列（那几只确实没计入） */
+      reservedCount: budget.reservedCount || 0,
+      reservedYuan: (budget.reservedCents || 0) / 100,
+      reserveNote: budget.reserveNote || "",
+      uncountedCount: (budget.unknown || []).length,
       remainingYuan: budget.configured ? budget.remainingCents / 100 : null,
       stateLabel: budget.stateLabel || "",
       canOpenNew: budget.canOpenNew !== false,

@@ -663,6 +663,9 @@
     const skipped = [];
     const unknown = [];
     let exposure = 0;
+    let reservedCount = 0;
+    let reservedCents = 0;
+    let reservedBps = null;
 
     let realized = 0;
     let realizedSource = "none";
@@ -706,7 +709,17 @@
         return;
       }
       exposure += exposureCents;
-      const line = perShare > 0
+      // 价位未核验的持仓：调用方按保守预留口径给了比例（成本或现价下方 N%），明细里写明这是预留，不是核验过的止损
+      const reserve = stop.source === "pct" && (raw.reserve === "cost" || raw.reserve === "px") ? raw.reserve : null;
+      if (reserve) {
+        reservedCount += 1;
+        reservedCents += exposureCents;
+        reservedBps = stop.bps;
+      }
+      const line = reserve
+        ? tag + "：" + fmtShares(pos.shares) + " 股 ×（" + (reserve === "px" ? "现价 " : "成本 ") + fmtYuan(pos.costCents) + " - 预留线 " + fmtYuan(stop.cents) + "）= " +
+          fmtYuan(exposureCents) + " 元（价位未核验，按" + (reserve === "px" ? "现价" : "成本") + "下方 " + fmtPct(stop.bps) + " 保守预留）"
+        : perShare > 0
         ? tag + "：" + fmtShares(pos.shares) + " 股 ×（成本 " + fmtYuan(pos.costCents) + " - 硬止损 " + fmtYuan(stop.cents) + "）= " +
           fmtYuan(exposureCents) + " 元（" + stopSourceText(stop) + "）"
         : tag + "：硬止损 " + fmtYuan(stop.cents) + " 元不低于成本 " + fmtYuan(pos.costCents) + " 元，在途敞口 0.00 元";
@@ -720,15 +733,20 @@
         stopBps: stop.bps,
         stopSource: stop.source,
         exposureCents: exposureCents,
+        reserve: reserve,
         line: line
       });
       positionLines.push(line);
     });
 
+    const reserveNote = reservedCount ? "含 " + reservedCount + " 只未核验持仓按 " + fmtPct(reservedBps) + " 保守预留" : "";
     const result = {
       accountId: p.accountId,
       mode: p.mode,
       configured: true,
+      reservedCount: reservedCount,
+      reservedCents: reservedCents,
+      reserveNote: reserveNote,
       budgetCents: p.drawdownBudgetCents,
       realizedPnlCents: realized,
       realizedSource: realizedSource,
@@ -793,7 +811,7 @@
       lines.push("已实现盈亏 " + fmtYuan(realized) + " 元，计入预算的净亏损 " + fmtYuan(realizedNetLoss) + " 元");
     }
     positionLines.forEach((l) => lines.push(l));
-    lines.push("在途止损敞口合计 " + fmtYuan(exposure) + " 元" + (unknown.length ? "（另有 " + unknown.length + " 笔数据不全未计入）" : ""));
+    lines.push("在途止损敞口合计 " + fmtYuan(exposure) + " 元" + (reserveNote ? "（" + reserveNote + "）" : "") + (unknown.length ? "（另有 " + unknown.length + " 笔数据不全未计入）" : ""));
     lines.push("剩余风险预算 = " + fmtYuan(budget) + (profitCredit > 0 ? " + " + fmtYuan(profitCredit) : "") + " - " + fmtYuan(realizedNetLoss) + " - " +
       fmtYuan(exposure) + " = " + fmtYuan(remaining) + " 元" + (result.usedBps !== null ? "（已用 " + fmtPct(result.usedBps) + "）" : ""));
 

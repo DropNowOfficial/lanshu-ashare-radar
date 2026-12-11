@@ -151,7 +151,7 @@
       DEVICE_TRACE_KEYS.forEach((k) => storage.remove(k));
       storage
         .keys()
-        .filter((k) => k.indexOf("guanchao_factors_v1_") === 0)
+        .filter((k) => k.indexOf("guanchao_factors_v1_") === 0 || k.indexOf("guanchao_paper_v1_") === 0)
         .forEach((k) => storage.remove(k));
       epoch += 1;
       status = lockKnown ? "LOCKED" : "OPEN";
@@ -258,6 +258,48 @@
       return { ok: true, synced: true, rev: Number(res.json.rev) || 0, factors: res.json.factors };
     }
 
+    /* ---- 云端静默模拟盘：每个账户一份（云端键 paper:<账户>，和账本分开存）。结算只在云端做；
+       本机只留一份只读缓存，断网时还能看上一次的结果。持仓、委托、净值都由服务端产生，这里从不上传它们。 ---- */
+    const PAPER_PREFIX = "guanchao_paper_v1_";
+    function readPaperCache(key) {
+      try {
+        const j = JSON.parse(storage.get(PAPER_PREFIX + sanitizeKey(key)) || "null");
+        return j && Array.isArray(j.slots) ? j : null;
+      } catch (_e) {
+        return null;
+      }
+    }
+    function writePaperCache(key, json) {
+      const k = sanitizeKey(key);
+      if (!k || !json || !Array.isArray(json.slots)) return;
+      try {
+        storage.set(PAPER_PREFIX + k, JSON.stringify({ rev: Number(json.rev) || 0, updatedAt: json.updatedAt || "", limits: json.limits || null, slots: json.slots }));
+      } catch (_e) {}
+    }
+    const paperPath = (t) => "/api/paper?account=" + encodeURIComponent(t.account);
+    async function loadPaper(t) {
+      if (!isCurrent(t)) return { ok: false, stale: true };
+      const res = await call(paperPath(t), { method: "GET" }, { interactive: false });
+      if (!isCurrent(t)) return { ok: false, stale: true };
+      if (!res.ok || !res.json || !Array.isArray(res.json.slots)) return { ok: false, locked: Boolean(res.locked), error: res.error || "bad_payload", status: res.status, cached: readPaperCache(t.account) };
+      writePaperCache(t.account, res.json);
+      return { ok: true, paper: res.json };
+    }
+    /* body：{ action: "enroll" | "remove" | "settle", … }。切了账户之后回来的响应一律丢弃（令牌过期），不会把甲的模拟盘画到乙名下。 */
+    async function paperAction(t, body) {
+      if (!isCurrent(t)) return { ok: false, stale: true };
+      if (!body || typeof body !== "object") return { ok: false, error: "invalid_body" };
+      const cached = readPaperCache(t.account);
+      const post = (rev) => call(paperPath(t), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, body, { baseRev: rev })) });
+      let res = await post(cached ? Number(cached.rev) || 0 : 0);
+      // 定时结算或另一台设备先动过：拿云端最新的版本号重发一次（服务端会按最新状态重新校验这次动作）
+      if (res.status === 412 && res.json && Number.isFinite(res.json.currentRev) && isCurrent(t)) res = await post(res.json.currentRev);
+      if (!isCurrent(t)) return { ok: false, stale: true };
+      if (!res.ok || !res.json || !Array.isArray(res.json.slots)) return { ok: false, locked: Boolean(res.locked), error: res.error || "bad_payload", status: res.status, hint: (res.json && res.json.hint) || "" };
+      writePaperCache(t.account, res.json);
+      return { ok: true, paper: res.json };
+    }
+
     function takeRegistry(j) {
       if (!j || !Array.isArray(j.users)) return;
       users = j.users.slice();
@@ -291,6 +333,9 @@
       loadFactors,
       saveFactors,
       readFactorCache,
+      loadPaper,
+      paperAction,
+      readPaperCache,
       listUsers: (opts) => usersCall({ method: "GET" }, opts),
       createUser: (fields) => usersCall(post(Object.assign({ op: "create" }, fields))),
       updateUser: (key, fields) => usersCall(post(Object.assign({ op: "update", key }, fields))),

@@ -160,7 +160,7 @@ const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/g, " ");
   await settle();
   const leadOld = section(old.html(), "gbLead");
   ok(old.B.build().lead.legs.filter((l) => l.chgPct !== null && !l.used).length >= 2, "precondition: the legacy payload does carry numbers, they are just unusable");
-  ok(old.B.build().lead.status === "UNVERIFIED" && /未核验/.test(leadOld) && !/[+−-]\d+\.\d%/.test(text(leadOld)) && (leadOld.match(/>--</g) || []).length === 4 && !/width:[1-9]/.test(leadOld), "legacy payload without quote times → four legs show --, empty bars, no direction");
+  ok(old.B.build().lead.status === "UNVERIFIED" && /未核验/.test(leadOld) && !/[+−-]\d+\.\d%/.test(text(leadOld)) && (leadOld.match(/>--</g) || []).length === 6 && !/width:[1-9]/.test(leadOld), "legacy payload without quote times → four chip legs + NDX / VIX all show --, empty bars, no direction");
   const down = mkPage({ holdings: [RUNNER], radarDown: true });
   down.B.refresh(true);
   await settle();

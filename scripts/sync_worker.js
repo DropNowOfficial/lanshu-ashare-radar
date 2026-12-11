@@ -14,8 +14,14 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 
 // name → { 源文件, worker 内的常量名 }
+// whole: true → 整个文件原样内联（这些模块本身就是同构的 UMD / IIFE，执行后把自己挂到 globalThis 上）；
+// 边缘模拟盘要用和页面完全相同的决策内核、因子引擎、公式解释器，所以不摘片段、不另写一份。顺序即依赖顺序。
 const INLINED_MODULES = [
-  { name: "symbol_resolver", file: "assets/symbol_resolver.js", constName: "GuanChaoSymbols" }
+  { name: "symbol_resolver", file: "assets/symbol_resolver.js", constName: "GuanChaoSymbols" },
+  { name: "swing_quant_engine", file: "assets/swing_quant_engine.js", whole: true },
+  { name: "decision_kernel", file: "assets/decision_kernel.js", whole: true },
+  { name: "factor_forge", file: "assets/factor_forge.js", whole: true },
+  { name: "paper_sim", file: "assets/paper_sim.js", whole: true }
 ];
 
 function extractCore(source, file) {
@@ -27,6 +33,13 @@ function extractCore(source, file) {
 
 function renderBlock(mod) {
   const source = fs.readFileSync(path.join(ROOT, mod.file), "utf8");
+  if (mod.whole) {
+    return (
+      "/* @generated:" + mod.name + ":begin — 由 scripts/sync_worker.js 从 " + mod.file + " 整份生成，勿在此处手改 */\n" +
+      ";" + source.replace(/^"use strict";\n/, "").replace(/\s+$/, "") + "\n" +
+      "/* @generated:" + mod.name + ":end */"
+    );
+  }
   const core = extractCore(source, mod.file);
   return (
     "/* @generated:" + mod.name + ":begin — 由 scripts/sync_worker.js 从 " + mod.file + " 生成，勿在此处手改 */\n" +
