@@ -120,7 +120,7 @@ const d0 = core.decide(Object.assign({}, base, { quote: { px: REAL.px, pct: 1.12
 {
   const few = core.decide(Object.assign({}, base, { bars: hist.slice(-12), quote: { px: REAL.px, pct: 1 } }));
   ok(few.status === "UNVERIFIED" && few.levels === null && few.zone === "UNVERIFIED" && /21/.test(few.reason), "fewer than 21 closed bars → UNVERIFIED with no levels");
-  ok(few.plan && few.plan.unverified === true && few.plan.hardStop === null && few.plan.buyLow === null, "legacy plan view carries nulls, not numbers made from the price");
+  ok(few.plan && few.plan.unverified === true && few.plan.hardStop === null && !("buyLow" in few.plan || "buyHigh" in few.plan || "addLots" in few.plan) && !few.plan.entryAllowed, "legacy plan view carries nulls, not numbers made from the price");
   const none = core.decide({ code: "688008", name: "澜起科技", bars: [], quote: { px: REAL.px }, nowMs: T_MID });
   ok(none.status === "UNVERIFIED" && none.levels === null, "no bars at all → UNVERIFIED");
   const noPx = core.decide(Object.assign({}, base, { quote: {} }));
@@ -133,7 +133,7 @@ const d0 = core.decide(Object.assign({}, base, { quote: { px: REAL.px, pct: 1.12
   const b = core.decide(Object.assign({}, base, { holding: Object.assign({}, h), quote: { px: 151 } }));
   ok(a.levels.stop === b.levels.stop && a.id.split("@")[1] === b.id.split("@")[1], "same holding → same levels and same basis id");
   ok(a.levels.stop >= r2(150 * 0.93) - 0.011, "holder stop honours the 7%-below-cost bound");
-  ok(a.plan.hardStop === a.levels.stop && a.plan.t1TrimLow === a.levels.trim1Low && a.plan.buyLow === a.levels.buyLow, "legacy plan view and levels are the same numbers");
+  ok(a.plan.hardStop === a.levels.stop && a.plan.t1TrimLow === a.levels.trim1Low && (a.plan.entryAllowed ? a.plan.buyLow === a.levels.buyLow : !("buyLow" in a.plan)), "legacy plan view and levels are the same numbers");
 }
 // ---- 7. 标的类型 ----
 {

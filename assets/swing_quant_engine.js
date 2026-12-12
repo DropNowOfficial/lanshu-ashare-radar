@@ -492,7 +492,7 @@
     //   缩量：最近一根收盘日线的成交量不高于它之前 20 根的平均量。
     //   收阳：收盘高于开盘，且不低于前一日收盘。
     //   企稳：现价没有跌破这根确认日线的最低价。
-    //   大盘：传入了指数日线时，指数收盘不在它自己的 MA20 下方；没传就是「未核验」，不拦也不装作看过。
+    //   大盘：传入了指数日线时，指数收盘不在它自己的 MA20 下方；缺失、日期错位或不足 20 根只观察。
     var trendKnown = !frozen || bars.length >= 50;
     var dipCheck = null;
     if (isSwing) {
@@ -516,7 +516,8 @@
           var mb = mAll[mi];
           if (mb && mb.d && mb.d <= cfm.d && Number(mb.c) > 0) mUse.push(mb);
         }
-        if (mUse.length >= 20) {
+        if (mUse.length >= 20 && mUse[mUse.length - 1].d === cfm.d &&
+            mUse.slice(-20).every(function (b, i, a) { return isFinite(Number(b.c)) && (!i || a[i-1].d < b.d); })) {
           var ms = 0;
           for (var mj = mUse.length - 20; mj < mUse.length; mj++) ms += Number(mUse[mj].c);
           marketMa20 = ms / 20;
@@ -528,6 +529,7 @@
       var missing = [];
       if (!trendKnown) missing.push('趋势未核验（日线不足 50 根）');
       if (market === 'HEADWIND') missing.push('大盘逆风');
+      if (market === 'UNKNOWN') missing.push('大盘未核验');
       if (volShrink !== true) missing.push(volShrink === null ? '量能未核验' : '没有缩量');
       if (bullish !== true) missing.push(bullish === null ? 'K 线未核验' : '没有收阳');
       else if (holdLow === false) missing.push('跌破确认阳线低点');
@@ -558,9 +560,13 @@
       state = 'VETO_TRAP';
       stateLabel = isSt ? '已戴帽ST · 禁入' : isInv ? '立案调查中 · 禁入' : isFreeze ? '解禁/退市冻结' : highBiasTrap ? '高乖离/监管风险 · 严禁追高' : '退潮派发区 · 回避';
       badgeTone = 'danger';
-    } else if (px < hardStop || (ma20 < 0.975 * ma50 && px < ma20)) {
+    } else if (px < hardStop) {
       state = 'STOP_BREACH';
-      stateLabel = px < hardStop ? '跌破箱体防守线 · 硬止损区' : '中期空头通道 · 观望不抄底';
+      stateLabel = '跌破箱体防守线 · 硬止损区';
+      badgeTone = 'danger';
+    } else if (ma20 < 0.975 * ma50 && px < ma20) {
+      state = 'MID_DOWNTREND';
+      stateLabel = '中期空头通道 · 观望不抄底';
       badgeTone = 'danger';
     } else if (isPostSpikeRollover) {
       state = 'ROLLOVER_DEFENSE';
@@ -697,7 +703,7 @@
           actionHeadline = stateLabel + '：不加仓。持有的 ' + totalShares + ' 股收盘跌破 ' + f2(hardStop) + ' 元卖出。';
         } else if (oneLotTrail) {
           actionHeadline = '现价 ' + f2(px) + ' 元已过减仓位 ' + f2(t1TrimLow) + ' 元，但只有一手，拆不了：继续持有，收盘跌破' + ma10Txt + '或止损线 ' + f2(hardStop) + ' 元再卖。';
-        } else if (state === 'STOP_BREACH' && px >= hardStop) {
+        } else if (state === 'MID_DOWNTREND') {
           actionHeadline = '现价 ' + f2(px) + ' 元，MA20 已落到 MA50 下方（中期下行通道）：不加仓，持有的部分收盘跌破 ' + f2(hardStop) + ' 元就卖出。';
         } else if (state === 'STOP_BREACH') {
           actionHeadline = '现价 ' + f2(px) + ' 元在波段止损线 ' + f2(hardStop) + ' 元下方：收盘仍在线下就卖出可卖的 ' + availShares + ' 股；盘中刺破后收回不算。';
@@ -706,7 +712,7 @@
             ? '现价 ' + f2(px) + ' 元' + (px >= t1TrimLow ? '到了第 ' + (trimStage + 1) + ' 档减仓位 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元' : '比 MA20 高出 ' + bias20Pct.toFixed(0) + '%，涨得偏急') + '：卖出 ' + trimLots + ' 股（约一半），剩下的把止损抬到成本价，沿' + ma10Txt + '跟踪。'
             : '现价 ' + f2(px) + ' 元到了减仓位 ' + f2(t1TrimLow) + ' 元，但今天买的还在 T+1 锁定、没有可卖的：明天再看，仍在这个价位以上再减一半。';
         } else if (state === 'DIP_WATCH') {
-          actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元，但还没确认（' + dipCheck.missingText + '）：老仓持有，先不加仓。';
+          actionHeadline = '现价 ' + f2(px) + ' 元，回踩还没确认（' + dipCheck.missingText + '）：老仓持有，先不加仓。';
         } else if (state === 'DIP_BUY') {
           actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元，' + dipCheck.confirmDate.slice(5) + ' 已收出缩量阳线：老仓持有；要加仓一次最多 ' + sizeTxt + '。';
         } else {
@@ -715,7 +721,7 @@
         trimRuleText = !canSplit
           ? '减仓：只有一手，不拆。涨过 ' + f2(t1TrimLow) + ' 元后继续持有，收盘跌破' + ma10Txt + '再卖。'
           : '减仓：' + doneTxt + '涨到 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元（成本 +' + ((t1TrimLow / entryRef - 1) * 100).toFixed(0) + '%）卖 ' + (trimLots > 0 ? trimLots + ' 股，约一半' : '一半（今天没有可卖的，T+1 解锁后执行）') + '；再往上到 ' + f2(trimLow) + ' 元再减剩下的一半。' + (trimStage > 0 ? '剩下的收盘跌破' + ma10Txt + '就全部卖出。' : '减过仓以后，剩下的收盘跌破' + ma10Txt + '就全部卖出。');
-        addRuleText = isVeto
+        addRuleText = state !== 'DIP_BUY'
           ? '加仓：当前不加仓（' + stateLabel + '）。'
           : '加仓：只在 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）且收盘是缩量阳线、大盘不在 20 日均线下方时加，一次最多 ' + sizeTxt + '；价格在买入区下方时不补仓。';
         stopRuleText = '止损：收盘价跌破 ' + f2(hardStop) + ' 元（' + stopWhy + '）卖出全部 ' + availShares + ' 股可卖仓位；只看收盘，盘中刺破不动。';
@@ -723,23 +729,26 @@
         if (isVeto) {
           actionHeadline = stateLabel + '：不建仓。';
         } else if (state === 'DIP_WATCH') {
-          actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元，但还没确认（' + dipCheck.missingText + '）：先不买，等收盘出现缩量阳线' + (dipCheck.market === 'HEADWIND' ? '、大盘站回 20 日均线' : '') + '再看。';
+          actionHeadline = '现价 ' + f2(px) + ' 元，回踩还没确认（' + dipCheck.missingText + '）：先不买，等收盘出现缩量阳线' + (dipCheck.market === 'HEADWIND' ? '、大盘站回 20 日均线' : '') + '再看。';
         } else if (state === 'DIP_BUY') {
           actionHeadline = '现价 ' + f2(px) + ' 元在 MA20 买入区 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元，' + dipCheck.confirmDate.slice(5) + ' 已收出缩量阳线：可分两笔建仓，合计不超过 ' + sizeTxt + '。';
+        } else if (state === 'MID_DOWNTREND') {
+          actionHeadline = '中期趋势向下，暂停建仓。';
         } else if (state === 'UPPER_TRIM') {
-          actionHeadline = '现价 ' + f2(px) + ' 元已高出 MA20 较多：不追，等回到 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元再看。';
+          actionHeadline = '现价 ' + f2(px) + ' 元已高出 MA20 较多，不追。';
         } else if (state === 'STOP_BREACH') {
-          actionHeadline = '现价 ' + f2(px) + ' 元在波段止损线 ' + f2(hardStop) + ' 元下方或处于中期下行通道：不建仓。';
+          actionHeadline = '现价 ' + f2(px) + ' 元在波段止损线 ' + f2(hardStop) + ' 元下方，不建仓。';
         } else {
-          actionHeadline = '现价 ' + f2(px) + ' 元不在买入区：等回到 ' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）再考虑，现在不操作。';
+          actionHeadline = stateLabel + '，当前不建仓。';
         }
-        addRuleText = isVeto
+        addRuleText = state !== 'DIP_BUY'
           ? '买入：当前不设买点（' + stateLabel + '）。'
           : '买入：' + f2(buyLow) + '~' + f2(buyHigh) + ' 元（MA20 一带）收盘是缩量阳线、大盘不在 20 日均线下方时分两笔，合计不超过 ' + sizeTxt + '。';
         trimRuleText = '减仓：买入后涨到 ' + f2(t1TrimLow) + '~' + f2(t1TrimHigh) + ' 元卖一半，再往上到 ' + f2(trimLow) + ' 元再减剩下的一半；减过仓的部分收盘跌破 MA10 全部卖出。';
         stopRuleText = '止损：收盘价跌破 ' + f2(hardStop) + ' 元（' + stopWhy + '）离场；只看收盘，盘中刺破不动。';
       }
     }
+    if (isSwing && !isVeto && addLots === 0) addRuleText = zeroWhy;
     var cadence = {
       mode: planMode,
       label: isSwing ? '波段' : '短线箱体',

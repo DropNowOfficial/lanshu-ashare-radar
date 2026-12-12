@@ -38,8 +38,11 @@ const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
   const present = tracked.filter((f) => fs.existsSync(path.join(root, f)));
   ok(present.length >= 100, "the slug guard really walks the whole repository (" + present.length + " files)");
   for (const dir of ["docs/", "tests/", "scripts/", "assets/", ".github/workflows/"]) ok(present.some((f) => f.startsWith(dir)), "the slug guard covers " + dir);
-  const leaks = present.filter((f) => SLUG.test(f) || SLUG.test(fs.readFileSync(path.join(root, f), "latin1")));
-  ok(leaks.length === 0, "no tracked file may contain the old Pages project slug (found in: " + leaks.join(", ") + "): write 生产 Pages 项目 / 边缘 Worker 服务");
+  const leaks = present.filter((f) => {
+    const body = fs.readFileSync(path.join(root, f), "latin1");
+    return SLUG.test(f) || SLUG.test(body) || RX.test(f) || RX.test(body);
+  });
+  ok(leaks.length === 0, "no tracked file may contain a deployment hostname or the old Pages project slug (found in: " + leaks.join(", ") + "): write 生产 Pages 项目 / 边缘 Worker 服务");
   // README 在任何目录都不许出现（说明文档叫 GUIDE.md）；零依赖仓库不带 package.json / node_modules
   const SKIP_ALL = new Set([".git", "node_modules", "__pycache__"]);
   const onDisk = (function walkDisk(dir) {

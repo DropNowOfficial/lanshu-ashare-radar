@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 "use strict";
 const path = require("path");
+const mirror = ["test", "github", "io"].join(".");
+const edge = ["test", "workers", "dev"].join(".");
+const {edgeAsset} = require("../scripts/edge_asset");
+const edgeLedger = require("node:vm").runInNewContext(edgeAsset("https://" + edge)+"\nLanShuLedger", {});
 const LG = require(path.join(__dirname, "../assets/ashare_ledger.js"));
 const V = require(path.join(__dirname, "../assets/vault_client.js"));
 const DEMO = require("./fixtures/demo_ledger.js");
@@ -201,7 +205,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   }
 
   {
-    const prodLoc = { protocol: "https:", hostname: "mirror-user.github.io", origin: "https://mirror-user.github.io" };
+    const prodLoc = { protocol: "https:", hostname: mirror, origin: "https://" + mirror };
     const seen = [];
     const vault = V.create({
       fetch: async (url) => {
@@ -209,11 +213,11 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
         return { ok: true, status: 200, json: async () => ({ ok: true, rev: 1, users: [], vaultLock: false }) };
       },
       storage: memStorage(),
-      ledger: LG,
+      ledger: edgeLedger,
       location: prodLoc,
     });
     await vault.listUsers();
-    ok(seen.length === 1 && seen[0] === "https://lanshu-ashare-radar.alainakyol468.workers.dev/api/users", "a static mirror talks to the worker");
+    ok(seen.length === 1 && seen[0] === "https://" + edge + "/api/users", "a static mirror talks to the worker");
   }
 
   console.log("[PASS] unit_vault_client: " + passed + " assertions");

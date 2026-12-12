@@ -674,17 +674,16 @@
     }
     throw lastErr || new Error("sync_failed");
   }
-  const PROD_API_ORIGIN = "https://lanshu-ashare-radar.alainakyol468.workers.dev";
+  // 仅由发布机给独立部署副本绑定可信源。禁止从网址、存储或用户输入读取账本地址。
+  const PROD_API_ORIGIN = "";
   function apiEndpoints(loc, pathAndQuery) {
-    const fb = PROD_API_ORIGIN + pathAndQuery;
-    if (loc && /^https?:$/.test(String(loc.protocol || ""))) {
-      const h = String(loc.hostname || "").toLowerCase();
-      const own = loc.origin + pathAndQuery;
-      if (h.endsWith(".github.io")) return [fb];
-      if (h.endsWith(".pages.dev") || h.endsWith(".workers.dev")) return own === fb ? [fb] : [own, fb];
-      return [own];
-    }
-    return [fb];
+    const fallback = PROD_API_ORIGIN ? [PROD_API_ORIGIN + pathAndQuery] : [];
+    if (!loc || !/^https?:$/.test(String(loc.protocol || ""))) return fallback;
+    const h = String(loc.hostname || "").toLowerCase();
+    if (/\.github\.io$/.test(h)) return fallback;
+    const own = loc.origin + pathAndQuery;
+    if (/\.(pages|workers)\.dev$/.test(h) && own !== fallback[0]) return [own].concat(fallback);
+    return [own];
   }
   function portfolioEndpoints(loc, acct) {
     return apiEndpoints(loc, "/api/portfolio?account=" + encodeURIComponent(acct));

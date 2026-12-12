@@ -1,0 +1,38 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {shape,resonance}=require("../scripts/resonance");
+const {synthBars,confirmDip}=require("./helpers/synth_bars");
+const bars=confirmDip(synthBars("2026-12-09",80,25.04,1,{vol:.03,drift:0}));
+bars.at(-1).h=25.10;
+const day=bars.at(-1).d, nextDay="2026-12-10", at=nextDay+"T09:25:00+08:00";
+const decision={code:"000034",name:"测试",nowMs:Date.parse(at),bars,marketBars:bars.map(b=>({...b,c:100})),quote:{px:25.59}};
+const base={ok:true,asOf:day+"T15:05:00+08:00"};
+const boards={...base,items:[{name:"测试行业",netInflow:3e8}]};
+const pulse={...base,session:null,prev:{date:day,zt:[{code:"000001"}]}};
+const bar={...bars.at(-1),pc:bars.at(-2).c,amount:5e8,ma20:24,ma5:24,priorRet:-.01};
+const auction={day:nextDay,price:bar.c,reference:bar.c,final:true};
+const input={day,nextDay,at,decision,boards,bar,pulse,peers:["000001","000001"],boardName:"测试行业",auction,price1457:bar.c};
+const run=x=>resonance({...input,...x});
+let n=0;
+function check(c,msg){assert.ok(c,msg);n++;}
+const good=run({});
+check(good.status==="RESEARCH_MATCH" && good.ladder.length===1,JSON.stringify(good));
+check(!/buyLow|addLots/.test(JSON.stringify(good)),"read-only");
+check(run({auction:null}).status==="PENDING_AUCTION","no Monday data on Friday");
+check(run({auction:{...auction,final:false}}).auctionPass===null,"cancelable indications");
+check(run({auction:{...auction,price:bar.c*1.04}}).status==="BLOCKED","overshoot");
+check(run({at:nextDay+"T09:24:59+08:00"}).auctionPass===null,"09:25 unavailable");
+for (const bad of [null,{}, {...boards,stale:true},{...boards,asOf:at},{...boards,asOf:"2026-12-01T15:00:00+08:00"}])
+  check(run({boards:bad}).status==="UNKNOWN","cannot infer money flow");
+check(run({boards:{...boards,items:[{...boards.items[0],mainNetInflow:-2}]}}).status==="BLOCKED","primary flow precedence");
+check(run({pulse:{...pulse,prev:{...pulse.prev,date:"2026-12-08"}}}).status==="UNKNOWN","wrong session");
+check(run({peers:["000034"],pulse:{...pulse,prev:{date:day,zt:[{code:"000034"}]}}}).ladder.length===0,"no self-count");
+check(run({decision:{...decision,marketBars:[]}}).status==="BLOCKED","kernel veto");
+check(run({price1457:bar.pc}).veto.includes("仅收盘竞价翻红"),"closing cross");
+check(run({price1457:null}).status==="UNKNOWN","missing close data");
+check(run({crowding:{...base,lastDate:day,shareHistory:Array(60).fill(.005),shareToday:.007}}).status==="BLOCKED","crowding");
+check(!shape({...bar,amount:499999999}).liquid,"5 亿");
+check(!shape({...bar,h:bar.h*1.4}).wickOK,"long upper wick");
+check(!shape({...bar,l:bar.h}),"one price");
+check(resonance({}).status==="UNKNOWN","missing data");
+console.log(n+" assertions: research resonance");

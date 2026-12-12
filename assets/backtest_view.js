@@ -112,7 +112,14 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  var core = { normalizeCurves: normalizeCurves, scale: scale, ticks: ticks, dateTicks: dateTicks, pct: pct };
+  // 冻结组合的名称、范围和日期跟随档案本身，不能读实时观察池。
+  function frozenScope(ds) {
+    var bt = ds && ds.backtest_34;
+    var dates = bt && bt.equity_dates;
+    if (!dates || !dates.length) return { title: "冻结组合 · 范围未核验", label: "历史组合未核验" };
+    return { title: "冻结组合 · 34 股", label: "历史组合 · 34 股 / 19 行业 · " + dates[0] + " 至 " + dates[dates.length-1] };
+  }
+  var core = { frozenScope: frozenScope, normalizeCurves: normalizeCurves, scale: scale, ticks: ticks, dateTicks: dateTicks, pct: pct };
   var api = { core: core };
   if (!root || !root.document) return api;
 
@@ -164,7 +171,7 @@
       : -1;
     var defs = [
       { key: "rule_a", label: "箱体低吸（内核在用的规则）", color: cssVar("--celadon", "#2e7d6b"), width: 2.2 },
-      { key: "rule_b", label: "对照：下跌途中硬接", color: cssVar("--ochre", "#b7791f"), width: 1.3 },
+      { key: "rule_b", label: "旧版 B · 下跌硬接（对照）", color: cssVar("--ochre", "#b7791f"), width: 1.3 },
       { key: "rule_c", label: "对照：追高", color: cssVar("--cinnabar", "#c0392b"), width: 1.3 },
       { key: "sse", label: "上证综指（什么都不做）", color: cssVar("--ink", "#222"), width: 1.3, dash: [4, 3] },
     ];
@@ -183,7 +190,7 @@
     if (!K || !K.replayFor || !stock) return null;
     var bars = (st && st.data && st.data.stock_bars && st.data.stock_bars[stock.code]) || [];
     var last = bars.length ? bars[bars.length - 1] : null;
-    var key = stock.code + "|" + bars.length + "|" + (last ? last.d + "|" + last.c : "") + "|" + new Date().toDateString();
+    var key = stock.code + "|" + JSON.stringify([bars, st && st.data && st.data.sse_bars]) + "|" + new Date().toDateString();
     if (state.memoKey !== key) {
       state.memoKey = key;
       state.memo = K.replayFor(stock);
@@ -220,7 +227,7 @@
     rep.trades.forEach(function (t) {
       if (idx[t.entryDate] !== undefined) markers.push({ i: idx[t.entryDate], buy: true });
       t.exits.forEach(function (x) {
-        if (!x.mark && idx[x.date] !== undefined) markers.push({ i: idx[x.date], buy: false });
+        if (idx[x.date] !== undefined) markers.push({ i: idx[x.date], buy: false });
       });
     });
     return {
@@ -430,9 +437,10 @@
     var few = s.n > 0 && s.n < 15;
     body.innerHTML = [
       ["回放区间", rep.from + " ~ " + rep.to + "（" + rep.curve.length + " 个交易日）", ""],
-      ["触发买入", s.n + " 笔" + (s.open ? "（其中 " + s.open + " 笔还没走完）" : ""), ""],
-      ["赚 / 亏", s.n ? s.wins + " 笔 / " + s.losses + " 笔" + (s.winRate !== null ? "，胜率 " + s.winRate.toFixed(1) + "%" : "") : "没有交易，谈不上胜率", ""],
-      ["扣费后合计", pct(s.totalRetPct), cls(s.totalRetPct)],
+      ["开仓 / 已平仓 / 未平仓", s.entries + " / " + s.n + " / " + s.open + " 笔", ""],
+      ["已平仓盈亏比", s.payoff === null ? "—" : s.payoff.toFixed(2), ""],
+      ["已平仓赚 / 亏", s.n ? s.wins + " 笔 / " + s.losses + " 笔" + (s.winRate !== null ? "，胜率 " + s.winRate.toFixed(1) + "%" : "") : "暂无平仓，胜率未定义", ""],
+      ["净值收益（含持仓估值）", pct(s.totalRetPct), cls(s.totalRetPct)],
       ["同期一直拿着不动", pct(s.buyHoldPct), cls(s.buyHoldPct)],
       ["中途最深的坑（最大回撤）", pct(s.maxDdPct), cls(s.maxDdPct)],
       ["成交规则", "收盘出信号，第二天开盘成交（T+1）；每笔来回扣 " + (rep.friction * 100).toFixed(2) + "%", ""],
@@ -441,7 +449,7 @@
         return "<tr><td>" + esc(r[0]) + '</td><td class="r num ' + r[2] + '"><strong>' + esc(r[1]) + "</strong></td></tr>";
       })
       .join("");
-    setText("btStockNote", few ? "只有 " + s.n + " 笔，样本太少：这个胜率只能当参考，不能当规律。" : s.n ? "" : "一笔都没触发不等于规则失效：说明这段时间价格没给过「回踩买入区并收出缩量阳线、大盘又不逆风」的机会。");
+    setText("btStockNote", (few ? "已平仓仅 " + s.n + " 笔。" : "") + (s.open ? "期末持仓按收盘价估值，无虚拟卖出，不计入胜率和盈亏比。" : ""));
     rows.innerHTML = rep.trades.length
       ? rep.trades
           .slice()
@@ -449,7 +457,7 @@
           .map(function (t) {
             var outs = t.exits
               .map(function (x) {
-                return '<div><span class="num">' + esc(x.date) + "</span> " + (x.mark ? "估" : "卖") + Math.round(x.frac * 100) + '% @ <span class="num">' + Number(x.px).toFixed(2) + "</span></div>";
+                return '<div><span class="num">' + esc(x.date) + "</span> " + "卖" + Math.round(x.frac * 100) + '% @ <span class="num">' + Number(x.px).toFixed(2) + "</span></div>";
               })
               .join("");
             var why = t.exits
@@ -467,15 +475,16 @@
               '</td><td class="r num muted">' +
               Number(t.stop).toFixed(2) +
               "</td><td>" +
-              outs +
+              (outs || "尚无卖出") +
+              '<div class="muted">MAE ' + pct(t.mae) + ' · MFE ' + pct(t.mfe) + '</div>' +
               '</td><td class="r num"><strong class="' +
-              cls(t.netRetPct) +
+              cls(t.open ? t.valuation.retPct : t.netRetPct) +
               '">' +
-              pct(t.netRetPct) +
+              (t.open ? "估值 " + pct(t.valuation.retPct) : pct(t.netRetPct)) +
               "</strong>" +
               (t.open ? '<div class="muted">未走完</div>' : "") +
               '</td><td class="bt-why">' +
-              why +
+              (t.open ? why + " 余 " + Math.round(t.remaining * 100) + "% 按 " + t.valuation.px.toFixed(2) + " 估值" : why) +
               "</td></tr>"
             );
           })
@@ -495,13 +504,13 @@
     var wrap = $("btMode");
     if (!wrap) return;
     var st = pageState();
-    var nPool = (st && st.data && st.data.watchlist && st.data.watchlist.length) || 0;
+    var scope = frozenScope(st && st.data);
     Array.prototype.forEach.call(wrap.querySelectorAll("[data-bt-mode]"), function (b) {
       var on = b.getAttribute("data-bt-mode") === state.mode;
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
-      if (b.getAttribute("data-bt-mode") === "pool" && nPool) {
-        var t = "全池 " + nPool + " 股组合总回测";
+      if (b.getAttribute("data-bt-mode") === "pool") {
+        var t = scope.title;
         if (b.textContent !== t) b.textContent = t;
       }
     });
@@ -522,7 +531,7 @@
       var rep = stock ? replayOf(stock) : null;
       state.model = stockModel(rep);
       var label = stock ? stock.name + " " + stock.code : "还没选股票";
-      setText("btCurveTitle", label + " · 按内核规则逐日回放");
+      setText("btCurveTitle", label + " · 单股逐日回放" + (rep && rep.to ? " · 截至 " + rep.to : ""));
       setText("btCurveTag", rep && rep.status === "OK" ? "规则 " + pct(rep.stats.totalRetPct) + " vs 拿着不动 " + pct(rep.stats.buyHoldPct) : "未核验");
       var tag = $("btCurveTag");
       if (tag) tag.className = "num " + (rep && rep.status === "OK" ? (rep.stats.totalRetPct >= rep.stats.buyHoldPct ? "celadon" : "ochre") : "muted");
@@ -546,11 +555,11 @@
           })[0]
         : null;
       var b = sse ? sse.values[sse.values.length - 1] : null;
-      setText("btCurveTitle", "全池组合净值（每天只用当天及以前的数据）");
+      setText("btCurveTitle", frozenScope((pageState() || {}).data).label);
       setText("btCurveTag", m ? "箱体低吸 " + pct(a) + " vs 上证 " + pct(b) : "未核验");
       var tg = $("btCurveTag");
       if (tg) tg.className = "num " + (m ? "celadon" : "muted");
-      setText("btHeadline", m ? "同一段时间、同一个股票池：照「箱体低吸」规则做是 " + pct(a) + "，大盘是 " + pct(b) + "；另外两条是故意拿来对照的错误买法（下跌途中硬接、追高），它们亏得多——规则的价值主要在于帮你躲开这两种买法。" : "未核验：回测数据没有加载。");
+      setText("btHeadline", m ? "冻结组合的箱体低吸收益 " + pct(a) + "，同期上证 " + pct(b) + "。旧版 B 用于对照下跌硬接，与全市场突破研究 B 分开统计。" : "未核验：回测数据没有加载。");
       setText("btCallout", m && m.oosStart ? "灰色阴影是「冻结样本外」：规则在 " + m.oosStart.slice(5) + " 之前就定死了，之后一个参数都没再改——这一段相当于没见过答案的真考试，比前面那段更值得信。" : "");
     }
     if (!prev || !state.model || prev.dates.length !== state.model.dates.length || prev.kind !== state.model.kind) state.hover = null;

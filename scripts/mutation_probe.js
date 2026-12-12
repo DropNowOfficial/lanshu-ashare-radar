@@ -77,6 +77,11 @@ const M = [
   ["assets/swing_quant_engine.js", "? Number(cfm.v) <= volAvg20 : null;", "? true : null;", "unit_v104_kernel.js", "买入日必须缩量（不高于前 20 日均量）"],
   ["assets/swing_quant_engine.js", "? Number(cfm.c) > Number(cfm.o) && Number(cfm.c) >= Number(cfmPrev.c) : null;", "? true : null;", "unit_v104_kernel.js", "买入日必须收阳且不低于前收"],
   ["assets/swing_quant_engine.js", "market = marketClose >= marketMa20 ? 'OK' : 'HEADWIND';", "market = 'OK';", "unit_v104_kernel.js", "指数收在 20 日均线下方不许亮买入"],
+  ["assets/swing_quant_engine.js", "if (market === 'UNKNOWN') missing.push('大盘未核验');", "", "unit_v104_kernel.js", "缺指数不能开仓"],
+  [K, "u < end + (open ? 1 : 0)", "u <= end", "unit_decision_books.js", "清仓后不观察当日高低"],
+  [K, "var count = closedTrades.length,", "var count = trades.length,", "unit_decision_books.js", "未平仓不进胜率"],
+  [K, "delete clean.buyLow;", "", "unit_decision_books.js", "展示层不能泄露被否决的买入带"],
+  ["scripts/resonance.js", "amount>=5e8", "amount>=5e7", "unit_resonance.js", "板块研究的成交门槛"],
   // 个人持仓守卫
   ["_worker.js", "holdings: [],\nstars: [],\nelderMode: false", 'holdings: [{ code: "600000", shares: 100, cost: 10 }],\nstars: [],\nelderMode: false', "unit_no_personal_data.js", "默认账本模板必须是空持仓"],
 ];

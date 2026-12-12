@@ -654,7 +654,7 @@
     if (proto !== "https:" && proto !== "http:") throw new Error("non_http_origin");
     const host = (window.location && window.location.hostname) || "";
     // 自定义域名同样跑在 Worker 上，所以不再按域名白名单判断；只有纯静态托管（GitHub Pages）确定没有边缘接口。
-    const isStaticOnlyHost = host.endsWith(".github.io");
+    const isStaticOnlyHost = /\.github\.io$/i.test(host);
     if (isStaticOnlyHost) {
       edge404Until = Date.now() + 3600000;
       throw new Error("non_edge_host");

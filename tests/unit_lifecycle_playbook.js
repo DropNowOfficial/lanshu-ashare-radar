@@ -160,7 +160,7 @@ const DAY_203 = { d: "2026-12-10", o: 17.2, h: 20.74, l: 17.2, c: 20.74, v: 2212
   const p3flat = core.playbook(core.decide({ code: "000034", name: "神州数码", bars: bars034, nowMs: T_AFTER, quote: { px: 25.59, pct: 2.2, live: true }, holding: null, tape: Q("sz000034"), catalysts: FIX.catalysts.sz000034.type2 }));
   ok(p3flat.tag === "BROKEN" && /不买/.test(allText(p3flat)) && /25\.98/.test(allText(p3flat)) && !p3flat.lines.some((l) => l.kind === "exit"), "broken board, no position: do not buy until 25.98 is reclaimed");
   const buyLine = p3flat.lines.find((l) => l.kind === "buy");
-  ok(buyLine && !/25\.08|25\.70/.test(buyLine.when) && /25\.08~25\.70/.test(buyLine.then), "the unlock condition (close back above 25.98) is not mixed with the buy zone below it; the zone is the follow-up step");
+  ok(!buyLine && !/25\.08|25\.70/.test(allText(p3flat)), "a broken board cannot smuggle an entry through the unlock clause");
   const failLine = p1.lines.find((l) => /跌破 19\.50/.test(l.when));
   ok(failLine && failLine.kind === "sell" && /1,?500 股/.test(failLine.then) && failLine.then.indexOf(d1.trail.line.toFixed(2)) >= 0, "runner losing the hold line sells half and keeps the rest on the trailing line (levels stay ordered: 19.50 above the trail)");
   // 4e. 炸板只能从日线看出来时（没有均价）：用振幅中点，并写明
@@ -187,7 +187,7 @@ const DAY_203 = { d: "2026-12-10", o: 17.2, h: 20.74, l: 17.2, c: 20.74, v: 2212
   ok(dL.plan.state === "STOP_BREACH" && !!dL.live && /今天收盘仍在/.test(allText(pL)) && /今天收盘收回/.test(allText(pL)), "during the session the script still hinges on today's close");
   // 4g. 空仓观察 + 在买入区
   const pf = core.playbook(core.decide({ code: "000034", name: "神州数码", bars: bars034, nowMs: T_NEXT_AUCTION, quote: { px: 25.3, pct: 1 }, holding: null }));
-  ok(pf.tag === "WATCH" && pf.lines.some((l) => l.kind === "buy" && /25\.08/.test(l.when) && /25\.70/.test(l.when)) && pf.lines.some((l) => /24\.06/.test(l.when + l.then)), "watchlist name: buy zone 25.08–25.70 and the stop that goes with it");
+  ok(pf.tag === "WATCH" && !pf.lines.some(l => l.kind === "buy") && /24\.06/.test(pf.invalidation) && /大盘未核验/.test(allText(pf)), "unverified market: only the defensive line");
   // 4h. 日线没就绪 → 不出剧本
   const pu = core.playbook(core.decide({ code: "688008", name: "澜起科技", bars: [], nowMs: T_AFTER, quote: { px: 147.54 }, holding: null }));
   ok(pu.status === "UNVERIFIED" && pu.lines.length === 0 && /未核验/.test(pu.title), "no daily bars → no script, says 未核验");

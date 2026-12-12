@@ -343,7 +343,7 @@
       var close = Number(r.bars[r.bars.length - 1].c);
       var dec = deps.kernel.decide({ code: r.code, name: r.name, bars: r.bars, marketBars: mktBars, nowMs: closeMs(D) + 60000, quote: { px: close } }, { engine: deps.engine });
       var L = dec && dec.status === "OK" ? dec.levels : null;
-      if (!L || !(L.stop > 0) || !(L.buyHigh > 0) || dec.zone === "STOP_BREACH" || dec.zone === "VETO_TRAP" || !(close > L.stop) || close > L.buyHigh) return void notes.noZone++;
+      if (!L || !(L.stop > 0) || !(L.buyHigh > 0) || dec.zone === "STOP_BREACH" || dec.zone === "MID_DOWNTREND" || dec.zone === "BUY_LOCKED" || dec.zone === "VETO_TRAP" || !(close > L.stop) || close > L.buyHigh) return void notes.noZone++;
       // 开关打开：图表上写「回踩观察 · 不买」的日子，模拟盘也不买——只有内核亮了 DIP_BUY 才生成买单
       if (strict && dec.zone !== "DIP_BUY") return void notes.unconfirmed++;
       var distPct = ((close - L.stop) / close) * 100;

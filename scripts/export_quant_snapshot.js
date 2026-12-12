@@ -32,10 +32,10 @@ function build() {
       // 内核自己的回放结果：Python 的出场模型要和它逐笔对得上（quant_py/tests 里核对）
       const nowMs = Date.parse(bars[bars.length - 1].d + "T00:00:00Z") + 3 * 86400000;
       const rep = K.replaySwing({ code: code, name: names[code] || code, bars: ds.stock_bars[code], marketBars: ds.sse_bars, nowMs: nowMs });
-      const replay = rep.status === "OK" ? rep.trades.map((x) => [x.sigDate, x.entryDate, x.netRetPct, x.open ? 1 : 0]) : null;
+      const replay = rep.status === "OK" ? rep.trades.map((x) => [x.sigDate, x.entryDate, x.netRetPct, x.open ? 1 : 0, x.mae, x.mfe, x.remaining, x.valuation ? x.valuation.retPct : null]) : null;
       stocks[code] = { name: names[code] || code, star: /^68[89]/.test(code), bars: bars.map(row), signals: signals, replay: replay };
     });
-  return { note: "由 scripts/export_quant_snapshot.js 从仓库内置日线和决策内核生成，勿手改。signals = 收盘落在买入区的交易日；confirmed = 内核亮了买入（缩量阳线、趋势已知、大盘不逆风）。replay = 内核回放的每一笔 [信号日, 买入日, 扣费后收益%, 是否还没走完]。", sse: ds.sse_bars.map(row), stocks: stocks };
+  return { note: "由 scripts/export_quant_snapshot.js 从仓库内置日线和决策内核生成，勿手改。signals = 收盘落在买入区的交易日；confirmed = 内核亮了买入（缩量阳线、趋势已知、大盘不逆风）。replay = 内核回放的每一笔 [信号日, 买入日, 扣费后收益%, 是否还没走完, MAE, MFE, 剩余比例, 期末估值收益%]。", sse: ds.sse_bars.map(row), stocks: stocks };
 }
 function render(snap) {
   // 一只股票一行，diff 看得清，体积也小

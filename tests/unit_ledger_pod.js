@@ -1,5 +1,10 @@
 /* 红线 1：前端账本在归一化、交易、T+1 结转、手工校准、导入导出各环节都不得丢 pod 与 V10 扩展字段 */
 const path = require("path");
+const mirror = ["test", "github", "io"].join(".");
+const edge = ["test", "workers", "dev"].join(".");
+const prod = ["test", "pages", "dev"].join(".");
+const {edgeAsset} = require("../scripts/edge_asset");
+const edgeLedger = require("node:vm").runInNewContext(edgeAsset("https://" + edge)+"\nLanShuLedger", {});
 const L = require(path.join(__dirname, "../assets/ashare_ledger.js"));
 let n = 0;
 function ok(c, m) {
@@ -101,23 +106,33 @@ keeps(impHoldings[0], "import");
   ok(e2 && e2.message === "sync_failed", "no endpoints → sync_failed");
 
   // 本机开发 / 截图验收页面绝不能碰线上账本：localhost 只认同源接口，没有备用域名
-  const FB = "https://lanshu-ashare-radar.alainakyol468.workers.dev/api/portfolio?account=a%20b";
+  eqArrDefaults();
+  function eqArrDefaults() {
+    ok(!L.apiEndpoints(null,"/api/users").length && !L.apiEndpoints({protocol:"https:",hostname:mirror},"/api/users").length, "no binding means no off-origin traffic");
+    ok(L.apiEndpoints({protocol:"https:",hostname:prod,origin:"https://"+prod},"/api/users").join("")==="https://"+prod+"/api/users","unconfigured production stays same-origin");
+    for (const bad of ["http://edge.test","https://evil@edge.test","https://edge.test/path","https://edge.test?b","#"]) {
+      let rejected=false;
+      try { edgeAsset(bad); } catch (_) { rejected=true; }
+      ok(rejected, "only an exact TLS origin is allowed");
+    }
+  }
+  const FB = "https://" + edge + "/api/portfolio?account=a%20b";
   const loc = (href) => { const u = new URL(href); return { protocol: u.protocol, hostname: u.hostname, origin: u.origin }; };
   const eqArr = (x, y, m) => ok(JSON.stringify(x) === JSON.stringify(y), m + " — got " + JSON.stringify(x));
-  eqArr(L.portfolioEndpoints(loc("http://127.0.0.1:8788/"), "a b"), ["http://127.0.0.1:8788/api/portfolio?account=a%20b"], "127.0.0.1 → same origin only");
-  eqArr(L.portfolioEndpoints(loc("http://localhost:3000/x"), "a b"), ["http://localhost:3000/api/portfolio?account=a%20b"], "localhost → same origin only");
-  eqArr(L.portfolioEndpoints(loc("http://[::1]:8788/"), "a b"), ["http://[::1]:8788/api/portfolio?account=a%20b"], "IPv6 loopback → same origin only");
-  eqArr(L.portfolioEndpoints(loc("http://192.168.1.20:8788/"), "a b"), ["http://192.168.1.20:8788/api/portfolio?account=a%20b"], "LAN address → same origin only");
+  eqArr(edgeLedger.portfolioEndpoints(loc("http://127.0.0.1:8788/"), "a b"), ["http://127.0.0.1:8788/api/portfolio?account=a%20b"], "127.0.0.1 → same origin only");
+  eqArr(edgeLedger.portfolioEndpoints(loc("http://localhost:3000/x"), "a b"), ["http://localhost:3000/api/portfolio?account=a%20b"], "localhost → same origin only");
+  eqArr(edgeLedger.portfolioEndpoints(loc("http://[::1]:8788/"), "a b"), ["http://[::1]:8788/api/portfolio?account=a%20b"], "IPv6 loopback → same origin only");
+  eqArr(edgeLedger.portfolioEndpoints(loc("http://192.168.1.20:8788/"), "a b"), ["http://192.168.1.20:8788/api/portfolio?account=a%20b"], "LAN address → same origin only");
   // 只有三类公开域名会用到线上账本；其余任何 http(s) 主机一律只访问自己，防止本机/内网调试页写到线上
   ["http://0.0.0.0:8788/", "http://mybox:8788/", "http://lanshu-pc:8788/", "http://dev.localhost:8788/", "http://nas.lan/", "http://host.docker.internal:8788/", "http://[fe80::1]:8788/", "http://[fd00::2]:8788/", "http://100.64.1.2/", "http://169.254.10.1/", "https://lanshu.example.com/"].forEach((u) => {
     const l = loc(u);
-    eqArr(L.portfolioEndpoints(l, "a b"), [l.origin + "/api/portfolio?account=a%20b"], u + " → same origin only");
+    eqArr(edgeLedger.portfolioEndpoints(l, "a b"), [l.origin + "/api/portfolio?account=a%20b"], u + " → same origin only");
   });
-  eqArr(L.portfolioEndpoints(loc("https://lanshu-ashare-radar.alainakyol468.workers.dev/"), "a b"), [FB], "the Worker itself → itself, listed once");
-  eqArr(L.portfolioEndpoints(loc("https://prod-app.pages.dev/"), "a b"), ["https://prod-app.pages.dev/api/portfolio?account=a%20b", FB], "Pages → same origin, then the Worker");
-  eqArr(L.portfolioEndpoints(loc("https://mirror-user.github.io/radar/"), "a b"), [FB], "github.io is static hosting → the Worker (unchanged)");
-  eqArr(L.portfolioEndpoints({ protocol: "file:", hostname: "", origin: "null" }, "a b"), [FB], "file:// → the Worker (unchanged)");
-  eqArr(L.portfolioEndpoints(null, "a b"), [FB], "no location → the Worker (unchanged)");
+  eqArr(edgeLedger.portfolioEndpoints(loc("https://" + edge + "/"), "a b"), [FB], "the Worker itself → itself, listed once");
+  eqArr(edgeLedger.portfolioEndpoints(loc("https://" + prod + "/"), "a b"), ["https://" + prod + "/api/portfolio?account=a%20b", FB], "Pages → same origin, then the Worker");
+  eqArr(edgeLedger.portfolioEndpoints(loc("https://" + mirror + "/radar/"), "a b"), [FB], "github.io is static hosting → the Worker (unchanged)");
+  eqArr(edgeLedger.portfolioEndpoints({ protocol: "file:", hostname: "", origin: "null" }, "a b"), [FB], "file:// → the Worker (unchanged)");
+  eqArr(edgeLedger.portfolioEndpoints(null, "a b"), [FB], "no location → the Worker (unchanged)");
 
   // V10.1 起口令同时锁读和写：存了口令就每个请求都带；没存就不加（不触发多余的跨域预检）
   const w = L.withPin({ method: "PUT", headers: { "Content-Type": "application/json" }, body: "{}" }, "pin-1");

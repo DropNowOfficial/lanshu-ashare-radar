@@ -3,8 +3,8 @@
 规则只有一个出处：`assets/decision_kernel.js` 调 `assets/swing_quant_engine.js`。页面、Worker、回放、条件单都读它，别处不许重算价位。
 
 ## 模块与行号
-- `assets/swing_quant_engine.js`（1260 行）：`computeUnifiedSwingPlan` 357；波段止损 `riskR` 428；回踩确认 `dipCheck` 497；`STOP_BREACH` 562；`DIP_WATCH` 586；`calcAtr14At` 93。
-- `assets/decision_kernel.js`（3232 行）：`closedBars` 69；`riskAudit` 219；`applyBuyLock` 620；`playbook` 860；`decide` 2232；`signature` 2386；`replaySwing` 2480；页面适配 `marketBarsOfPage` 2754 起。
+- `assets/swing_quant_engine.js`：`computeUnifiedSwingPlan` 357；波段止损 `riskR` 428；回踩确认 `dipCheck` 497；`STOP_BREACH` 562；`DIP_WATCH` 586；`calcAtr14At` 93。
+- `assets/decision_kernel.js`：`closedBars` 69；`riskAudit` 219；`applyBuyLock` 620；`presentation` 866；`playbook` 903；`decide` 2267；`signature` 2426；`replaySwing` 2521；页面适配 `marketBarsOfPage` 2810 起。
 - `assets/conditional_order_planner.js`：`dipStateReason` 858；`STATE_TO_SIGNAL` 1370。
 - `assets/ashare_ledger.js`：费用 `calcAshareFeesCents` 135。
 - `index.html`：收起的「高级风控工具箱」`#v10Toolbox` 564。
@@ -13,7 +13,8 @@
 
 ## 买点三个条件（V10.4）
 已收盘日线满 50 根；当天是缩量阳线（量不高于前 20 日均量、收盘高于开盘且不低于昨收）；大盘指数不在自己的 20 日均线下方。
-落在买入区但没凑齐 → `DIP_WATCH`，只观察不买。止损只看收盘价。
+落在买入区但没凑齐 → `DIP_WATCH`，只观察不买。指数缺失或末日不同步也只观察。止损只看收盘价。
+页面只读 `presentation`，开仓区和数量仅在 `entryAllowed` 时存在。回放分成交、平仓、持仓估值三本账。
 
 ## 本地检查
 ```
