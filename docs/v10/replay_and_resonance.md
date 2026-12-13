@@ -13,7 +13,7 @@
 
 node scripts/resonance.js 从标准输入读取一个对象或数组。输入含 day、nextDay（交易日）、at（带时区）、boards、pulse、可选 crowding、boardName、同板块的其他代码 peers、price1457、bar、decision 及可选 auction。bar 按元计价，含 d、o、c、h、l、pc、amount、ma5、ma20、priorRet（小数）。decision 为同股的内核输入，需有当时的 nowMs、bars、marketBars、quote。快照须在该日收盘至下一交易日竞价前取得。周末允许读取 pulse.prev，交易日须吻合。不同数据源的资金口径不相加。没有历史主题映射时请显式传入核验过的同组代码，不能把本股算作梯队。
 
-竞价须为下一交易日 09:25 最终撮合，含 day、final、price、reference。未取得时不判通过。仅收盘竞价翻红、过长上影、自身封板、板块净流出或缺少梯队会阻断，内核裁决有最终否决权。可用的 ETF 拥挤度单列，缺失为 null。RESEARCH_MATCH 仅用于对照研究，不能生成委托、改写模拟盘或放宽内核。
+竞价须为下一交易日 09:25 最终撮合，含 day、final、price、reference。未取得时不判通过。仅收盘竞价翻红、过长上影、自身封板、板块净流出、缺少梯队、60日爆炒后退潮反抽或六维排雷红线（高市盈率泡沫、亏损、异常波动公告、减持解禁）均会阻断，内核裁决有最终否决权。可用的 ETF 拥挤度单列，缺失为 null。RESEARCH_MATCH 仅用于对照研究，不能生成委托、改写模拟盘或放宽内核。
 
 ## 日线可复现部分
 

@@ -4,7 +4,7 @@
  * 只比较日线可观测的条件，绝不把周末的实时数据带回历史。 */
 const fs = require("node:fs");
 const readline = require("node:readline");
-const {shape} = require("./resonance");
+const {shape,bubbleFade} = require("./resonance");
 const mean = a=>a.reduce((s,v)=>s+v,0)/a.length;
 function median(a) {
   a.sort((x,y)=>x-y);
@@ -91,7 +91,7 @@ function scan(rows) {
     const vr=b.v/median(v20.map(x=>x.v));
     const B=l5>=.97*b.ma20 && l5<=1.025*b.ma20 && b.ac>h3+1e-8 && vr>=1.2 && vr<=2.5 &&
       (b.ac-l5)/b.ac<=.05+1e-9 && median(s.slice(-6,-1).map(x=>x.v))<=median(s.slice(-26,-6).map(x=>x.v));
-    const turn=tag.turn && !b.seal && (b.ac-l5)/b.ac<=.05+1e-9;
+    const turn=tag.turn && !b.seal && !bubbleFade(s,b.ac) && (b.ac-l5)/b.ac<=.05+1e-9;
     const arms={B,isolatedB:B&&!main,coldB:B&&!main&&!tag.liquid,turn,liquid:turn&&tag.liquid,
       main:turn&&tag.liquid&&main,wick:turn&&tag.liquid&&main&&tag.wickOK,
       mid:turn&&tag.liquid&&main&&tag.wickOK&&b.amt>0&&b.amt<=5e9,

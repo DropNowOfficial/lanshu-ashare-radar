@@ -1,7 +1,7 @@
 "use strict";
 /* 只读研究原型。输入均为调用方冻结的快照，不访问账户，不输出委托或建议数量。
  * node scripts/resonance.js < inputs.json
- * 历史试验复用 shape，板块与涨停梯队只能用当日行业横截面代理。 */
+ * 历史试验复用 shape 与 bubbleFade，板块与涨停梯队只能用当日行业横截面代理。 */
 require("../assets/swing_quant_engine");
 const core = require("../assets/decision_kernel").core;
 
@@ -12,10 +12,27 @@ function shape({o,h,l,c,pc,priorRet,ma5,ma20,amount}) {
   const turn = c>pc && c>o && c>=ma5 && c>ma20 && (priorRet<0 || l<=ma5);
   return {turn, liquid:amount>=5e8, upper, wickOK:upper<=0.35};
 }
+/* 拦截脱离业绩爆炒后的高位退潮反抽（60日内最高较低点翻近一倍以上，且现价已自20日高点回撤超15%）。 */
+function bubbleFade(bars, closePx) {
+  if (!Array.isArray(bars) || bars.length < 20 || !(Number(closePx) > 0)) return false;
+  const b60 = bars.slice(-60), b20 = bars.slice(-20);
+  let lo60 = Infinity, hi60 = 0, hi20 = 0;
+  for (const b of b60) {
+    const l = Number(b && (b.al ?? b.l)), h = Number(b && (b.ah ?? b.h));
+    if (l > 0 && l < lo60) lo60 = l;
+    if (h > hi60) hi60 = h;
+  }
+  for (const b of b20) {
+    const h = Number(b && (b.ah ?? b.h));
+    if (h > hi20) hi20 = h;
+  }
+  return lo60 > 0 && isFinite(lo60) && hi60 / lo60 >= 1.85 && hi20 > 0 && closePx / hi20 <= 0.85;
+}
 function resonance(input) {
   input = input || {};
   const {boards,pulse,decision={},at,day,boardName,peers,crowding,auction,price1457} = input;
-  const verdict = core.presentation(core.decide(decision));
+  const rawDecision = core.decide(decision);
+  const verdict = core.presentation(rawDecision);
   const veto = [], missing = [];
   const asOf = Date.parse(at);
   const usable = snap => snap && snap.ok===true && !snap.stale && Date.parse(snap.asOf)<=asOf &&
@@ -37,6 +54,25 @@ function resonance(input) {
   const last = bars.at(-1);
   if (!last || !input.bar || ["o","c","h","l"].some(k=>input.bar[k]!==last[k]) ||
       bars.length<2 || input.bar.pc!==bars.at(-2).c) missing.push("日线与快照不一致");
+  if (bubbleFade(bars, input.bar && input.bar.c)) veto.push("妖股退潮反抽");
+  const peVal = input.pe !== undefined ? input.pe : (decision.quote && decision.quote.pe !== undefined ? decision.quote.pe : (decision.stock && decision.stock.pe));
+  const audit = core.riskAudit({
+    code: decision.code,
+    name: decision.name,
+    nowMs: Number.isFinite(decision.nowMs) ? decision.nowMs : asOf,
+    quote: Object.assign({isSeed: false, price: input.bar && input.bar.c, pe: peVal}, decision.quote || {}),
+    notices: input.notices !== undefined ? input.notices : null,
+    catalysts: input.catalysts !== undefined ? input.catalysts : null,
+    advisory: decision.advisory,
+    flags: decision.flags,
+    divYield: input.divYield !== undefined ? input.divYield : (decision.stock && decision.stock.div_yield),
+    decision: rawDecision,
+  });
+  for (const d of audit.dims || []) {
+    if (d.state === "FAIL" && (d.severity === "danger" || d.key === "regulatory" || d.key === "guidance" || d.key === "unlock")) {
+      veto.push("排雷否决:" + d.badge);
+    }
+  }
   if (!quote) missing.push("量价不全或一字");
   else {
     if (!Number.isFinite(price1457) || price1457<input.bar.l || price1457>input.bar.h) missing.push("尾盘未核验");
@@ -65,7 +101,7 @@ function resonance(input) {
     crowd, crowdBasis:crowd===null?null:crowding.basis, quote, auctionPass, missing, veto,
     status:missing.length?"UNKNOWN":veto.length?"BLOCKED":auctionPass===true?"RESEARCH_MATCH":"PENDING_AUCTION"};
 }
-module.exports={shape,resonance};
+module.exports={shape,bubbleFade,resonance};
 if (require.main===module) {
   const data=JSON.parse(require("fs").readFileSync(0,"utf8"));
   console.log(JSON.stringify(Array.isArray(data)?data.map(resonance):resonance(data),null,2));

@@ -82,6 +82,8 @@ const M = [
   [K, "var count = closedTrades.length,", "var count = trades.length,", "unit_decision_books.js", "未平仓不进胜率"],
   [K, "delete clean.buyLow;", "", "unit_decision_books.js", "展示层不能泄露被否决的买入带"],
   ["scripts/resonance.js", "amount>=5e8", "amount>=5e7", "unit_resonance.js", "板块研究的成交门槛"],
+  ["scripts/resonance.js", "hi60 / lo60 >= 1.85", "false", "unit_resonance.js", "60日爆炒退潮反抽妖股必须阻断"],
+  ["scripts/resonance.js", "d.state === \"FAIL\"", "false", "unit_resonance.js", "六维排雷红线失败必须否决盘面共振"],
   // 个人持仓守卫
   ["_worker.js", "holdings: [],\nstars: [],\nelderMode: false", 'holdings: [{ code: "600000", shares: 100, cost: 10 }],\nstars: [],\nelderMode: false', "unit_no_personal_data.js", "默认账本模板必须是空持仓"],
 ];
