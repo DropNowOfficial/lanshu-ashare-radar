@@ -433,6 +433,12 @@
       q = Q(),
       ds = dataset();
     if (!host || !k || !q) return;
+    var sample = scanDataset(), scope = $("gcLabScope");
+    if (scope && sample) {
+      var ends = sample.watchlist.map(function (w) { var rows = sample.stock_bars[w.code]; return rows[rows.length-1].d; }).sort();
+      var date = ends.length ? ends[0] + (ends[0] === ends[ends.length-1] ? "" : " 至 " + ends[ends.length-1]) : "未核验";
+      scope.textContent = "本地研究池 · 内置与当前关注股，已核验日线 " + ends.length + " / " + universe().length + " 股 · 各股末日 " + date;
+    }
     if (!lab.rules) lab.rules = rulesOf(lab.presetId);
     if (!lab.built) {
       lab.built = true;

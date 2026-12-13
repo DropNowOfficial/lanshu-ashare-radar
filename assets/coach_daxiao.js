@@ -286,7 +286,7 @@
         body: "先点一个大白话战法；再看灯和灯旁边那句带数字的话；绿灯或黄灯时，点下面命中的股票进图表，按图上的底线设止损。命中名单写明了用的是哪一天的收盘价，不是实时盘面时会直接告诉你。",
       },
       viewScreener: {
-        badge: "本页速讲 · 全池57股扫描矩阵",
+        badge: "本页速讲 · 观察池扫描矩阵",
         mood: "smile",
         title: "跨 30 申万行业一表比价与波段优先级排序",
         body: "支持按 30 个申万一级行业过滤，或按质量分、RSI14 黄金回踩区(42~62)、低乖离率、股息率排序，点击任意一行直接切回 K 线与分时买卖点图层。",
@@ -295,7 +295,7 @@
         badge: "本页速讲 · 样本外冻结回测",
         mood: "calm",
         title: "扣双边 0.30% 摩擦与 T+1 限制后的真实净值对比",
-        body: "直观对比右侧回踩波段（Rule A）与左侧抄底空头（Rule B）、高位追涨脉冲（Rule C）的净值分野，点击下方历史交割记录可在 K 线图上回放当时的进出场锚点。",
+        body: "直观对比右侧回踩波段（Rule A）与左侧抄底空头（旧版 B · 下跌硬接）、高位追涨脉冲（Rule C）的净值分野，点击下方历史交割记录可在 K 线图上回放当时的进出场锚点。",
       },
       viewStress: {
         badge: "本页速讲 · 大盘压力推演与风控日历",
@@ -381,7 +381,7 @@
         badge: "核心对比 · 箱体低吸 vs 抄空头 vs 追高位",
         mood: "warn",
         title: "全站统一只做一种钱：中期走稳后的箱体下沿低吸",
-        body: "回测证实：只做均线走稳后的箱体回踩低吸（Rule A +3.74%，超额跑赢上证 15.58%），严格避开均线空头排列下的急跌抢反弹（Rule B -23.22%）以及乖离率超 20% 的高位接力（Rule C -25.61%）。",
+        body: "回测证实：只做均线走稳后的箱体回踩低吸（Rule A +3.74%，超额跑赢上证 15.58%），严格避开均线空头排列下的急跌抢反弹（旧版 B · 下跌硬接 -23.22%）以及乖离率超 20% 的高位接力（Rule C -25.61%）。",
       },
       bias20: {
         badge: "指标精讲 · Bias20 乖离率",
@@ -505,7 +505,7 @@
               badge: `统一箱体诊股 · ${n.name}(${n.code})`,
               mood: l,
               title: `${d.stateLabel} · 现价 ¥${d.px.toFixed(2)} (${d.ret1 >= 0 ? "+" : ""}${d.ret1.toFixed(2)}%)`,
-              body: `${d.actionHeadline}\n• ${d.addRuleText}\n• ${d.trimRuleText}\n• ${d.stopRuleText}${s}`,
+              body: [d.actionHeadline, d.entryAllowed && d.addRuleText, d.trimRuleText, d.stopRuleText].filter(Boolean).join("\n• ") + s,
             };
           }
           return o.actionlines;

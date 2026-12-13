@@ -120,7 +120,7 @@ async function run() {
 
   const pXj = SQ.computeUnifiedSwingPlan(ds.watchlist.find((w) => w.code === "000400"), ds.stock_bars["000400"], { code: "000400", shares: 500, availableShares: 500, cost: 26 }, RA.STOCK_ADVISORY["000400"]);
   const linesXj = GC.buildTacticalLines(pXj, pXj.px);
-  ok(linesXj.some((l) => l.key === "t1_trim") && linesXj.some((l) => l.key === "cost" && l.price === 26) && linesXj.some((l) => l.key === "dip_buy") && linesXj.some((l) => l.key === "hard_stop" && l.price === 25.37), "000400 tactical chart lines include T1 profit-trim, cost 26.29, dip-buy, hard-stop 25.37");
+  ok(linesXj.some((l) => l.key === "t1_trim") && linesXj.some((l) => l.key === "cost" && l.price === 26) && !linesXj.some((l) => l.key === "dip_buy") && linesXj.some((l) => l.key === "hard_stop" && l.price === 25.37), "000400 tactical chart lines include T1 profit-trim, cost 26, no unauthorised dip-buy, hard-stop 25.37");
 
   // Check GuanChaoCoach 24 tour lessons + 18 glossary + orb permanent dismiss
   const coach = ctx.window.GuanChaoCoach;

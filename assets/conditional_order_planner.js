@@ -413,7 +413,7 @@
     candidateShares: null
   });
 
-  const NEVER_BUY_STATES = Object.freeze(["VETO_TRAP", "STOP_BREACH", "ROLLOVER_DEFENSE"]);
+  const NEVER_BUY_STATES = Object.freeze(["VETO_TRAP", "STOP_BREACH", "MID_DOWNTREND", "DIP_WATCH", "BUY_LOCKED", "ROLLOVER_DEFENSE"]);
 
   let cachedLedger = null;
   function requireLedger() {
@@ -760,7 +760,7 @@
     if (plan.state === "STOP_BREACH") {
       const lead = stopCents !== null && ctx.refPriceCents <= stopCents
         ? "参考价 " + yuanText(ctx.refPriceCents) + " 元已低于止损线 " + yuanText(stopCents) + " 元"
-        : "方案状态为破位或中期空头（STOP_BREACH），止损线 " + yuanText(stopCents) + " 元";
+        : "方案状态为硬止损破位（STOP_BREACH），止损线 " + yuanText(stopCents) + " 元";
       return reject(row, ORDER_STATUS.ACT_AT_OPEN, lead + "。不挂条件单：开盘后手动卖出可卖的 " + st.avail + " 股。", true);
     }
     if (stopCents === null) return reject(row, ORDER_STATUS.SKIPPED, "方案缺少有效的止损线（hardStop），无法计算触发价。");
@@ -858,12 +858,14 @@
   function dipStateReason(state, dipBuyStates) {
     if (state === "VETO_TRAP") return "方案为否决状态（VETO_TRAP：监管、高乖离或基本面风险），不生成买入单。";
     if (state === "ROLLOVER_DEFENSE") return "冲高回落退守状态：未收阳前严禁补仓，不生成低吸单。";
-    if (state === "STOP_BREACH") return "方案为破位或中期空头状态，不抄底，不生成低吸单。";
+    if (state === "MID_DOWNTREND") return "中期空头，不生成低吸单。";
+    if (state === "BUY_LOCKED") return "禁买锁生效，不生成低吸单。";
+    if (state === "STOP_BREACH") return "方案为破位状态，不抄底，不生成低吸单。";
     if (dipBuyStates.indexOf(state) >= 0) return null;
     if (state === "UPPER_TRIM") return "现价已在波段上沿，不追高；等回到低吸带后再生成。";
     if (state === "CHANNEL_HOLD") return "方案状态为通道中轨（CHANNEL_HOLD），不是低吸窗口；本表只对 DIP_BUY 状态生成埋伏单。";
     if (state === "CHANNEL_HOLD_WARN") return "回踩支撑但基本面承压，方案已降级观察，不生成低吸单。";
-    if (state === "DIP_WATCH") return "价格在买入区但还没确认（缩量阳线 / 大盘 / 趋势至少缺一项），方案为回踩观察，不生成低吸单。";
+    if (state === "DIP_WATCH") return "回踩还没确认（缩量阳线 / 大盘 / 趋势至少缺一项），方案为回踩观察，不生成低吸单。";
     return "方案状态 " + String(state || "--") + " 不在可低吸状态内，不生成低吸单。";
   }
 
@@ -1375,6 +1377,8 @@
     UPPER_TRIM: "TRIM",
     ROLLOVER_DEFENSE: "DEFEND",
     STOP_BREACH: "EXIT",
+    MID_DOWNTREND: "AVOID",
+    BUY_LOCKED: "AVOID",
     VETO_TRAP: "AVOID"
   });
 
@@ -1603,7 +1607,7 @@
       pod: o.pod || "SWING",
       targetPositionCapPct: flat ? 0 : cap,
       stopAnchor: stop,
-      entryBand: flat || low === null || high === null || low > high ? null : { low: low, high: high },
+      entryBand: p.state !== "DIP_BUY" || p.entryAllowed === false || p.buyLock || low === null || high === null || low > high ? null : { low: low, high: high },
       note: o.note ? String(o.note) : (p.stateLabel ? String(p.stateLabel) : null)
     };
   }

@@ -10,6 +10,7 @@ const { chromium } = require("playwright");
 const { installBriefScenario } = require("./brief_scenario.js");
 const FIX895 = require("../fixtures/kline_000895_20261210.json");
 const path = require("path");
+const {capture, checkVerdicts} = require("./decision_views");
 require(path.join(__dirname, "../../assets/swing_quant_engine.js"));
 const KERNEL = require(path.join(__dirname, "../../assets/decision_kernel.js"));
 const BASE = process.env.GC_BASE || "http://127.0.0.1:8788";
@@ -126,7 +127,8 @@ const minFont = (page, sel) =>
     await view(p, "viewBacktest");
     await p.waitForTimeout(600);
     ok((await p.getAttribute('#btMode [data-bt-mode="stock"]', "aria-selected")) === "true", "A1 the backtest page opens on the single-stock replay");
-    ok(/当前个股历史波段回放（随左侧\/搜索选股实时联动）/.test(await p.innerText('#btMode [data-bt-mode="stock"]')) && /^全池 \d+ 股组合总回测$/.test((await p.innerText('#btMode [data-bt-mode="pool"]')).trim()), "A1 both toggle labels are on the page");
+    ok(/当前个股历史波段回放（随左侧\/搜索选股实时联动）/.test(await p.innerText('#btMode [data-bt-mode="stock"]')) && /^冻结组合 · 34 股$/.test((await p.innerText('#btMode [data-bt-mode="pool"]')).trim()), "A1 both toggle labels are on the page");
+    await capture(p, "single");
     let cs = await canvasStats(p);
     ok(cs.painted > 1500 && cs.celadon > 150 && cs.celadonRows > 8, "A2 single-stock replay: the strategy curve is really painted inside the canvas " + JSON.stringify(cs));
     const t1 = await p.innerText("#btCurveTitle");
@@ -136,10 +138,10 @@ const minFont = (page, sel) =>
     // 按单元格取字再用空格拼：innerText 在表格还没完成布局时不带分隔符，CI 上会偶发粘在一起
     const rows857 = await p.$$eval("#btStockTrades tr", (els) => els.map((e) => Array.from(e.cells).map((c) => c.innerText.replace(/\s+/g, " ").trim()).join(" ")));
     const last857 = WANT857.trades[WANT857.trades.length - 1];
-    ok(rows857.length === WANT857.trades.length && rows857[0].indexOf(last857.sigDate + " " + last857.entryDate + " " + last857.entryPx.toFixed(2) + " " + last857.stop.toFixed(2)) === 0 && rows857[0].indexOf(last857.exits[0].reason) > 0 && /未走完/.test(rows857[0]) === last857.open, "A2 each trade lists signal day, next-open entry, stop, exits and why: " + rows857[0]);
+    ok(rows857.length === WANT857.trades.length && rows857[0].indexOf(last857.sigDate + " " + last857.entryDate + " " + last857.entryPx.toFixed(2) + " " + last857.stop.toFixed(2)) === 0 && rows857[0].includes(last857.exits.length ? last857.exits[0].reason : "尚无卖出") && rows857[0].includes("MAE") && rows857[0].includes("估值") && /未走完/.test(rows857[0]) === last857.open, "A2 each trade lists signal day, next-open entry, stop, exits and why: " + rows857[0]);
     ok(cs.recess > 2000, "A2 the in-position shading is painted " + JSON.stringify(cs));
     ok(/最近 \d+ 个交易日/.test(head1) && /0\.30%|一笔都不会买/.test(head1) && /一直拿着不动/.test(head1), "A2 one plain-Chinese sentence states the result: " + head1);
-    ok((await p.$$("#btStockStats tr")).length === 7 && /T\+1/.test(await p.innerText("#btStockStats")) && /0\.30%/.test(await p.innerText("#btStockStats")), "A2 the stats card states T+1 and 0.30% friction");
+    ok((await p.$$("#btStockStats tr")).length === 8 && /已平仓盈亏比/.test(await p.innerText("#btStockStats")) && /T\+1/.test(await p.innerText("#btStockStats")) && /0\.30%/.test(await p.innerText("#btStockStats")), "A2 the stats card states T+1 and 0.30% friction");
     ok(await p.isVisible("#btStockSide") && !(await p.isVisible("#btPoolSide")) && !(await p.isVisible("#btPoolTrades")), "A2 pool tables are hidden in single-stock mode");
     // 左侧选股联动：停在回测页，标题换成新股票
     await p.evaluate(() => window.LanShuApp.jumpTo("000034"));
@@ -171,10 +173,11 @@ const minFont = (page, sel) =>
     // 切到全池组合
     await p.click('#btMode [data-bt-mode="pool"]');
     await p.waitForTimeout(400);
+    await capture(p, "pool");
     cs = await canvasStats(p);
     ok(cs.celadon > 150 && cs.ochre > 80 && cs.cinnabar > 80 && cs.recess > 5000 && cs.celadonRows > 6, "A6 pool mode: all three rule curves and the frozen-OOS shading are painted (was blank: curves are 100-based) " + JSON.stringify(cs));
     const legend = (await p.innerText("#btLegend")).replace(/\s+/g, " ");
-    ok(/箱体低吸/.test(legend) && /下跌途中硬接/.test(legend) && /追高/.test(legend) && /上证综指/.test(legend) && /冻结样本外/.test(legend), "A6 four-curve colour legend: " + legend);
+    ok(/箱体低吸/.test(legend) && /旧版 B · 下跌硬接/.test(legend) && /追高/.test(legend) && /上证综指/.test(legend) && /冻结样本外/.test(legend), "A6 four-curve colour legend: " + legend);
     const call = await p.innerText("#btCallout");
     ok(/冻结样本外/.test(call) && /09-07/.test(call) && /一个参数都没再改/.test(call), "A6 one sentence explains the shaded frozen-OOS zone: " + call);
     ok(/箱体低吸 \+3\.74% vs 上证 -11\.84%/.test(await p.innerText("#btCurveTag")), "A6 the tag is computed from the curves: " + (await p.innerText("#btCurveTag")));
@@ -192,8 +195,8 @@ const minFont = (page, sel) =>
     await p.waitForFunction(() => /冻品库存/.test(document.getElementById("rUnifiedSwingPlanBox").textContent), null, { timeout: 12000 }).catch(() => {});
     const why = await p.innerText("#rUnifiedSwingPlanBox .gc-sig-why");
     const kill = await p.innerText("#rUnifiedSwingPlanBox .gc-sig-kill");
-    ok(/放量突破近 20 日高点 27\.26 成立/.test(why) && /高于回踩买区上沿 26\.29（偏离 MA20 \+6\.2%）/.test(why), "B2 whyNow (structure): " + why);
-    ok(/若平开 27\.59 直接追买，距底线 24\.56 需扛 -11\.0%（每股 3\.03 元）止损幅度，超出单笔风险预算/.test(why) && /须等回踩 25\.51~26\.29 买区/.test(why), "B2 whyNow (risk-budget math) matches the acceptance sentence");
+    ok(/放量突破近 20 日高点 27\.26 成立/.test(why) && /高于回踩区（偏离 MA20 \+6\.2%）/.test(why), "B2 whyNow (structure): " + why);
+    ok(/若平开 27\.59 直接追买，距底线 24\.56 需扛 -11\.0%（每股 3\.03 元）止损幅度，超出单笔风险预算/.test(why) && !/25\.51|26\.29/.test(why) && /不追高/.test(why), "B2 whyNow (risk-budget math) matches the acceptance sentence");
     ok(/收盘跌破 24\.56 元/.test(kill) && /本轮波段逻辑作废/.test(kill), "B2 invalidationLine: " + kill);
     const news = await p.innerText("#rUnifiedSwingPlanBox .gc-sig-news").catch(() => "");
     ok(hits.catalyst >= 1 && /冻品库存/.test(news) && /12-10 09:59/.test(news), "B2 the fetched /api/catalyst headwind is surfaced with its time: " + news);
@@ -317,6 +320,7 @@ const minFont = (page, sel) =>
     ok((await overflow(p)) <= 0, "D2 no horizontal overflow on the screener");
     ok(dialogs.length === 0, "no dialog was ever raised (nothing imported got executed): " + dialogs.join(" | "));
     await p.evaluate((a) => fetch("/api/factors?account=" + a, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factors: [] }) }), ACCOUNT);
+    await checkVerdicts(p, ok, view);
     await ctx.close();
   }
 
@@ -326,12 +330,14 @@ const minFont = (page, sel) =>
     await p.evaluate(() => window.LanShuApp.jumpTo("601857"));
     await view(p, "viewBacktest");
     await p.waitForTimeout(700);
+    await capture(p, "single");
     let cs = await canvasStats(p);
     ok(cs.celadon > 80 && (await overflow(p)) <= 0, "E1 phone: replay curve painted, no horizontal overflow " + JSON.stringify({ celadon: cs.celadon, w: cs.w }));
     let mf = await minFont(p, "#viewBacktest");
     ok(mf.min >= 12, "E1 phone: backtest text ≥ 12px (min " + mf.min + " at " + mf.who + ")");
     await p.click('#btMode [data-bt-mode="pool"]');
     await p.waitForTimeout(300);
+    await capture(p, "pool");
     cs = await canvasStats(p);
     ok(cs.celadon > 80 && cs.ochre > 40 && (await overflow(p)) <= 0, "E2 phone: pool curves painted, no overflow");
     await view(p, "viewQuantLab");
@@ -342,6 +348,7 @@ const minFont = (page, sel) =>
     await p.waitForTimeout(500);
     const tabs = await p.$$eval("#centerTabs .c-tab", (els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()));
     ok(tabs.indexOf("六维排雷") === 1 && (await overflow(p)) <= 0, "E4 phone: 六维排雷 sits in the chart sub-bar: " + tabs.join(" · "));
+    await checkVerdicts(p, ok, view);
     await ctx.close();
   }
 

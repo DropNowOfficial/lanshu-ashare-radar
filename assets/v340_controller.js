@@ -152,19 +152,7 @@
         Number.isFinite(t.costYuan) &&
         t.costYuan > 0 &&
         a.push({ key: "cost", price: t.costYuan, label: "● 持仓成本 " + t.costYuan.toFixed(2), title: "持仓成本", shortLabel: "持仓成本", color: "#2B5B84", pillBg: "#2B5B84", dash: [2, 2] }),
-      "VETO_TRAP" !== t.state &&
-        (n
-          ? a.push({
-              key: "ma5_confirm",
-              price: t.ma5,
-              label: "▲ 站回MA5企稳才补 " + t.ma5.toFixed(2),
-              title: "站回MA5才补",
-              shortLabel: "企稳回补线",
-              color: "#23765A",
-              pillBg: "#23765A",
-              dash: [4, 3],
-            })
-          : a.push({
+      t.entryAllowed && a.push({
               key: "dip_buy",
               price: t.buyHigh,
               bandLow: t.buyLow,
@@ -176,7 +164,7 @@
               bg: "rgba(35, 118, 90, 0.11)",
               pillBg: "#1F6B52",
               dash: [5, 3],
-            })),
+            }),
       a.push({
         key: "hard_stop",
         price: t.hardStop,
@@ -187,6 +175,7 @@
         pillBg: "#B83A2A",
         dash: [6, 2, 2, 2],
       }));
+    if (!t.hasHolding && !t.entryAllowed) a = a.filter(function (line) { return line.key === "hard_stop"; });
     var i = Number(e) > 0 ? Number(e) : t.px;
     return (
       a.forEach(function (t) {
@@ -228,12 +217,7 @@
             "ROLLOVER_DEFENSE" === n.state
               ? "反抽减仓 <strong>¥" + n.reboundTrimLow.toFixed(2) + "~" + n.reboundTrimHigh.toFixed(2) + "</strong>" + (n.hasHolding && n.trimLots > 0 ? " (减" + n.trimLots + "股)" : "")
               : "获利减仓 <strong>¥" + n.t1TrimLow.toFixed(2) + "~" + n.t1TrimHigh.toFixed(2) + "</strong>" + (n.hasHolding && n.trimLots > 0 ? " (减" + n.trimLots + "股)" : ""),
-          l =
-            "VETO_TRAP" === n.state
-              ? "低吸位 <strong>风控禁入</strong>"
-              : "ROLLOVER_DEFENSE" === n.state
-                ? "回补条件 <strong>站回MA5(¥" + n.ma5.toFixed(2) + ")前禁盲补</strong>"
-                : "低吸/补仓 <strong>¥" + n.buyLow.toFixed(2) + "~" + n.buyHigh.toFixed(2) + "</strong>" + (n.addLots > 0 ? " (整手" + n.addLots + "股)" : ""),
+          l = n.entryAllowed ? "买入区 <strong>¥" + n.buyLow.toFixed(2) + "~" + n.buyHigh.toFixed(2) + "</strong>" + (n.addLots > 0 ? " (最多" + n.addLots + "股)" : "") : "",
           d = n.hasHolding && n.costYuan ? '<span class="gc-tac-kv">持仓 <strong>' + n.totalShares + "股 @ ¥" + n.costYuan.toFixed(2) + "</strong></span>" : "",
           cad = n.cadence || {},
           sw = "SWING" === cad.mode,
@@ -241,8 +225,7 @@
             return null === v || void 0 === v ? "--" : (v > 0 ? "+" : "") + Number(v).toFixed(1) + "%";
           };
         sw &&
-          ((i = "减仓 <strong>¥" + n.t1TrimLow.toFixed(2) + "</strong> <em>" + pctTxt(cad.t1Pct) + "</em>" + (n.hasHolding ? (n.trimLots > 0 ? " (卖" + n.trimLots + "股)" : " (一手不拆)") : "")),
-          "VETO_TRAP" !== n.state && (l = "买入区 <strong>¥" + n.buyLow.toFixed(2) + "~" + n.buyHigh.toFixed(2) + "</strong>" + (n.addLots > 0 ? " (最多" + n.addLots + "股)" : "")));
+          (i = "减仓 <strong>¥" + n.t1TrimLow.toFixed(2) + "</strong> <em>" + pctTxt(cad.t1Pct) + "</em>" + (n.hasHolding ? (n.trimLots > 0 ? " (卖" + n.trimLots + "股)" : " (一手不拆)") : ""));
         var stopKv = (sw ? "止损 <strong>¥" : "破位割肉 <strong>¥") + n.hardStop.toFixed(2) + "</strong>" + (sw ? " <em>" + pctTxt(cad.stopPct) + " · 只看收盘</em>" : "");
         e.innerHTML =
           '<div class="gc-tactical-strip"><span class="gc-tac-tag ' +
@@ -251,11 +234,9 @@
           o(n.stateLabel) +
           "</span>" +
           d +
-          '<span class="gc-tac-kv celadon">' +
-          l +
-          '</span><span class="gc-tac-kv ochre">' +
-          i +
-          '</span><span class="gc-tac-kv cinnabar">' +
+          (l ? '<span class="gc-tac-kv celadon">' + l + "</span>" : "") +
+          (n.hasHolding || n.entryAllowed ? '<span class="gc-tac-kv ochre">' + i + "</span>" : "") +
+          '<span class="gc-tac-kv cinnabar">' +
           stopKv +
           "</span></div>";
       } else
@@ -279,7 +260,7 @@
         var t = s();
         if (t && !t.elderMode && "viewChart" === t.activeView) {
           var e = p(),
-            n = (e ? e.plan.code + "|" + e.plan.state + "|" + e.plan.px + "|" + (e.plan.cadence ? e.plan.cadence.mode + e.plan.addLots : "") : "idx") + "|" + t.chartMode + "|" + t.activeCode;
+            n = (e ? e.plan.code + "|" + e.plan.stateLabel + "|" + e.plan.entryAllowed + "|" + e.plan.px + "|" + (e.plan.cadence ? e.plan.cadence.mode + e.plan.addLots : "") : "idx") + "|" + t.chartMode + "|" + t.activeCode;
           n !== a && ((a = n), m(e));
         }
       });
@@ -350,11 +331,9 @@
       o(t.actionHeadline) +
       '</div><div class="v340-zone-strip num"><div class="v340-zone-cell stop"><span>破位割肉线</span><strong>' +
       t.hardStop.toFixed(2) +
-      '</strong></div><div class="v340-zone-cell buy"><span>低吸/补仓区</span><strong>' +
-      t.buyLow.toFixed(2) +
-      "~" +
-      t.buyHigh.toFixed(2) +
-      '</strong></div><div class="v340-zone-cell cur"><span>现价(位置' +
+      '</strong></div>' +
+      (t.entryAllowed ? '<div class="v340-zone-cell buy"><span>低吸/补仓区</span><strong>' + t.buyLow.toFixed(2) + "~" + t.buyHigh.toFixed(2) + '</strong></div>' : "") +
+      '<div class="v340-zone-cell cur"><span>现价(位置' +
       t.channelPosPct +
       '%)</span><strong class="' +
       i(t.ret1) +
@@ -362,15 +341,12 @@
       t.px.toFixed(2) +
       " (" +
       r(t.ret1, "%") +
-      ')</strong></div><div class="v340-zone-cell trim"><span>' +
-      u +
-      "</span><strong>" +
-      p +
-      '</strong></div></div><div class="v340-rules-list"><div><strong class="celadon">• 买/补纪律：</strong>' +
-      o(t.addRuleText) +
-      '</div><div><strong class="ochre">• 减仓止盈：</strong>' +
-      o(t.trimRuleText) +
-      '</div><div><strong class="cinnabar">• 破位止损：</strong>' +
+      ')</strong></div>' +
+      (t.hasHolding || t.entryAllowed ? '<div class="v340-zone-cell trim"><span>' + u + "</span><strong>" + p + '</strong></div>' : "") +
+      '</div><div class="v340-rules-list">' +
+      (t.entryAllowed ? '<div><strong class="celadon">• 买/补纪律：</strong>' + o(t.addRuleText) + '</div>' : "") +
+      (t.trimRuleText ? '<div><strong class="ochre">• 减仓止盈：</strong>' + o(t.trimRuleText) + '</div>' : "") +
+      '<div><strong class="cinnabar">• 破位止损：</strong>' +
       o(t.stopRuleText) +
       "</div></div>" +
       v +
@@ -611,7 +587,7 @@
         var w = document.getElementById("chMeta");
         var pn = t.periodNotice,
           keepNotice = (pn && pn.code === g.code && Date.now() - pn.at < 15e3) || (t.klineRejected && t.klineRejected[g.code]);
-        w && !keepNotice && t.activeCode === g.code && (w.textContent = h.unverified ? h.stateLabel : h.stateLabel + " · 买入区 " + h.buyLow.toFixed(2) + "~" + h.buyHigh.toFixed(2) + " · 止损 " + h.hardStop.toFixed(2));
+        w && !keepNotice && t.activeCode === g.code && (w.textContent = h.unverified ? h.stateLabel : h.stateLabel + (h.entryAllowed ? " · 买入区 " + h.buyLow.toFixed(2) + "~" + h.buyHigh.toFixed(2) : "") + " · 止损 " + h.hardStop.toFixed(2));
       }
       var S = document.getElementById("alertList");
       if (

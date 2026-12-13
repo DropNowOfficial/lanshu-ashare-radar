@@ -1022,7 +1022,11 @@ function run() {
   eq(sigJ.code, "002081", "planToSignal keeps the raw code");
   eq(sigJ.signalType, "DEFEND", "ROLLOVER_DEFENSE maps to DEFEND");
   eq(sigJ.stopAnchor, 4.39, "stop anchor is the plan's hardStop");
-  eq(sigJ.entryBand.low + "~" + sigJ.entryBand.high, "4.39~4.59", "entry band is the plan's dip-buy band");
+  eq(sigJ.entryBand, null, "defense carries no entry band");
+  for (const state of ["DIP_WATCH","STOP_BREACH","MID_DOWNTREND","BUY_LOCKED","VETO_TRAP","UNKNOWN"]) {
+    eq(P.planToSignal({...planByCode["600941"],state}).entryBand, null, state + " denies raw legacy band");
+  }
+  ok(P.planToSignal(planByCode["600941"]).entryBand.low>0, "positive entry has a band");
   eq(sigJ.pod, "SWING", "default pod is SWING");
   eq(sigJ.targetPositionCapPct, 10, "caller-supplied position cap is used");
   eq(P.planToSignal(planByCode["000400"]).signalType, "HOLD", "CHANNEL_HOLD maps to HOLD");
@@ -1065,7 +1069,7 @@ function run() {
   eq(e0.signalType, "DEFEND", "entry signalType");
   eq(e0.targetPositionCapPct, 10, "entry targetPositionCapPct");
   eq(e0.stopAnchor, 4.39, "entry stopAnchor");
-  eq(e0.entryBand.low + "~" + e0.entryBand.high, "4.39~4.59", "entry entryBand");
+  eq(e0.entryBand, null, "defensive manifest omits entry pricing");
   eq(e0.pod, "SWING", "entry pod");
   eq(manifest.entries[4].pod, "VALUE_CRISIS", "VALUE_CRISIS pod entry");
   eq(manifest.entries[4].stopAnchor, null, "unknown stop anchor stays null");
@@ -1157,7 +1161,7 @@ function run() {
   eq(qmtObj.signals.map((s) => s.stock_code).join(","), "002081.SZ,000400.SZ,600941.SH,688111.SH,600519.SH,920001.BJ", "QMT uses xtquant-style stock_code (.SH/.SZ/.BJ)");
   eq(qmtObj.signals[0].signal_type, "DEFEND", "QMT signal_type");
   eq(qmtObj.signals[0].stop_anchor, 4.39, "QMT stop_anchor");
-  eq(qmtObj.signals[0].entry_low + "~" + qmtObj.signals[0].entry_high, "4.39~4.59", "QMT entry band");
+  eq(qmtObj.signals[0].entry_low + "~" + qmtObj.signals[0].entry_high, "null~null", "QMT cannot publish an entry band for defense");
   eq(qmtObj.signals[0].target_position_cap_pct, 10, "QMT target_position_cap_pct");
   eq(qmtObj.signals[0].strategy_name, "gc-swing-v41", "QMT strategy_name comes from strategyTag");
   eq(qmtObj.signals[4].stop_anchor, null, "QMT JSON keeps unknown values as null");

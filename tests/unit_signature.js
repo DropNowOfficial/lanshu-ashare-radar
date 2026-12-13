@@ -31,9 +31,9 @@ const decide = (px, pct, extra) => core.decide(Object.assign({ code: "000895", n
   ok(s.status === "OK" && s.structure === "BREAKOUT_EXTENDED", "structure is 'breakout but extended' (got " + s.structure + ")");
   const w = s.whyNow;
   ok(/放量突破/.test(w) && /27\.26/.test(w), "whyNow names the breakout and the level it broke: " + w);
-  ok(/高于.*买区上沿 26\.29/.test(w) && /偏离 MA20 \+6\.2%/.test(w), "whyNow says price is above the buy zone's upper edge 26.29, +6.2% from MA20");
+  ok(/高于回踩区/.test(w) && /偏离 MA20 \+6\.2%/.test(w), "whyNow says price is above the buy zone's upper edge 26.29, +6.2% from MA20");
   ok(/平开 27\.59/.test(w) && /24\.56/.test(w) && /[-−]11\.0%/.test(w) && /每股 3\.03 元/.test(w), "whyNow does the chase math: 27.59 → 24.56 is −11.0%, 3.03 per share");
-  ok(/超出单笔风险预算/.test(w) && /25\.51~26\.29/.test(w), "whyNow concludes: over the per-trade risk budget, wait for 25.51~26.29");
+  ok(/超出单笔风险预算/.test(w) && !/25\.51|26\.29/.test(w), "whyNow concludes: over the per-trade risk budget, no entry on an extended breakout");
   ok(s.chase && s.chase.overBudget === true && s.chase.perShare === 3.03 && Math.abs(s.chase.distPct - 10.98) < 0.005 && s.chase.budgetPct === 7, "the numbers behind the sentence are exposed " + JSON.stringify(s.chase));
   ok(/收盘跌破 24\.56 元/.test(s.invalidationLine) && /作废/.test(s.invalidationLine) && /只看收盘/.test(s.invalidationLine), "invalidationLine gives the one price that kills the thesis: " + s.invalidationLine);
   ok((s.invalidationLine.match(/\d+\.\d{2}/g) || []).length === 1, "exactly one price in the invalidation line");
@@ -51,15 +51,15 @@ const decide = (px, pct, extra) => core.decide(Object.assign({ code: "000895", n
 // ---------- 2. 其他结构：买区内 / 买区下方 / 破位 / 无现价 / 未核验 / 否决 ----------
 {
   const inZone = core.signature({ decision: decide(26.0, -0.5), catalysts: [], nowMs: NOW });
-  ok(inZone.structure === "IN_BUY_ZONE" && inZone.chase.overBudget === false && /买区 25\.51~26\.29/.test(inZone.whyNow) && /预算内/.test(inZone.whyNow), "inside the zone: within budget → " + inZone.whyNow);
+  ok(inZone.structure === "IN_BUY_ZONE" && inZone.chase.overBudget === false && /先观察不买/.test(inZone.whyNow) && !/25\.51|26\.29/.test(inZone.whyNow), "inside the zone: within budget → " + inZone.whyNow);
   ok(/收盘跌破 24\.56 元/.test(inZone.invalidationLine), "same invalidation price wherever the quote is");
   const above = core.signature({ decision: decide(26.6, 0.2), catalysts: [], nowMs: NOW });
   ok(above.structure === "BREAKOUT_EXTENDED" || above.structure === "ABOVE_ZONE", "above the zone");
   ok(above.chase.overBudget === true && /超出单笔风险预算/.test(above.whyNow), "26.60 → 24.56 is 7.7%: over the 7% budget, said plainly: " + above.whyNow);
   const edge = core.signature({ decision: decide(26.35, 0.2), catalysts: [], nowMs: NOW });
-  ok(edge.chase.overBudget === false && /高于.*买区上沿/.test(edge.whyNow) && !/超出单笔风险预算/.test(edge.whyNow), "just above the zone but within 7%: no false 'over budget' claim: " + edge.whyNow);
+  ok(edge.chase.overBudget === false && /高于回踩区/.test(edge.whyNow) && !/超出单笔风险预算/.test(edge.whyNow), "just above the zone but within 7%: no false 'over budget' claim: " + edge.whyNow);
   const below = core.signature({ decision: decide(25.0, -3), catalysts: [], nowMs: NOW });
-  ok(below.structure === "BELOW_ZONE" && /买区下方/.test(below.whyNow) && /不接|不补/.test(below.whyNow), "between stop and zone: don't catch it → " + below.whyNow);
+  ok(below.structure === "BELOW_ZONE" && /回踩区下方/.test(below.whyNow) && /不接|不补/.test(below.whyNow), "between stop and zone: don't catch it → " + below.whyNow);
   const broken = core.signature({ decision: decide(24.2, -6), catalysts: [], nowMs: NOW });
   ok(broken.structure === "BROKEN" && /底线 24\.56/.test(broken.whyNow) && /作废/.test(broken.invalidationLine), "below the stop: thesis already dead → " + broken.whyNow);
   const noPx = core.signature({ decision: decide(null, null), catalysts: [], nowMs: NOW });
@@ -75,16 +75,28 @@ const decide = (px, pct, extra) => core.decide(Object.assign({ code: "000895", n
 }
 // ---------- 3. 单股波段回放：T+1、0.30% 摩擦、无未来函数 ----------
 {
-  const r = core.replaySwing({ code: "000895", name: "双汇发展", bars: FIX.bars, nowMs: NOW });
+  const marketBars = FIX.bars.map(b => ({...b,c:100})); // 只隔离成交规则，指数固定在 MA20
+  const r = core.replaySwing({ marketBars, code: "000895", name: "双汇发展", bars: FIX.bars, nowMs: NOW });
   ok(r.status === "OK" && r.bars === 130 && r.friction === 0.003 && r.from && r.to === "2026-12-10", "replay runs on the closed bars " + JSON.stringify({ s: r.status, n: r.trades.length, from: r.from, to: r.to }));
   ok(Array.isArray(r.trades) && Array.isArray(r.curve) && r.curve.length === r.bars - r.warmup && r.curve[0].strat === 0 && r.curve[0].hold === 0, "an equity curve in % from 0, one point per replayed day");
   const idx = {};
   FIX.bars.forEach((b, i) => (idx[b.d] = i));
-  r.trades.forEach((t) => {
+  ok(r.openPositions.length === 1 && r.closedTrades.length === 0, "fixture has one open trade only");
+  const open = r.openPositions[0];
+  ok(open.netRetPct === null && open.valuation.px === FIX.bars.at(-1).c, "last close is a valuation only");
+  ok(r.stats.payoff === null && r.stats.winRate === null, "no closed denominator");
+  ok(open.exits.every(x => !x.mark && x.date > open.entryDate), "no mark/fake T+0");
+  ok(open.remaining + open.exits.reduce((a,x) => a + x.frac, 0) === 1, "exposure reconciles");
+  ok(r.fills.length === open.exits.length + 1, "entry plus actual trims only");
+  ok(r.curve.at(-1).inPos && r.curve.at(-1).strat === open.valuation.retPct, "remaining shares valued without sell costs");
+  ok(r.stats.totalRetPct === r.curve.at(-1).strat, "net value matches the curve");
+  const closed = core.replaySwing({marketBars, code:"000895", bars:FIX.bars.map((b,i) => i < FIX.bars.length-3 ? b : {...b, o:22, c:22, h:22.1,l:21.98}), nowMs:NOW});
+  ok(closed.closedTrades.length === 1, "controlled stop supplies a real round trip");
+  closed.closedTrades.forEach((t) => {
     ok(idx[t.entryDate] === idx[t.sigDate] + 1, t.sigDate + ": entry is the next session's open after the signal close");
     ok(t.entryPx === FIX.bars[idx[t.entryDate]].o, t.sigDate + ": filled at that open");
     ok(t.exits.every((x) => idx[x.date] > idx[t.entryDate]), t.sigDate + ": T+1 — nothing is sold on the entry day");
-    ok(t.exits.every((x) => x.px === FIX.bars[idx[x.date]].o || x.mark === true), t.sigDate + ": exits fill at the next open (or are marked at the last close when still open)");
+    ok(t.exits.every((x) => x.px === (idx[x.date] >= FIX.bars.length-3 ? 22 : FIX.bars[idx[x.date]].o) && !("mark" in x)), t.sigDate + ": exits fill at the next open");
     const frac = t.exits.reduce((a, x) => a + x.frac, 0);
     ok(Math.abs(frac - 1) < 1e-9, t.sigDate + ": exit fractions sum to the whole position");
     const gross = t.exits.reduce((a, x) => a + x.frac * (x.px / t.entryPx - 1), 0) * 100;
@@ -93,10 +105,10 @@ const decide = (px, pct, extra) => core.decide(Object.assign({ code: "000895", n
     ok(t.stop < t.entryPx && /\S/.test(t.exits[0].reason), t.sigDate + ": every exit has a reason and the stop sat below the entry");
   });
   ok(r.trades.length >= 1, "the real 000895 series triggers at least one box-dip entry in 110 days (got " + r.trades.length + ")");
-  ok(r.stats.n === r.trades.length && typeof r.stats.winRate === "number" && typeof r.stats.totalRetPct === "number" && typeof r.stats.buyHoldPct === "number", "stats summarise the trades " + JSON.stringify(r.stats));
+  ok(r.stats.n === r.closedTrades.length && r.stats.n + r.stats.open === r.trades.length && (r.stats.n ? typeof r.stats.winRate === "number" : r.stats.winRate === null) && typeof r.stats.totalRetPct === "number" && typeof r.stats.buyHoldPct === "number", "stats summarise the trades " + JSON.stringify(r.stats));
   ok(/双汇发展/.test(r.headline) && /笔/.test(r.headline) && !BANNED.test(r.headline), "one plain sentence: " + r.headline);
   // 无未来函数：只给前 100 根，已经走完的交易与完整回放里的一模一样
-  const part = core.replaySwing({ code: "000895", name: "双汇发展", bars: FIX.bars.slice(0, 100), nowMs: NOW });
+  const part = core.replaySwing({ marketBars, code: "000895", name: "双汇发展", bars: FIX.bars.slice(0, 100), nowMs: NOW });
   const done = part.trades.filter((t) => !t.open);
   done.forEach((t, i) => ok(JSON.stringify(t) === JSON.stringify(r.trades[i]), "no look-ahead: trade #" + (i + 1) + " replayed on the first 100 bars is identical in the full replay"));
   ok(done.length >= 1 || part.trades.length === 0 || part.trades.length === 1, "prefix replay produced comparable trades");

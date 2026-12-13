@@ -40,7 +40,7 @@ for (const c of codes) {
     trades++;
     const sig = s.signals.find((g) => g.d === r[0]);
     ok(sig && sig.confirmed, c + " replay entry " + r[0] + " is a confirmed buy day");
-    ok(days.has(r[1]) && r[1] > r[0] && Number.isFinite(r[2]) && (r[3] === 0 || r[3] === 1), c + " replay row shape");
+    ok(days.has(r[1]) && r[1] > r[0] && r[4] <= r[5] && (r[3] === 0 ? Number.isFinite(r[2]) && r[6] === 0 && r[7] === null : r[3] === 1 && r[2] === null && r[6] > 0 && Number.isFinite(r[7])), c + " replay row shape");
   }
 }
 ok(zone > 1000 && confirmed > 50 && confirmed < zone / 4, "confirmed buy days are a small part of zone days (" + confirmed + " / " + zone + ")");

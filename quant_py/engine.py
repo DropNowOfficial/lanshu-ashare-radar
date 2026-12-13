@@ -82,7 +82,7 @@ def limit_pct(code: str, name: str = "") -> float:
 def locked(bars, t: int, stock, up: bool) -> bool:
     """一字板：全天只有一个价，且就是涨停价（买不进）或跌停价（卖不出）。"""
     b, pc, lim = bars[t], bars[t - 1][C], limit_pct(stock["code"], stock.get("name", ""))
-    edge = r2(pc * (1 + (lim if up else -lim)))
+    edge = math.floor(pc * (1 + (lim if up else -lim)) * 100 + 0.500001) / 100
     return b[H] == b[L] and (b[C] >= edge - 1e-6 if up else b[C] <= edge + 1e-6)
 
 
@@ -136,7 +136,7 @@ def entries_pullback(stock, market_ok=None):
     今天量 ≤ 那根的 68%，收盘站在它的开盘价和 MA10 上方，期间没破它的最低价，今天收阳；大盘不在 20 日线下方。"""
     bars, out = stock["bars"], []
     for t in range(50, len(bars)):
-        if market_ok is not None and market_ok.get(bars[t][D]) is False:
+        if market_ok is not None and market_ok.get(bars[t][D]) is not True:
             continue
         ma10 = sma(bars, t, 10)
         for i in range(t - 2, t - 7, -1):
@@ -193,9 +193,9 @@ class Position:
             self.passed = True
         return None
 
-    def sell(self, u: int, how: str, why: str, mark: bool = False):
+    def sell(self, u: int, how: str, why: str):
         frac = self.left if how == "all" else self.left / 2
-        self.exits.append((self.bars[u][D], self.bars[u][C] if mark else self.bars[u][O], frac, why))
+        self.exits.append((self.bars[u][D], self.bars[u][O], frac, why))
         self.left -= frac
         if how == "half":
             self.stage += 1
@@ -204,20 +204,27 @@ class Position:
         return fsum_js(f * (px * (1 - cost) / (self.entry * (1 + cost)) - 1) for _, px, f, _ in self.exits) * 100
 
 
-def run_rule(stock, days, stop_fn=stop_kernel, cost: float = SIDE_COST, warmup: int = 20) -> list[dict]:
+def run_rule(stock, days, stop_fn=stop_kernel, cost: float = SIDE_COST, warmup: int = 25, *, books=None) -> list[dict]:
     """一只股票上顺序回放：手里有仓时不再开新仓；信号日收盘后挂单，次日开盘成交。
     次日开盘已经在信号日止损线下方、或者一字涨停买不进 → 这次不买（所有止损模型用同一条，入场才可比）。"""
     bars, idx = stock["bars"], stock["idx"]
     want = {idx[d] for d in days if d in idx}
     trades, pos, pending, buy = [], None, None, None
+    cash, units, curve, fills = 1.0, 0.0, [], []
     for t in range(warmup, len(bars)):
         if buy is not None:
             sig, buy = buy, None
             if not bars[t][O] <= kernel_stop(bars, sig) and not locked(bars, t, stock, True):
                 pos = Position(stock, t, stop_fn)
                 pos.sig = bars[sig][D]
+                units, cash = cash / (pos.entry * (1 + cost)), 0.
+                fills.append([bars[t][D], "BUY", pos.entry, 1])
         elif pos is not None and pending is not None and not locked(bars, t, stock, False):
             pos.sell(t, *pending)
+            day, px, frac, _ = pos.exits[-1]
+            part = units * (frac / (pos.left + frac))
+            units, cash = units - part, cash + part * px * (1 - cost)
+            fills.append([day, "SELL", px, frac])
             pending = None
             if pos.left <= 1e-9:
                 trades.append(_close(pos, t, cost, False))
@@ -226,19 +233,28 @@ def run_rule(stock, days, stop_fn=stop_kernel, cost: float = SIDE_COST, warmup: 
             pending = pos.on_close(t)
         elif pos is None and t in want:
             buy = t
+        if books is not None:
+            curve.append([bars[t][D], r2((cash + units * bars[t][C] - 1) * 100), bool(pos)])
     if pos is not None:
-        pos.sell(len(bars) - 1, "all", "open", mark=True)
         trades.append(_close(pos, len(bars) - 1, cost, True))
+    if books is not None:
+        books.update(fills=fills, curve=curve, closed=[x for x in trades if not x["open"]], positions=[x for x in trades if x["open"]])
     return trades
 
 
 def _close(pos: Position, t_end: int, cost: float, still_open: bool) -> dict:
-    path = pos.bars[pos.t0 : t_end + 1]
+    path = pos.bars[pos.t0 : t_end + int(still_open)]
+    end = pos.bars[t_end]
+    last = end[C] if still_open else end[O]
+    net = pos.net_ret(cost)
+    value = r2(net + pos.left * (last / (pos.entry * (1 + cost)) - 1) * 100)
+    def excursion(col, extreme):
+        return r2((extreme([last] + [b[col] for b in path]) / pos.entry - 1) * 100)
     return {
         "code": pos.s["code"], "sig": pos.sig, "entry_date": pos.bars[pos.t0][D], "entry": pos.entry, "exits": pos.exits, "open": still_open,
-        "hold": t_end - pos.t0, "ret": round(pos.net_ret(cost), 2), "why": pos.exits[-1][3],
-        "mae": round((min(b[L] for b in path) / pos.entry - 1) * 100, 2), "mae_close": round((min(b[C] for b in path) / pos.entry - 1) * 100, 2),
-        "mfe": round((max(b[H] for b in path) / pos.entry - 1) * 100, 2),
+        "hold": t_end - pos.t0, "ret": None if still_open else r2(net), "why": "open" if still_open else pos.exits[-1][3],
+        "remaining": pos.left, "valuation": {"date": end[D], "px": last, "retPct": value} if still_open else None,
+        "mae": excursion(L, min), "mae_close": excursion(C, min), "mfe": excursion(H, max),
     }
 
 
@@ -253,17 +269,19 @@ def run_all(snap, rule: str = "fixed", stop: str = "kernel", cost: float = SIDE_
 
 def summarize(trades) -> dict:
     """胜率只是其中一个数：期望值 = 胜率 × 平均赚 − 败率 × 平均亏。"""
+    entries = len(trades)
+    trades = [t for t in trades if not t["open"]]
     if not trades:
-        return {"n": 0}
+        return {"n": 0, "entries": entries, "open": entries, "win_pct": None, "payoff": None, "stops": 0}
     rets = [t["ret"] for t in trades]
     wins, losses = [r for r in rets if r > 0], [r for r in rets if r <= 0]
     lo, hi = wilson(len(wins), len(rets))
     return {
-        "n": len(rets), "win_pct": round(100 * len(wins) / len(rets), 1), "win_ci95": (round(100 * lo, 1), round(100 * hi, 1)),
+        "n": len(rets), "win_pct": r2(len(wins) / len(rets) * 100), "win_ci95": (round(100 * lo, 1), round(100 * hi, 1)),
         "mean": round(mean(rets), 2), "median": round(median(rets), 2),
         "avg_win": round(mean(wins), 2) if wins else 0.0, "avg_loss": round(mean(losses), 2) if losses else 0.0,
-        "payoff": round(mean(wins) / abs(mean(losses)), 2) if wins and losses and mean(losses) else None,
-        "stops": sum(1 for t in trades if t["why"] == "stop"), "open": sum(1 for t in trades if t["open"]),
+        "payoff": r2(fsum_js(wins) / len(wins) / abs(fsum_js(losses) / len(losses))) if wins and losses and mean(losses) else None,
+        "stops": sum(1 for t in trades if t["why"] == "stop"), "open": entries - len(trades), "entries": entries,
     }
 
 
@@ -332,10 +350,11 @@ def after_stops(snap, trades, days: int = 15) -> dict:
 def wick_pierces(snap, trades, stop_fn=stop_kernel) -> dict:
     """持仓期间「盘中跌破止损线、收盘又站回去」的交易有多少笔，这些交易最后怎么样。"""
     hit = []
+    trades = [t for t in trades if not t["open"]]
     for t in trades:
         s = snap["stocks"][t["code"]]
         b, i0 = s["bars"], s["idx"][t["entry_date"]]
-        if any(b[u][L] < stop_fn(b, u, t["entry"]) <= b[u][C] for u in range(i0, i0 + t["hold"] + 1)):
+        if any(b[u][L] < stop_fn(b, u, t["entry"]) <= b[u][C] for u in range(i0, i0 + t["hold"])):
             hit.append(t)
     return {"trades": len(trades), "pierced": len(hit), "later_stopped": sum(t["why"] == "stop" for t in hit), "ended_winning": sum(t["ret"] > 0 for t in hit)}
 
@@ -345,10 +364,12 @@ def paired_vs(snap, rule: str, alt: str, base: str = "kernel", draws: int = 2000
     稳不稳用两把尺子量：按股票整只重抽 draws 次看差值的 90% 区间；再把贡献最大的一只股票拿掉看还剩多少。"""
     import random
 
-    a, b = run_all(snap, rule, base), run_all(snap, rule, alt)
+    a, b = ([t for t in run_all(snap, rule, model) if not t["open"]] for model in (base, alt))
     ka = {(t["code"], t["entry_date"]): t["ret"] for t in a}
     kb = {(t["code"], t["entry_date"]): t["ret"] for t in b}
-    both = [k for k in ka if k in kb and abs(ka[k] - kb[k]) > 0.5]
+    common = ka.keys() & kb.keys()
+    a, b = ([t for t in group if (t["code"], t["entry_date"]) in common] for group in (a, b))
+    both = [k for k in common if abs(ka[k] - kb[k]) > 0.5]
     codes = sorted(snap["stocks"])
     by = lambda tr: {c: [t["ret"] for t in tr if t["code"] == c] for c in codes}
     A, B = by(a), by(b)
@@ -357,7 +378,7 @@ def paired_vs(snap, rule: str, alt: str, base: str = "kernel", draws: int = 2000
     ds = sorted(diff([rng.choice(codes) for _ in codes]) for _ in range(draws))
     top = max(codes, key=lambda c: sum(B[c]) - sum(A[c]))
     return {
-        "alt": alt, "n_base": len(a), "n_alt": len(b), "mean_base": round(mean(ka.values()), 2), "mean_alt": round(mean(kb.values()), 2), "diff": round(diff(codes), 2),
+        "alt": alt, "n_base": len(a), "n_alt": len(b), "mean_base": round(mean(ka[k] for k in common), 2), "mean_alt": round(mean(kb[k] for k in common), 2), "diff": round(diff(codes), 2),
         "ci90": (round(ds[int(0.05 * draws)], 2), round(ds[int(0.95 * draws)], 2)), "p_better": round(sum(d > 0 for d in ds) / draws, 3),
         "changed": len(both), "better": sum(kb[k] > ka[k] for k in both), "worse": sum(kb[k] < ka[k] for k in both),
         "top_stock": top, "diff_without_top": round(diff([c for c in codes if c != top]), 2),
@@ -419,7 +440,8 @@ def portfolio(snap, rule: str = "fixed", stop: str = "kernel", capital: float = 
             if p["shares"] == 0:
                 stat["trades"].append({"code": code, "ret": round(100 * (p["proceeds"] / p["cost"] - 1), 2), "why": why, "open": False, "lots": p["lots"]})
                 del held[code]
-        equity = cash + sum(p["shares"] * _last_close(stocks[c], day) for c, p in held.items())
+        # 开盘可用净值不能偷看今天收盘。停牌股沿用上次可得收盘。
+        equity = cash + sum(p["shares"] * (stocks[c]["bars"][stocks[c]["idx"][day]][O] if day in stocks[c]["idx"] else _last_close(stocks[c], day)) for c, p in held.items())
         for code in sorted(pend_buy):
             s = stocks[code]
             t = s["idx"].get(day)
@@ -461,7 +483,7 @@ def portfolio(snap, rule: str = "fixed", stop: str = "kernel", capital: float = 
         curve.append((day, cash + sum(p["shares"] * _last_close(stocks[c], day) for c, p in held.items())))
     for code, p in held.items():
         mark = p["proceeds"] + p["shares"] * stocks[code]["bars"][-1][C]
-        stat["trades"].append({"code": code, "ret": round(100 * (mark / p["cost"] - 1), 2), "why": "open", "open": True, "lots": p["lots"]})
+        stat["trades"].append({"code": code, "ret": None, "valuation": {"retPct": round(100 * (mark / p["cost"] - 1), 2)}, "why": "open", "open": True, "lots": p["lots"]})
     peak, mdd = capital, 0.0
     for _, e in curve:
         peak = max(peak, e)
