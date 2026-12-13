@@ -1,5 +1,6 @@
 """python3 -m unittest discover -s quant_py/tests    （纯标准库；CI 的第一个任务里跑）"""
 import copy
+from pathlib import Path
 import glob
 import os
 import sys
@@ -31,9 +32,11 @@ class KernelParity(unittest.TestCase):
         theirs = {(c, r[1]): r for c, s in SNAP["stocks"].items() for r in (s["replay"] or [])}
         self.assertEqual(sorted(mine), sorted(theirs))
         self.assertGreaterEqual(len(theirs), 40)
-        for k, (sig, _, ret, still_open) in theirs.items():
+        for k, (sig, _, ret, still_open, mae, mfe, left, mark) in theirs.items():
             self.assertEqual(mine[k]["sig"], sig)
-            self.assertAlmostEqual(mine[k]["ret"], ret, delta=0.011, msg=k)
+            t = mine[k]
+            self.assertEqual((t["ret"], t["mae"], t["mfe"], t["remaining"]), (ret, mae, mfe, left), k)
+            self.assertEqual(t["valuation"] and t["valuation"]["retPct"], mark, k)
             self.assertEqual(int(mine[k]["open"]), still_open)
 
     def test_buy_days_are_exactly_the_kernel_confirmed_days(self):
@@ -66,8 +69,8 @@ class NoLookAhead(unittest.TestCase):
                 s = SNAP["stocks"][t["code"]]
                 self.assertEqual(s["idx"][t["entry_date"]], s["idx"][t["sig"]] + 1)
                 self.assertEqual(t["entry"], s["bars"][s["idx"][t["entry_date"]]][E.O])
-                self.assertTrue(all(x[0] > t["entry_date"] or x[3] == "open" for x in t["exits"]), t)  # 最后一天的估值不是成交
-                self.assertAlmostEqual(sum(x[2] for x in t["exits"]), 1.0, places=9)
+                self.assertTrue(all(x[0] > t["entry_date"] and x[3] != "open" for x in t["exits"]), t)  # 最后一天的估值不是成交
+                self.assertAlmostEqual(sum(x[2] for x in t["exits"]) + t["remaining"], 1.0, places=9)
 
     def test_walk_forward_keeps_the_embargo(self):
         pan = E.panel(SNAP, E.f_mom20)
@@ -95,7 +98,7 @@ class Fees(unittest.TestCase):
         self.assertGreater(a["summary"]["n"], 3)
         self.assertEqual(len(a["curve"]), len({x[0] for s in SNAP["stocks"].values() for x in s["bars"]}))
         self.assertLessEqual(a["max_dd_pct"], 0)
-        self.assertEqual(E.portfolio(SNAP, capital=300)["summary"], {"n": 0})  # 一手都买不起就一笔不做
+        self.assertEqual(E.portfolio(SNAP, capital=300)["summary"], {"n": 0, "entries": 0, "open": 0, "win_pct": None, "payoff": None, "stops": 0})  # 一手都买不起就一笔不做
 
 
 class Stats(unittest.TestCase):
@@ -137,7 +140,7 @@ class House(unittest.TestCase):
         self.assertEqual(len(teach.LESSONS), 5)
         self.assertGreaterEqual(len(teach.GLOSSARY), 12)
         files = glob.glob(os.path.join(ROOT, "quant_py", "**", "*.py"), recursive=True)
-        self.assertLess(sum(len(open(f, encoding="utf-8").read().splitlines()) for f in files), 950)
+        self.assertLess(sum(len(Path(f).read_text(encoding="utf-8").splitlines()) for f in files), 950)
         names = [n.lower() for _, _, fs in os.walk(os.path.join(ROOT, "quant_py")) for n in fs]
         self.assertFalse([n for n in names if n.startswith("readme")])
         self.assertIn("guide.md", names)

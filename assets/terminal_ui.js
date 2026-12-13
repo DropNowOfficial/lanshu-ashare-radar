@@ -446,7 +446,7 @@
   }
   const h = [
       { name: "Rule A 真波段 (全周期)", n: "22", wr: "50.00%", worst: "-6.56%", port: "+3.74% (-8.95%)", hi: !0 },
-      { name: "Rule B 下跌中继 (全周期)", n: "91", wr: "34.07%", worst: "-36.04%", port: "-23.22% (-34.42%)", hi: !1 },
+      { name: "旧版 B · 下跌硬接 (全周期)", n: "91", wr: "34.07%", worst: "-36.04%", port: "-23.22% (-34.42%)", hi: !1 },
       { name: "Rule C 追高陷阱 (全周期)", n: "87", wr: "40.23%", worst: "-36.04%", port: "-25.61% (-29.91%)", hi: !1 },
       { name: "上证综指基准 (全周期)", n: "基准", wr: "--", worst: "--", port: "-11.84% (-16.49%)", hi: !1 },
       { name: "Rule A 样本内 IS", n: "15", wr: "53.33%", worst: "-5.99%", port: "+5.09% (-8.95%)", hi: !0 },
@@ -661,7 +661,7 @@
           }),
           B = y(L, p, h, w, S, b, M, g, r, n, i, l),
           C = B.gates.slice(0, 6),
-          _ = C.every((e) => e.pass),
+          _ = C.every((e) => e.pass) && !!(window.GuanChaoKernel && window.GuanChaoKernel.planFor(Object.assign({}, L, {px:p, ret1:h, isStStock:B.isStStock, isActiveInvestigation:B.isActiveInvestigation})).entryAllowed),
           A = Boolean(t.rule_a_1204 || t.rule_a_1207),
           T = !_ && A && g && !t.unlock_freeze && !B.isStStock && !B.isActiveInvestigation && p >= 0.98 * S && b <= 8.8,
           F = g && !t.unlock_freeze && (_ || T),
@@ -683,7 +683,7 @@
                     : R
                       ? ((N = "trap"), (D = b >= 22 ? `Rule C 高乖离(${c(b, 1)})` : "Rule C 空头急拉"))
                       : P
-                        ? ((N = "trap"), (D = "Rule B 下跌中继"))
+                        ? ((N = "trap"), (D = "旧版 B · 下跌硬接"))
                         : C[1].pass && C[2].pass && C[3].pass
                           ? ((N = "watch"), (D = g ? (C[4].pass ? "回踩就绪·待收阳" : "多头观察·勿追高") : "大盘断路冻结"))
                           : C[1].pass && (p >= S || S >= 0.98 * t.ma50)
@@ -954,37 +954,17 @@
       (document.getElementById("rGateScore").textContent = `${w}/6 门控 · Q${t.qScore}`));
     const b = t.qScore >= 75 ? "var(--celadon)" : t.qScore >= 52 ? "var(--ochre)" : "var(--cinnabar)";
     ((document.getElementById("rQualityBar").innerHTML =
-      `\n      <span>九因子质量分 <strong style="color:${b};">${t.qScore}/100</strong></span>\n      <div class="qscore-track"><div class="qscore-fill" style="width:${t.qScore}%;background:${b};"></div></div>\n      <span class="muted">单票≤${t.atrPct > 3.8 ? "10%" : "15%"}</span>\n    `),
+      `\n      <span>九因子质量分 <strong style="color:${b};">${t.qScore}/100</strong></span>\n      <div class="qscore-track"><div class="qscore-fill" style="width:${t.qScore}%;background:${b};"></div></div>\n      <span class="muted">因子评分</span>\n    `),
       (document.getElementById("rFalsePosFlags").innerHTML = t.fpFlags
         .map((e) => `<span class="fp-chip ${"danger" === e.level ? "danger" : "clean" === e.level ? "clean" : ""}">${e.text}</span>`)
         .join("")));
     const E = kStop(t),
       M = null != E && t.px > 0 ? 100 * (E / t.px - 1) : null;
     ((document.getElementById("rStopPx").textContent = "688121" === t.code ? "已停牌" : null == E ? "未核验" : `${l(E)} 元`), (document.getElementById("rStopDist").textContent = "688121" === t.code || null == M ? "--" : c(M, 2)));
-    let I = "";
-    ((I =
-      "688121" === t.code
-        ? "科创板退市对照样本，永久剔除。"
-        : t.regInfo
-          ? `${t.regInfo.regBadge}：${t.regInfo.summary}`
-          : t.unlock_freeze
-            ? `解禁事件冻结期，严禁新开仓；待解禁落地守住 MA20(${l(t.simMa20)}) 再评估。`
-            : t.allSix
-              ? `6/6 六维门控实时全绿（Wilder RSI14=${l(t.rsi14, 1)}）！总仓受大盘 ${e.posCap} 约束，非一字涨停分仓介入，跌破 ${l(E)} 无条件止损。`
-              : t.isHoldingGuard
-                ? `前序 Rule A 触发老仓守线中（今日未满足 G6 新开仓涨幅/回踩条件）；持仓以硬止损 ${l(E)} 跟踪守仓，新仓不追。`
-                : "watch" === t.simCat
-                  ? t.gates[4].pass
-                    ? `回踩深度已达标(${c(t.simMinDd3, 1)})，盯紧盘中何时放量收阳(≥+0.5%)站上 MA5(${l(t.simMa5)}) 触发右侧买点。`
-                    : `多头排列但近3日回撤仅 ${c(t.simMinDd3, 1)}（不足 -3.5% 洗盘阈值），拒绝追高，等回踩 MA20(${l(t.simMa20)}) 击球带。`
-                  : "repair" === t.simCat
-                    ? `底部/均线结构修复中，等待 MA20(${l(t.simMa20)}) 走稳 MA50(${l(t.ma50)}) 上方且斜率转正。`
-                    : t.simRuleC
-                      ? "触发 Rule C 极端高乖离或空头急拉警报，严禁追高或接飞刀！"
-                      : t.pe < 0
-                        ? "TTM 亏损排雷拦截（若属周期拐点需结合现金流与PB复核）。"
-                        : "中期均线空头排列，保持 0 仓位左侧回避。"),
-      (document.getElementById("rTrigText").textContent = I),
+    const verdict = window.GuanChaoKernel && window.GuanChaoKernel.planFor(t);
+    document.getElementById("rTrigText").textContent = verdict ? verdict.actionHeadline : "决策未核验";
+    if (verdict) S.textContent = verdict.stateLabel;
+    (
       (document.getElementById("gateList").innerHTML = t.gates
         .map(
           (e) =>
@@ -1316,7 +1296,7 @@
       r = -1;
     for (let n = Math.max(0, e.length - 18); n < e.length; n++) {
       const s = e[n];
-      (s.l <= 1.003 * t.buyHigh && s.c >= t.hardStop && (l < 0 || s.l <= e[l].l) && (l = n), s.h >= 0.998 * t.t1TrimLow && (r < 0 || s.h >= e[r].h) && (r = n));
+      (t.entryAllowed && s.l <= 1.003 * t.buyHigh && s.c >= t.hardStop && (l < 0 || s.l <= e[l].l) && (l = n), s.h >= 0.998 * t.t1TrimLow && (r < 0 || s.h >= e[r].h) && (r = n));
     }
     const c = [];
     return (
@@ -2283,7 +2263,7 @@
   }
   function C(e) {
     const t = new Set(e.stocks.map((e) => e.sw_industry));
-    document.getElementById("screenerTitle").textContent = `全市场跨 ${t.size} 申万一级行业 ${e.stocks.length} 股波段扫描矩阵（实时联动行情、Wilder RSI14 与九因子评分）`;
+    document.getElementById("screenerTitle").textContent = `观察池扫描 · ${e.stocks.length} 股 / ${t.size} 行业 · 底稿 ${s.data.as_of_date || "未核验"} · 仅当前名单`;
     let n = e.stocks.filter((e) => "ALL" === s.scrIndustry || e.sw_industry === s.scrIndustry);
     const a = { trig: 1, watch: 2, repair: 3, trap: 4, freeze: 5 };
     (n.sort((e, t) => {

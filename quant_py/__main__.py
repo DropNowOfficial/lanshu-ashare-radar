@@ -13,8 +13,8 @@ RULE = {"blind": "修之前：进买入区就买", "fixed": "修之后：缩量�
 
 def line(s: dict) -> str:
     if not s.get("n"):
-        return "0 笔"
-    return "%3d 笔 | 胜率 %5.1f%%（95%% 区间 %4.1f~%4.1f）| 平均每笔 %+6.2f%% | 中位 %+6.2f%% | 平均赚 %+6.2f%% / 平均亏 %+6.2f%% | 止损 %d 笔 | 未走完 %d 笔" % (
+        return "已平仓 0 笔，未平仓 %d 笔，胜率未定义" % s["open"]
+    return "已平仓 %3d 笔 | 胜率 %5.1f%%（95%% 区间 %4.1f~%4.1f）| 平均每笔 %+6.2f%% | 中位 %+6.2f%% | 平均赚 %+6.2f%% / 平均亏 %+6.2f%% | 止损 %d 笔 | 未走完 %d 笔" % (
         s["n"], s["win_pct"], *s["win_ci95"], s["mean"], s["median"], s["avg_win"], s["avg_loss"], s["stops"], s["open"])
 
 
@@ -60,8 +60,6 @@ def bakeoff(snap):
     for rule in E.RULES:
         tr = E.run_all(snap, rule)
         print("  %-34s %s" % (RULE[rule], line(E.summarize(tr))))
-        closed = [t for t in tr if not t["open"]]
-        print("  %-34s   只看已走完的：%s" % ("", line(E.summarize(closed))))
 
 
 def factors(snap):

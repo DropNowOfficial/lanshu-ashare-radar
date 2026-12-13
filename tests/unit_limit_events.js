@@ -110,26 +110,26 @@ ok(typeof core.limitEvent === "function" && typeof core.newsTape === "function",
 // ---- 7. 当日禁买锁：炸板覆盖「买入区」 ----
 {
   const bars = confirmDip(synthBars("2026-12-09", 80, 25.04, 1, { vol: 0.03, drift: 0 })); // 合成日线，只为让 25.59 落在买入区里；最后一根改成缩量阳线（V10.4 起买入区要确认）
-  const input = { code: "000034", name: "神州数码", bars, nowMs: NOW, quote: { px: 25.59, pct: 2.2, live: true }, holding: null };
+  const input = { code: "000034", name: "神州数码", bars, marketBars: bars.map(b=>({...b,c:100})), nowMs: NOW, quote: { px: 25.59, pct: 2.2, live: true }, holding: null };
   const free = core.decide(input);
   ok(free.status === "OK" && free.zone === "DIP_BUY" && free.plan.addLots > 0 && /可分两笔建仓/.test(free.plan.actionHeadline) && free.buyLock === null && free.event === null, "precondition: without tape data this price is a plain buy zone");
   const locked = core.decide(Object.assign({}, input, { tape: Q("sz000034"), catalysts: FIX.catalysts.sz000034.type2 }));
   ok(locked.event && locked.event.state === "BROKEN", "decision carries the limit event");
   ok(locked.buyLock && locked.buyLock.kind === "BROKEN_BOARD" && locked.buyLock.date === "2026-12-10" && /炸板/.test(locked.buyLock.reason) && /27\.54/.test(locked.buyLock.reason), "BROKEN → buy lock with the reason and the day");
   ok(locked.zone === "BUY_LOCKED" && locked.plan.state === "BUY_LOCKED" && /炸板/.test(locked.zoneLabel) && /不买/.test(locked.zoneLabel) && locked.tone === "danger", "zone is BUY_LOCKED, not DIP_BUY");
-  ok(locked.plan.addLots === 0 && !/可分两笔|建仓，合计/.test(locked.plan.actionHeadline) && /不买|不开新仓/.test(locked.plan.actionHeadline) && /炸板/.test(locked.plan.addRuleText), "plan view offers no buy: addLots 0, headline and add rule say why");
-  ok(locked.levels === free.levels && locked.plan.hardStop === free.plan.hardStop && locked.plan.buyLow === free.plan.buyLow, "the lock changes the action, never the price levels (same frozen object)");
-  ok(locked.plan.stopRuleText === free.plan.stopRuleText && locked.plan.trimRuleText === free.plan.trimRuleText, "sell-side rules are untouched");
+  ok(locked.plan.addLots === undefined && !/可分两笔|建仓，合计/.test(locked.plan.actionHeadline) && /不买|不开新仓/.test(locked.plan.actionHeadline) && /炸板/.test(locked.plan.addRuleText), "plan view offers no buy: no sizing fields, headline and add rule say why");
+  ok(locked.levels === free.levels && locked.plan.hardStop === free.plan.hardStop && !("buyLow" in locked.plan) && locked.levels.buyLow === free.plan.buyLow, "the lock changes the action, never the price levels (same frozen object)");
+  ok(locked.plan.stopRuleText === free.plan.stopRuleText && locked.plan.trimRuleText === "", "flat lock keeps the defensive line and omits hypothetical trim");
   ok(Object.isFrozen(locked.plan) && free.plan.state === "DIP_BUY", "the engine's own plan object is not mutated");
   // 持有人：卖出规则照旧，加仓被锁
   const holding = { code: "000034", shares: 600, availableShares: 600, cost: 24.8, lots: [{ shares: 600, price: 24.8, date: "2026-11-20" }] };
   const hFree = core.decide(Object.assign({}, input, { holding }));
   const hLocked = core.decide(Object.assign({}, input, { holding, tape: Q("sz000034"), catalysts: FIX.catalysts.sz000034.type2 }));
-  ok(hLocked.buyLock && hLocked.plan.addLots === 0 && /炸板/.test(hLocked.plan.addRuleText) && hLocked.plan.stopRuleText === hFree.plan.stopRuleText && hLocked.levels === hFree.levels, "holder: add is locked, stop rule and levels unchanged");
+  ok(hLocked.buyLock && hLocked.plan.addLots === undefined && /炸板/.test(hLocked.plan.addRuleText) && hLocked.plan.stopRuleText === hFree.plan.stopRuleText && hLocked.levels === hFree.levels, "holder: add is locked, stop rule and levels unchanged");
   // 封板：排不进去，也不追
   const sBars = synthBars("2026-12-09", 80, 17.28, 7, { vol: 0.03, drift: 0 });
   const sealed = core.decide({ code: "688203", name: "海正生材", bars: sBars, nowMs: NOW, quote: { px: 20.74, pct: 20.02, live: true }, holding: null, tape: Q("sh688203"), catalysts: FIX.catalysts.sh688203.type2 });
-  ok(sealed.event.state === "SEALED" && sealed.buyLock && sealed.buyLock.kind === "SEALED_BOARD" && sealed.plan.addLots === 0 && sealed.plan.state !== "DIP_BUY", "SEALED → no chase: buy locked while the board is sealed");
+  ok(sealed.event.state === "SEALED" && sealed.buyLock && sealed.buyLock.kind === "SEALED_BOARD" && sealed.plan.addLots === undefined && sealed.plan.state !== "DIP_BUY", "SEALED → no chase: buy locked while the board is sealed");
   // 没碰板：不加锁，方案对象原样
   const plain = core.decide(Object.assign({}, input, { code: "688008", name: "澜起科技", tape: Q("sh688008"), bars: synthBars("2026-12-09", 80, 145.9, 3, { vol: 0.03, drift: 0 }), quote: { px: 147.54, pct: 1.12, live: true } }));
   ok(plain.event.state === "NONE" && plain.buyLock === null && plain.zone === plain.plan.state && plain.zone !== "BUY_LOCKED", "no limit event → no lock");
@@ -158,7 +158,7 @@ ok(typeof core.limitEvent === "function" && typeof core.newsTape === "function",
   const G = sandbox.GuanChaoKernel;
   const d = G.decisionFor({ code: "000034", name: "神州数码", px: 25.59, ret1: 2.2 });
   ok(d.event && d.event.state === "BROKEN" && d.buyLock && d.plan.state === "BUY_LOCKED", "page adapter feeds the live quote into the decision → lock applies on the page");
-  ok(G.planFor({ code: "000034", name: "神州数码", px: 25.59, ret1: 2.2 }).addLots === 0, "planFor (what every view reads) carries the lock");
+  ok(G.planFor({ code: "000034", name: "神州数码", px: 25.59, ret1: 2.2 }).addLots === undefined, "planFor (what every view reads) carries the lock");
   ok(typeof G.eventFor === "function" && G.eventFor({ code: "000034", name: "神州数码" }).state === "BROKEN", "eventFor gives views the event without recomputing a plan");
 }
 console.log("[PASS] unit_limit_events: " + n + " assertions");

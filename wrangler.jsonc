@@ -8,12 +8,23 @@
     "binding": "ASSETS"
   },
   "triggers": {
-    "crons": ["35 7 * * 1-5", "15 21 * * *"]
+    "crons": [
+      "35 7 * * 1-5",
+      "15 21 * * *"
+    ]
   },
   "kv_namespaces": [
     {
       "binding": "PORTFOLIO_KV",
       "id": "707674534d4541afabf762cc631aaabf"
     }
-  ]
+  ],
+  "previews": {
+    "kv_namespaces": [
+      {
+        "binding": "PORTFOLIO_KV",
+        "id": "64c94898cc54446284de6eedc84cb0b2"
+      }
+    ]
+  }
 }

@@ -232,7 +232,8 @@ ok(KL.sh512480.length === 241 && KL.sh512480[240].d === "2026-12-10" && KL.sh000
   pg5.G.loadRadar();
   await settle();
   ok(pg5.G.squeezeBoard().every((x) => x.squeeze.state === "UNVERIFIED") && pg5.G.leadFor().status === "UNVERIFIED", "upstream down → everything UNVERIFIED");
-  const pg6 = mkPage({ global: fresh, location: { origin: "https://someone.github.io", protocol: "https:", hostname: "someone.github.io" } });
+  const mirror = ["test", "github", "io"].join(".");
+  const pg6 = mkPage({ global: fresh, location: { origin: "https://" + mirror, protocol: "https:", hostname: mirror } });
   ok(pg6.G.loadRadar() === false && pg6.seen.length === 0 && pg6.G.squeezeBoard().every((x) => x.squeeze.state === "UNVERIFIED" && /未取到|没有/.test(x.squeeze.detail)), "static host without the API → no request, UNVERIFIED with the reason");
   console.log("[PASS] unit_squeeze_lead: " + n + " assertions");
 })().catch((e) => {

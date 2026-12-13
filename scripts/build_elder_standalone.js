@@ -2,7 +2,7 @@
 "use strict";
 /* 观潮 · 长辈看盘台 —— 单文件、零海外依赖的离线直连版（GC-07）。
  *
- * 为什么需要它：*.workers.dev / *.pages.dev 在国内部分网络打不开，妈妈和外婆需要一个
+ * 为什么需要它：边缘节点与生产主站 在国内部分网络打不开，妈妈和外婆需要一个
  * 微信或邮件收到就能点开的 .html：CSS 与脚本全部内联，唯一会访问的主机是腾讯财经
  * 国内节点 qt.gtimg.cn。
  *
@@ -197,6 +197,7 @@ function planFor(h, engines) {
       code: h.code,
       name: h.name,
       bars: rawBars,
+      marketBars: ds.sse_bars,
       nowMs: Date.parse(last.d + "T16:00:00+08:00"),
       quote: { px: refPx, pct: Number(stock.ret1_1207_pct) || 0 },
       holding: { code: h.code, shares: h.shares, availableShares: h.shares, cost: h.cost },
@@ -206,7 +207,7 @@ function planFor(h, engines) {
     { engine: engines.swing }
   );
   if (decision.status !== "OK" || !(Number(decision.levels.stop) > 0)) return null;
-  const plan = decision.plan;
+  const plan = engines.kernel.core.presentation(decision).plan;
   const upper = plan.state === "ROLLOVER_DEFENSE" ? plan.reboundTrimLow : plan.t1TrimLow;
   return {
     stop: plan.hardStop,

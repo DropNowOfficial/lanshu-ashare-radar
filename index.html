@@ -20,7 +20,7 @@
 <div class="gc-brand-stack">
 <span class="brand-title">观潮 <small class="gc-brand-sub">波段雷达</small> <small class="ver-tag num">v4.1</small></span>
 </div>
-<button type="button" class="feed-pill" id="btnManualSync" title="点击立即刷新全市场实时行情">
+<button type="button" class="feed-pill" id="btnManualSync" title="刷新观察池实时行情">
 <span class="live-dot pulse" id="feedDot"></span>
 <span id="feedStatus">连接实时行情...</span>
 </button>
@@ -356,7 +356,7 @@
 </div>
 <div class="v330-card">
 <div class="v330-card-hd">
-<span>全池 57 股红黄绿三级排雷全景榜</span>
+<span>观察池红黄绿三级排雷榜</span>
 <span class="v330-badge ok">按风险严重度由高到低排列</span>
 </div>
 <div id="gcRiskScannerBox"></div>
@@ -387,6 +387,7 @@
 </div>
 <div class="view-panel" id="viewQuantLab">
 <div class="gc-md" id="gcLab" aria-label="量化因子：三步向导">
+<p class="gc-md-note" id="gcLabScope">本地研究池 · 范围核验中</p>
 <nav class="gc-lab-road" id="gcLabRoad" aria-label="零基础四级闯关路线">
 <p class="gc-lab-road-h">零基础也能走完的四级闯关 <span id="gcLabRoadNote">一级一级来，点哪一级就带你到哪</span></p>
 <ol>
@@ -467,7 +468,7 @@
 <div class="view-panel" id="viewScreener">
 <div class="scroll-view">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-<strong style="font-size:13px;" id="screenerTitle">全市场跨 30 申万一级行业 57 股波段扫描矩阵</strong>
+<strong style="font-size:13px;" id="screenerTitle">观察池扫描 · 名单核验中</strong>
 <div style="display:flex;gap:6px;flex-wrap:wrap;">
 <select class="ctrl-select" id="scrIndustry"><option value="ALL">全部行业</option></select>
 <select class="ctrl-select" id="scrSort">
@@ -505,7 +506,7 @@
 <div class="scroll-view">
 <div class="bt-mode" id="btMode" role="tablist" aria-label="回测口径">
 <button type="button" class="bt-mode-btn active" data-bt-mode="stock" role="tab" aria-selected="true">当前个股历史波段回放（随左侧/搜索选股实时联动）</button>
-<button type="button" class="bt-mode-btn" data-bt-mode="pool" role="tab" aria-selected="false">全池 58 股组合总回测</button>
+<button type="button" class="bt-mode-btn" data-bt-mode="pool" role="tab" aria-selected="false">冻结组合 · 核验中</button>
 </div>
 <p class="bt-headline" id="btHeadline">正在回放……</p>
 <details class="gc-md-card gc-md-fold gc-teach" id="btTeach"><summary>一分钟看懂这张图</summary>

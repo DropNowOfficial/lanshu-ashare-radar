@@ -4,7 +4,7 @@
  *   P1 假趋势：已收盘日线不足 50 根时算不出 MA50，任何一天都不许亮「买入」。
  *   P2 文案与代码一致：亮「买入」的那一天，最近一根收盘日线必须是缩量阳线，且现价没有跌破它的最低价；
  *      价格在买入区但少一项，就是「回踩观察」，标签点名缺的是哪一项。
- *   P3 大盘闸门：给了指数日线时，指数收在自己 20 日均线下方的日子不许亮「买入」；没给就写「未核验」，不拦。
+ *   P3 大盘闸门：给了指数日线时，指数收在自己 20 日均线下方的日子不许亮「买入」；缺失或日期错位降级为观察。
  *   P4 没有未来函数：把信号日之后的个股日线和指数日线改得面目全非，之前的信号一个都不变。
  *   P5 回放、剧本、两行签名、条件单都认「回踩观察」，不会把它当成买入。 */
 const path = require("path");
@@ -89,25 +89,23 @@ codes.forEach((code) => {
         seen.headwindWatch++;
         ok(/大盘逆风/.test(p.stateLabel) && dc.market === "HEADWIND", code + " " + last.d + ": the index below its MA20 is named");
       }
-      // 同一天不给指数日线：大盘那一项变成未核验，不再因为它拦
+      // 同一天不给指数日线：未核验一律拦截
       const q = planAt(code, bars, t);
       ok(q.dipCheck.market === "UNKNOWN" && !/大盘逆风/.test(q.stateLabel), code + " " + last.d + ": no index bars → market is unverified, never called a headwind");
-      if (q.state === "DIP_BUY") {
-        seen.buyNoMarket++;
-        ok(shrink && bull && mktOk[last.d] === false, code + " " + last.d + ": the only thing that held this day back was the index");
-      }
+      if (q.state === "DIP_BUY") seen.buyNoMarket++;
+      ok(q.state === "DIP_WATCH" && /大盘未核验/.test(q.stateLabel), "missing index cannot promote a watch");
     }
   }
 });
 ok(seen.early > 1000 && seen.earlyInZone > 50, "P1 was exercised on real bars (" + seen.early + " early days, " + seen.earlyInZone + " of them inside the zone)");
 ok(seen.buy >= 20 && seen.watch >= 100, "P2 saw both confirmed buys and watches (" + seen.buy + " / " + seen.watch + ")");
-ok(seen.missVol >= 20 && seen.missCandle >= 20 && seen.headwindWatch >= 20 && seen.buyNoMarket >= 1, "each missing item occurs in the real data " + JSON.stringify(seen));
+ok(seen.missVol >= 20 && seen.missCandle >= 20 && seen.headwindWatch >= 20 && seen.buyNoMarket === 0, "each missing item occurs in the real data " + JSON.stringify(seen));
 
 // ---------- 现价跌破确认阳线的最低价 → 确认作废 ----------
 {
   const bars = confirmDip(synthBars("2026-12-09", 80, 25.04, 1, { vol: 0.03, drift: 0 }));
   const last = bars[bars.length - 1];
-  const at = (px) => SQ.computeUnifiedSwingPlan({ code: "000034", name: "合成", px: px, ret1: 0 }, bars, null, null, OPTS);
+  const at = (px) => SQ.computeUnifiedSwingPlan({ code: "000034", name: "合成", px: px, ret1: 0 }, bars, null, null, {...OPTS, marketBars: bars.map(b => ({...b,c:100}))});
   const good = at(last.c);
   ok(good.state === "DIP_BUY" && good.dipCheck.holdLow === true, "synthetic confirmed dip at the close is a buy (" + good.state + " · " + good.stateLabel + ")");
   const under = at(Math.max(good.buyLow, last.l - 0.01));
@@ -158,11 +156,11 @@ ok(replayTrades >= 30 && earlySignals === 0, "the replay still trades, and none 
   ok(kinds.indexOf("buy") < 0 && pb.lines.some((l) => l.kind === "avoid" && /大盘逆风/.test(l.then) && /不开新仓/.test(l.then)), "playbook under a headwind has no buy line, and one avoid line that says why " + JSON.stringify(pb.lines.map((l) => l.kind + ":" + l.then)));
   const sig = core.signature({ decision: d, catalysts: null, nowMs: now });
   ok(/还没确认/.test(sig.whyNow) && /先观察不买/.test(sig.whyNow), "the two-line signature says it is not confirmed: " + sig.whyNow);
-  // 不给指数日线：剧本写明大盘未核验，买入条件点名「缩量阳线」
+  // 不给指数日线：没有可执行入场
   const d2 = core.decide({ code: hit.code, name: hit.code, bars: hit.bars, nowMs: now, quote: { px: last.c, pct: 0, live: false }, holding: null });
   const pb2 = core.playbook(d2);
   ok(pb2.basis.some((x) => /大盘是否逆风未核验/.test(x)), "without index bars the playbook says the market check is unverified");
-  ok(pb2.lines.some((l) => l.kind === "buy" && /收盘是缩量阳线/.test(l.when)), "the buy line's condition names the shrinking-volume up candle");
+  ok(!pb2.lines.some(l => l.kind === "buy") && d2.zone === "DIP_WATCH" && /大盘未核验/.test(d2.zoneLabel), "no index means no executable play");
   // 条件单：回踩观察不生成买单，信号类型是 WATCH
   const P = require(path.join(__dirname, "../assets/conditional_order_planner.js"));
   const src = require("fs").readFileSync(path.join(__dirname, "../assets/conditional_order_planner.js"), "utf8");

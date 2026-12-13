@@ -287,12 +287,12 @@ async function runV32Suite() {
     };
 
     // /api/health
-    const hResp = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/api/health"), mockEnv);
+    const hResp = await handler.fetch(new Request("https://app.example.test/api/health"), mockEnv);
     const hJson = await hResp.json();
     check(hResp.status === 200 && hJson.ok && verAtLeast(hJson.version, "3.2.0") && hJson.refreshDefaultMs === 1000 && hJson.kvBound && hJson.assetsBound, "/api/health must report v3.2.0, 1000ms default, KV & ASSETS bound");
 
     // /api/portfolio initial seed on acct:lanshu-master
-    const g1 = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/api/portfolio?account=lanshu-master"), mockEnv);
+    const g1 = await handler.fetch(new Request("https://app.example.test/api/portfolio?account=lanshu-master"), mockEnv);
     const p1 = await g1.json();
     check(Array.isArray(p1.holdings) && p1.holdings.length === 0 && Array.isArray(p1.stars) && p1.stars.length === 0, "GET /api/portfolio on an unseeded ledger must return holdings: [] and stars: []");
     check(p1.rev === 0 && !kvStore.has("acct:lanshu-master"), "Reading an unseeded ledger must not write to KV and must report rev 0");
@@ -303,7 +303,7 @@ async function runV32Suite() {
       costBasis: "mwa",
       feeConfig: { commRate: 0.00015, waiveMin5: true }
     });
-    const putResp = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/api/portfolio?account=lanshu-master", {
+    const putResp = await handler.fetch(new Request("https://app.example.test/api/portfolio?account=lanshu-master", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(putBody)
@@ -312,9 +312,9 @@ async function runV32Suite() {
     check(putJson.ok && putJson.rev === 1 && kvStore.has("acct:lanshu-master") && putJson.costBasis === "mwa" && putJson.feeConfig.waiveMin5 === true && putJson.holdings.length === 3 && putJson.holdings[0].lots.length === 2 && putJson.holdings[0].mwaCostPoolCents === 2281000, "PUT /api/portfolio must increment rev and preserve costBasis, feeConfig & lots");
 
     // /elder redirect & static asset serving
-    const eldResp = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/elder"), mockEnv);
+    const eldResp = await handler.fetch(new Request("https://app.example.test/elder"), mockEnv);
     check(eldResp.status === 302 && eldResp.headers.get("location").endsWith("/#/elder"), "/elder must 302 redirect to /#/elder");
-    const idxResp = await handler.fetch(new Request("https://lanshu-ashare-radar.pages.dev/index.html"), mockEnv);
+    const idxResp = await handler.fetch(new Request("https://app.example.test/index.html"), mockEnv);
     check(idxResp.status === 200 && (await idxResp.text()) === "STATIC_OK:/index.html", "Static assets must serve from env.ASSETS without GitHub upstream");
   }
 
