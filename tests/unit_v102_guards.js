@@ -105,5 +105,9 @@ const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
   ok(read("worker.js") === read("_worker.js"), "worker.js and _worker.js are byte-identical");
   ok(/id="equityCanvas"/.test(html) && /id="btMode"/.test(html) && /id="btTeach"/.test(html), "the backtest page carries the canvas, the mode toggle and the teaching fold");
   ok(/id="gcForge"/.test(html), "the quant-lab page carries the factor workshop");
+  for (const v of ["viewQuantLab", "viewBacktest", "viewScreener"]) {
+    ok(new RegExp('data-view="' + v + '"[^>]*data-gc-tucked="lab"').test(html), v + " is tucked under the lab fold by default");
+  }
+  ok(/id:\s*"gcLabToggle"/.test(read("assets/simple_shell.js")) && /gc-lab-open/.test(read("assets/simple_shell.css")), "simple_shell mounts #gcLabToggle to expand/collapse tucked lab tabs");
 }
 console.log("V10.2 guards: " + n + " assertions passed");

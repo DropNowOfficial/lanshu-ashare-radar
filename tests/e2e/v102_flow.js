@@ -190,8 +190,12 @@ const minFont = (page, sel) =>
     // ---------- B. 个股图表：六维排雷 + 两行签名 ----------
     await view(p, "viewChart");
     await p.waitForTimeout(900);
-    const tabs = await p.$$eval("#centerTabs .c-tab", (els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()));
-    ok(tabs.join(" · ") === "图表 · 六维排雷 · 量化因子 · 回测 · 全池扫描", "B1 chart sub-bar: " + tabs.join(" · "));
+    const tabsFolded = await p.$$eval("#centerTabs .c-tab", (els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()));
+    ok(tabsFolded.join(" · ") === "图表 · 六维排雷", "B1 chart sub-bar defaults to clean folded view: " + tabsFolded.join(" · "));
+    await p.click("#gcLabToggle");
+    const tabsOpen = await p.$$eval("#centerTabs .c-tab", (els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()));
+    ok(tabsOpen.join(" · ") === "图表 · 六维排雷 · 量化因子 · 回测 · 全池扫描", "B1 clicking #gcLabToggle reveals lab tabs: " + tabsOpen.join(" · "));
+    await p.click("#gcLabToggle");
     await p.waitForFunction(() => /冻品库存/.test(document.getElementById("rUnifiedSwingPlanBox").textContent), null, { timeout: 12000 }).catch(() => {});
     const why = await p.innerText("#rUnifiedSwingPlanBox .gc-sig-why");
     const kill = await p.innerText("#rUnifiedSwingPlanBox .gc-sig-kill");
@@ -347,7 +351,8 @@ const minFont = (page, sel) =>
     await view(p, "viewChart");
     await p.waitForTimeout(500);
     const tabs = await p.$$eval("#centerTabs .c-tab", (els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()));
-    ok(tabs.indexOf("六维排雷") === 1 && (await overflow(p)) <= 0, "E4 phone: 六维排雷 sits in the chart sub-bar: " + tabs.join(" · "));
+    const labVisible = await p.$eval("#gcLabToggle", (e) => e.getClientRects().length > 0);
+    ok(tabs.join(" · ") === "图表 · 六维排雷" && labVisible && (await overflow(p)) <= 0, "E4 phone: clean folded chart sub-bar with #gcLabToggle and zero overflow: " + tabs.join(" · "));
     await checkVerdicts(p, ok, view);
     await ctx.close();
   }
