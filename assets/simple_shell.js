@@ -655,6 +655,17 @@
         tabs.appendChild(t);
       });
     });
+    if (!$("gcLabToggle")) {
+      var labBtn = el("button", { type: "button", id: "gcLabToggle", class: "ctrl-btn gc-lab-toggle", "data-dest": "chart", "aria-expanded": "false", title: "展开或收起小样本实验室（量化因子 · 回测 · 全池扫描，未过跨牛熊门禁，不作实盘依据）" }, "实验室 ▾");
+      labBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var on = !html.classList.contains("gc-lab-open");
+        setClass(html, "gc-lab-open", on);
+        labBtn.setAttribute("aria-expanded", on ? "true" : "false");
+        labBtn.textContent = on ? "收起实验室 ▴" : "实验室 ▾";
+      });
+      tabs.appendChild(labBtn);
+    }
     if (!nav) nav = el("nav", { id: "gcDest", class: "gc-dest", "aria-label": "三个去处" });
     DESTINATIONS.forEach(function (d) {
       var b = el("button", { type: "button", class: "gc-dest-btn", "data-dest": d.key }, d.label);
