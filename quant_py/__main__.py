@@ -1,14 +1,16 @@
-"""python3 -m quant_py [stops|fees|bakeoff|factors|teach [1-5]|all]    （默认 all）"""
+"""python3 -m quant_py [stops|fees|bakeoff|factors|audit|fetch|teach [1-5]|all] [--snap PATH]"""
 from __future__ import annotations
 
 import sys
 
+from . import corpus as C
 from . import engine as E
 from . import teach
 
 LABEL = {"kernel": "现行（MA20 下方约 2.2 倍波幅，不低于成本 −7%）", "no_cost_floor": "去掉成本 −7% 下限", "wide": "MA20 下方 3.5 倍波幅（8%~14%）",
          "pct5": "买入价 −5%", "pct7": "买入价 −7%", "pct10": "买入价 −10%", "pct15": "买入价 −15%", "none": "不设止损（仅对照）"}
 RULE = {"blind": "修之前：进买入区就买", "fixed": "修之后：缩量阳线 + 满 50 根 + 大盘不逆风", "pullback": "放量突破后的缩量回踩（研究用）"}
+REGIME = {"bull": "上行段（近60日指数 ≥+8%）", "sideways": "震荡段（近60日指数 -8%~+8%）", "bear": "下行回撤段（近60日指数 ≤-8%）"}
 
 
 def line(s: dict) -> str:
@@ -52,7 +54,7 @@ def fees(snap):
             print("  本金 %6d %s：期末 %+.2f%% | 最大回撤 %.2f%% | 费用 %.0f 元（本金的 %.2f%%）| %d 笔 | 只买得起一手 %d 次 | 一手都买不起 %d 次" % (
                 cap, "免五" if waive else "普通", p["ret_pct"], p["max_dd_pct"], p["fees"], p["fee_pct_of_capital"], p["summary"]["n"], p["one_lot"], p["unaffordable"]))
     b = E.benchmarks(snap)
-    print("  同期对照（%s ~ %s）：指数 %+.2f%%；60 只等权买入不动 %+.2f%%" % (b["from"], b["to"], b["index_pct"], b["equal_hold_pct"]))
+    print("  同期对照（%s ~ %s）：指数 %+.2f%%；%d 只等权买入不动 %+.2f%%" % (b["from"], b["to"], b["index_pct"], len(snap["stocks"]), b["equal_hold_pct"]))
 
 
 def bakeoff(snap):
@@ -71,12 +73,54 @@ def factors(snap):
             print("  %-9s %s | %3d 天 | IC %+.4f | ICIR %s | 五层 %s | 单调性 %+.2f" % (name, "样本内" if part == "is" else "样本外", r["dates"], r["ic"], r["icir"], r["quintiles_pct"], r["monotonic"]))
 
 
+def audit(snap):
+    a = C.audit(snap)
+    g = a["gates"]
+    print("\n== 跨牛熊全市场三道门禁核验（通过前严禁修改网页内核参数）==")
+    print("  样本范围：%s ~ %s（%d 天）| 标的 %d 只（中途退市或提前停牌 %d 只）| 指数最深回撤 %+.2f%%" % (
+        a["from"], a["to"], a["span_days"], a["stocks"], a["delisted_or_halted_early"], a["max_index_dd_pct"]))
+    print("  总体表现：%s" % line(a["summary"]))
+    print("  门禁 ① 满 150 笔已平仓 + 跨 12 个月 + 含 ≥10%% 指数回撤段：%s（当前 %d 笔 / %d 天 / 回撤 %.2f%%）" % (
+        "通过" if g["sample_and_bear_span"] else "未过", a["summary"]["n"], a["span_days"], a["max_index_dd_pct"]))
+    print("  门禁 ② 按股票整块重抽 90%% 置信区间下沿 > 0：%s（区间 %+.2f%% ~ %+.2f%%）" % (
+        "通过" if g["cluster_ci90_above_zero"] else "未过", *a["ci90"]))
+    print("  门禁 ③ 拿掉头号贡献股（%s）后平均每笔仍 > 0：%s（剔除后 %+.2f%%）" % (
+        a["top_stock"] or "--", "通过" if g["outlier_free_positive"] else "未过", a["mean_without_top"]))
+    for k in ("bull", "sideways", "bear"):
+        print("  %-26s %s" % (REGIME[k], line(a["regimes"][k])))
+    print("  最终裁决：%s" % ("PASS · 三道门禁全过，允许登记候选改动" if a["verdict"] == "PASS" else "HOLD · 证据不足，网页端维持现行风控参数不动"))
+
+
+def _pop_opt(args: list[str], flag: str, default=None):
+    if flag not in args:
+        return default
+    i = args.index(flag)
+    val = args[i + 1] if i + 1 < len(args) else default
+    del args[i : i + 2]
+    return val
+
+
 def main(argv):
-    cmd = argv[0] if argv else "all"
-    snap = E.load()
+    args = list(argv)
+    snap_path = _pop_opt(args, "--snap")
+    cmd = args[0] if args else "all"
+    if cmd == "fetch":
+        csv_dir = _pop_opt(args[1:], "--csv-dir")
+        rest = args[1:]
+        csv_dir = _pop_opt(rest, "--csv-dir", csv_dir)
+        out = _pop_opt(rest, "--out", str(C.DEFAULT_OUT))
+        start = _pop_opt(rest, "--start", "2018-01-01")
+        end = _pop_opt(rest, "--end", None)
+        lim = _pop_opt(rest, "--limit", None)
+        p = C.import_csv_dir(csv_dir, out) if csv_dir else C.fetch_baostock(start=start, end=end, out_path=out, limit=int(lim) if lim else None)
+        snap = E.load(str(p))
+        print("已生成本地快照：%s（%d 只标的，%s ~ %s）" % (p, len(snap["stocks"]), snap["sse"][0][0], snap["sse"][-1][0]))
+        audit(snap)
+        return 0
+    snap = E.load(snap_path)
     if cmd == "teach":
-        return teach.run(snap, argv[1] if len(argv) > 1 else None)
-    todo = {"stops": [stops], "fees": [fees], "bakeoff": [bakeoff], "factors": [factors], "all": [bakeoff, stops, fees, factors]}.get(cmd)
+        return teach.run(snap, args[1] if len(args) > 1 else None)
+    todo = {"stops": [stops], "fees": [fees], "bakeoff": [bakeoff], "factors": [factors], "audit": [audit], "all": [bakeoff, stops, fees, factors, audit]}.get(cmd)
     if todo is None:
         print(__doc__)
         return 2

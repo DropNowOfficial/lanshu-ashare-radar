@@ -9,6 +9,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 from quant_py import engine as E  # noqa: E402
+from quant_py import corpus as C  # noqa: E402
 from quant_py import teach  # noqa: E402
 
 SNAP = E.load()
@@ -140,10 +141,40 @@ class House(unittest.TestCase):
         self.assertEqual(len(teach.LESSONS), 5)
         self.assertGreaterEqual(len(teach.GLOSSARY), 12)
         files = glob.glob(os.path.join(ROOT, "quant_py", "**", "*.py"), recursive=True)
-        self.assertLess(sum(len(Path(f).read_text(encoding="utf-8").splitlines()) for f in files), 950)
+        self.assertLess(sum(len(Path(f).read_text(encoding="utf-8").splitlines()) for f in files), 1250)
         names = [n.lower() for _, _, fs in os.walk(os.path.join(ROOT, "quant_py")) for n in fs]
         self.assertFalse([n for n in names if n.startswith("readme")])
         self.assertIn("guide.md", names)
+
+
+class CorpusAndAudit(unittest.TestCase):
+    def test_builtin_snapshot_is_held_by_three_gates(self):
+        a = C.audit(SNAP)
+        self.assertEqual(a["verdict"], "HOLD")
+        self.assertFalse(a["gates"]["sample_and_bear_span"])
+        self.assertEqual(a["summary"]["n"], E.summarize(E.run_all(SNAP, "fixed", "kernel"))["n"])
+
+    def test_csv_import_tags_via_js_kernel_and_keeps_delisted(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td) / "csv"
+            folder.mkdir()
+            def write_csv(fp, rows):
+                lines = ["date,open,high,low,close,volume"] + [f"{r[0]},{r[1]},{r[2]},{r[3]},{r[4]},{r[5]}" for r in rows]
+                fp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            write_csv(folder / "sh000001.csv", SNAP["sse"])
+            sample_codes = sorted(SNAP["stocks"])[:3]
+            for c in sample_codes:
+                write_csv(folder / f"{c}_{SNAP['stocks'][c]['name']}.csv", SNAP["stocks"][c]["bars"])
+            delist_bars = SNAP["stocks"][sample_codes[0]]["bars"][:-20]
+            write_csv(folder / "609999_退市样本.csv", delist_bars)
+            out = Path(td) / "out.json"
+            C.import_csv_dir(folder, out)
+            reloaded = E.load(str(out))
+            for c in sample_codes:
+                self.assertEqual(reloaded["stocks"][c]["signals"], SNAP["stocks"][c]["signals"])
+                self.assertEqual(reloaded["stocks"][c]["replay"], SNAP["stocks"][c]["replay"])
+            self.assertTrue(reloaded["stocks"]["609999"]["delisted"])
 
 
 if __name__ == "__main__":
