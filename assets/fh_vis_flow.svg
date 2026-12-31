@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 504" width="896" height="504" role="img" aria-label="观潮四步看股直觉导图">
+  <rect width="896" height="504" fill="#f7f3eb"/>
+  <rect x="24" y="24" width="848" height="456" rx="20" fill="#fffdf8" stroke="#e4dccb" stroke-width="2"/>
+  <text x="56" y="78" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="28" font-weight="700" fill="#1e2a35">观潮四步看股直觉导图</text>
+  <text x="56" y="110" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="16" fill="#64707c">每天下午三点半收盘看一眼 · 盘中不用盯手机</text>
+  <line x1="56" y1="134" x2="840" y2="134" stroke="#eae2d2" stroke-width="1.5"/>
+  <g transform="translate(56,170)">
+    <rect width="176" height="230" rx="16" fill="#eef5f0" stroke="#9fc7b0" stroke-width="2"/>
+    <circle cx="44" cy="44" r="20" fill="#2f7d5a"/>
+    <text x="44" y="51" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#fff">1</text>
+    <text x="20" y="102" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1e2a35">今天管不管</text>
+    <text x="20" y="136" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#465461">先看红黄绿灯</text>
+    <text x="20" y="162" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#465461">再看总仓位上限</text>
+    <text x="20" y="198" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#2f7d5a">30 秒定调</text>
+  </g>
+  <path d="M238 285 L258 285" stroke="#b9ad97" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="258,279 268,285 258,291" fill="#b9ad97"/>
+  <g transform="translate(274,170)">
+    <rect width="176" height="230" rx="16" fill="#fdf6e7" stroke="#e2c88b" stroke-width="2"/>
+    <circle cx="44" cy="44" r="20" fill="#b87a14"/>
+    <text x="44" y="51" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#fff">2</text>
+    <text x="20" y="102" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1e2a35">手里安不安全</text>
+    <text x="20" y="136" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#465461">按红黄绿紧急度</text>
+    <text x="20" y="162" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#465461">只核对收盘底线</text>
+    <text x="20" y="198" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#b87a14">不破安心拿着</text>
+  </g>
+  <path d="M456 285 L476 285" stroke="#b9ad97" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="476,279 486,285 476,291" fill="#b9ad97"/>
+  <g transform="translate(492,170)">
+    <rect width="176" height="230" rx="16" fill="#fbeeee" stroke="#dfb0ab" stroke-width="2"/>
+    <circle cx="44" cy="44" r="20" fill="#b03a2e"/>
+    <text x="44" y="51" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#fff">3</text>
+    <text x="20" y="102" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1e2a35">买前有没有雷</text>
+    <text x="20" y="136" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#465461">亏损立案与泡沫</text>
+    <text x="20" y="162" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#465461">大额股份上市流通</text>
+    <text x="20" y="198" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#b03a2e">一票否决避坑</text>
+  </g>
+  <path d="M674 285 L694 285" stroke="#b9ad97" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="694,279 704,285 694,291" fill="#b9ad97"/>
+  <g transform="translate(710,170)">
+    <rect width="130" height="230" rx="16" fill="#eef2f6" stroke="#b4c3d3" stroke-width="2"/>
+    <circle cx="40" cy="44" r="20" fill="#3a5a78"/>
+    <text x="40" y="51" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#fff">4</text>
+    <text x="16" y="102" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#1e2a35">研究附录</text>
+    <text x="16" y="136" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="14" fill="#465461">默认收起折叠</text>
+    <text x="16" y="162" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="14" fill="#465461">需要时再展开</text>
+    <text x="16" y="198" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#3a5a78">不打扰日常</text>
+  </g>
+  <text x="56" y="446" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="14" fill="#64707c">防守底线：单只买进上限不超一成半 · 单次真退场最多伤总本金 2% · 卖出后冷静 10 个交易日</text>
+</svg>

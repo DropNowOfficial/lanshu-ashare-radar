@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 504" width="896" height="504" role="img" aria-label="买前三问排雷与双轨慢攒分流图">
+  <rect width="896" height="504" fill="#f7f3eb"/>
+  <rect x="24" y="24" width="848" height="456" rx="20" fill="#fffdf8" stroke="#e4dccb" stroke-width="2"/>
+  <text x="56" y="78" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="28" font-weight="700" fill="#1e2a35">买前三问排雷与双轨分流</text>
+  <text x="56" y="110" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="16" fill="#64707c">先查干净再谈买点 · 三道关卡有一项不过关直接绕道</text>
+  <line x1="56" y1="134" x2="840" y2="134" stroke="#eae2d2" stroke-width="1.5"/>
+  <g transform="translate(56,164)">
+    <rect width="242" height="148" rx="14" fill="#fbeeee" stroke="#dfb0ab" stroke-width="2"/>
+    <text x="20" y="38" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="700" fill="#b03a2e">第一问 · 主业与监管</text>
+    <text x="20" y="72" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#3a4652">是否亏损、戴帽 ST</text>
+    <text x="20" y="100" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#3a4652">或处于立案处罚调查</text>
+    <text x="20" y="130" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#b03a2e">踩中即一票否决</text>
+  </g>
+  <g transform="translate(327,164)">
+    <rect width="242" height="148" rx="14" fill="#fdf6e7" stroke="#e2c88b" stroke-width="2"/>
+    <text x="20" y="38" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="700" fill="#9c670d">第二问 · 涨幅与泡沫</text>
+    <text x="20" y="72" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#3a4652">是否两月翻倍退潮</text>
+    <text x="20" y="100" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#3a4652">或估值极高高位乖离</text>
+    <text x="20" y="130" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#9c670d">严禁追高接最后一棒</text>
+  </g>
+  <g transform="translate(598,164)">
+    <rect width="242" height="148" rx="14" fill="#eef2f6" stroke="#b4c3d3" stroke-width="2"/>
+    <text x="20" y="38" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="700" fill="#3a5a78">第三问 · 解禁与减持</text>
+    <text x="20" y="72" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#3a4652">近期有无大额解禁减持</text>
+    <text x="20" y="100" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="15" fill="#3a4652">或股份上市流通公告</text>
+    <text x="20" y="130" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#3a5a78">有额外抛压先避开</text>
+  </g>
+  <g transform="translate(56,348)">
+    <rect width="376" height="96" rx="14" fill="#eef5f0" stroke="#9fc7b0" stroke-width="2"/>
+    <text x="22" y="38" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="700" fill="#2f7d5a">通道一 · 弱市慢攒稳健股</text>
+    <text x="22" y="68" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="14" fill="#3a4652">赚钱稳、分红实、价格不贵 · 分两三周小步慢攒</text>
+  </g>
+  <g transform="translate(464,348)">
+    <rect width="376" height="96" rx="14" fill="#f3f5f8" stroke="#c0cbd6" stroke-width="2"/>
+    <text x="22" y="38" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="700" fill="#3a5a78">通道二 · 顺势波段候选股</text>
+    <text x="22" y="68" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="14" fill="#3a4652">已过三问排雷 · 等大盘绿灯走稳再分批参与</text>
+  </g>
+</svg>
