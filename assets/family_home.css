@@ -50,12 +50,17 @@ html, body {
 }
 .fh-root {
   width: 100%;
-  max-width: 780px;
+  max-width: 820px;
   margin: 0 auto;
   padding: 20px 16px 56px;
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+.fh-step-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 .fh-top {
   display: flex;
@@ -83,6 +88,16 @@ html, body {
   align-items: center;
   gap: 8px;
 }
+.fh-mind-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 680px) {
+  .fh-mind-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .fh-btn, .fh-select, .fh-input {
   min-height: 46px;
   padding: 8px 14px;
@@ -97,6 +112,11 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+.fh-step-chip {
+  background: var(--fh-well);
+  font-size: 15px;
+  text-align: center;
 }
 .fh-btn--primary {
   background: var(--fh-ink);
@@ -181,6 +201,48 @@ html, body {
 .fh-card-hd h2 {
   margin: 0;
 }
+.fh-ballast {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--fh-well);
+  font-size: 15px;
+  color: var(--fh-ink);
+}
+.fh-check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+.fh-check-input {
+  flex: 1 1 220px;
+  cursor: text;
+  justify-content: flex-start;
+}
+.fh-check-result {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--fh-well);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fh-q-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fh-q-item {
+  background: var(--fh-card);
+  border: 1px solid var(--fh-line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .fh-brief-lines {
   margin: 0;
   padding: 16px;
@@ -256,10 +318,48 @@ html, body {
   flex-direction: column;
   gap: 12px;
 }
+.fh-station-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 680px) {
+  .fh-station-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.fh-station-btn {
+  background: var(--fh-well);
+  font-size: 15px;
+  text-align: center;
+}
+.fh-appendix-actions {
+  margin: 0;
+}
 .fh-appendix-frame {
   width: 100%;
   height: 760px;
   border: 1px solid var(--fh-line);
   border-radius: 14px;
   background: var(--fh-bg);
+}
+
+.fh-vis-wrap {
+  margin: 0;
+  padding: 0;
+}
+.fh-vis-wrap--inner {
+  margin: 0 0 12px;
+}
+.fh-illust {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border-radius: 16px;
+  border: 1px solid var(--fh-line);
+  background: #f7f5f0;
+}
+[data-theme="dark"] .fh-illust {
+  opacity: 0.92;
 }

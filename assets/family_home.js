@@ -1,5 +1,5 @@
-/* 观潮 · 免盯盘家庭默认首屏渲染器
- * 只展示边缘内核 /api/family-brief 算好的唯一结论，前端绝不重算任何价位或止损线；
+/* 观潮 · 免盯盘家庭四步决策网渲染器
+ * 只展示边缘内核 /api/family-brief 与 /api/family-check 算好的唯一结论，前端绝不重算价位或止损线；
  * 重型量化终端与回测模块只有在用户主动展开 #gcResearchAppendix 时才按需懒加载。 */
 (function (root) {
   "use strict";
@@ -16,6 +16,7 @@
   var PIN_KEY = "guanchao_family_pin_session";
   var THEME_KEY = "guanchao_theme_v1";
   var FONT_KEY = "guanchao_family_large_v1";
+  var activeAppendixView = "";
 
   function $(id) {
     return doc.getElementById(id);
@@ -146,13 +147,29 @@
     var pinBar = $("fhPinBar");
     if (pinBar) pinBar.hidden = !Boolean(data && data.vaultLocked);
 
+    var ballast = $("fhBallastBar");
+    if (ballast) {
+      var bl = b.ballast || {};
+      var tc = Number.isFinite(Number(bl.targetCheng)) ? Number(bl.targetCheng) : 3;
+      var sc = Number.isFinite(Number(bl.safeCashCheng)) ? Number(bl.safeCashCheng) : Math.max(0, 10 - tc);
+      var heldArr = Array.isArray(b.holdings) ? b.holdings : [];
+      var redCnt = heldArr.filter(function (x) { return x && x.light === "RED"; }).length;
+      var heldSummary = heldArr.length ? "当前持仓 " + heldArr.length + " 只（红灯 " + redCnt + " 只） · " : "";
+      ballast.textContent = stripLatin(
+        heldSummary + "建议股票上限 " + tc + " 成 · 稳健理财与国债逆回购压舱石至少 " + sc + " 成 · 单只买进上限一成半 · 单次真退场伤总本金不超过 2% · 卖出后 10 个交易日冷静期"
+      );
+    }
+
     renderCardList(
       $("fhHoldingsList"),
       b.holdings,
       data && data.vaultLocked ? "输入上方金库口令后即可显示家庭持仓退场线。" : "当前账本空仓休息中，没有需要操心的持仓。",
       true
     );
-    renderCardList($("fhSteadyList"), b.steadyCandidates, "当前暂无符合低估值慢攒或绿灯买点的备选股票。", false);
+    var slowList = Array.isArray(b.slowAccumulateCandidates) ? b.slowAccumulateCandidates : (Array.isArray(b.steadyCandidates) ? b.steadyCandidates : []);
+    var trendList = Array.isArray(b.trendSwingCandidates) ? b.trendSwingCandidates : [];
+    renderCardList($("fhSteadyList"), slowList, "当前暂无符合低估值高分红弱市慢攒条件的备选股票。", false);
+    renderCardList($("fhTrendList"), trendList, "当前暂无需要出手的顺势波段候选股，安心等待大盘转绿。", false);
     renderCardList($("fhBlacklist"), b.blacklist, "当前关注名单内暂无触发一票否决红线的雷股。", false);
   }
 
@@ -177,9 +194,14 @@
     });
   }
 
+  function activeAccount() {
+    var sel = $("fhAcctSelect");
+    return (sel && sel.value) || getStore(ACCT_KEY) || "lanshu-master";
+  }
+
   function loadBrief() {
     var sel = $("fhAcctSelect");
-    var acct = (sel && sel.value) || getStore(ACCT_KEY) || "lanshu-master";
+    var acct = activeAccount();
     var headers = { Accept: "application/json" };
     var pin = getPin();
     if (pin) headers["X-GuanChao-Pin"] = pin;
@@ -205,6 +227,88 @@
       .catch(function () {
         renderOfflineFallback();
       });
+  }
+
+  function renderCheckResult(chk, errText) {
+    var box = $("fhCheckResult");
+    if (!box) return;
+    box.hidden = false;
+    if (errText || !chk) {
+      box.innerHTML = '<p class="fh-item-reason">' + esc(stripLatin(errText || "暂时未能完成核验，请稍后重试。")) + "</p>";
+      return;
+    }
+    var name = stripLatin(chk.name || "") || "标的";
+    var code = String(chk.code || "").replace(/[^0-9]/g, "");
+    var stopTxt = chk.hardStopText && chk.hardStopText !== "--" ? " · 参考收盘保护线 " + stripLatin(chk.hardStopText) + " 元" : "";
+    var railTxt = chk.railLabel ? " · " + stripLatin(chk.railLabel) : "";
+    var qs = Array.isArray(chk.questions) ? chk.questions : [];
+    var qHtml = qs
+      .map(function (q) {
+        var qPill = q.pass ? "fh-pill fh-pill--green" : "fh-pill fh-pill--red";
+        return (
+          '<div class="fh-q-item">' +
+          '<div class="fh-item-hd"><strong>' + esc(stripLatin(q.title || "")) + '</strong><span class="' + qPill + '">' + esc(stripLatin(q.verdict || "")) + "</span></div>" +
+          '<p class="fh-item-meta">' + esc(stripLatin(q.detail || "")) + "</p>" +
+          "</div>"
+        );
+      })
+      .join("");
+    box.innerHTML =
+      '<div class="fh-item-hd"><span class="fh-item-name">' + esc(name + (code ? "（代码 " + code + "）" : "")) + '</span><span class="' + pillClass(chk.light) + '">' + esc(lightLabel(chk.light, chk.actionWord)) + "</span></div>" +
+      '<p class="fh-item-reason">' + esc(stripLatin((chk.plainReason || "") + railTxt + stopTxt)) + "</p>" +
+      '<div class="fh-q-list">' + qHtml + "</div>";
+  }
+
+  function runThreeQuestionCheck() {
+    var inp = $("fhCheckInput");
+    var q = inp ? String(inp.value || "").trim() : "";
+    if (!q) {
+      renderCheckResult(null, "请先输入六位股票代码或股票中文简称。");
+      return;
+    }
+    renderCheckResult(null, "正在为您核查账目监管、估值泡沫与限售解禁公告…");
+    var headers = { Accept: "application/json" };
+    var pin = getPin();
+    if (pin) headers["X-GuanChao-Pin"] = pin;
+    fetch("/api/family-check?q=" + encodeURIComponent(q) + "&account=" + encodeURIComponent(activeAccount()), { headers: headers })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j || !j.ok || !j.check) {
+          renderCheckResult(null, (j && j.message) || "未查到该股票，请核对六位代码或准确简称。");
+          return;
+        }
+        renderCheckResult(j.check, "");
+      })
+      .catch(function () {
+        renderCheckResult(null, "网络暂时未连上云端安检接口，也可点开下方研究员附录查看离线排雷档案。");
+      });
+  }
+
+  function appendixUrl(viewId) {
+    return "/index.html?appendix=1" + (viewId ? "&view=" + encodeURIComponent(viewId) : "");
+  }
+
+  function ensureAppendixFrame(viewId) {
+    if (viewId) activeAppendixView = viewId;
+    var targetSrc = appendixUrl(activeAppendixView);
+    var fullLink = $("fhFullAppendixLink");
+    if (fullLink) fullLink.href = targetSrc;
+    var mount = $("gcAppendixMount");
+    if (!mount) return;
+    var existing = $("gcAppendixFrame");
+    if (existing) {
+      if (viewId && existing.getAttribute("src") !== targetSrc) existing.src = targetSrc;
+      return;
+    }
+    mount.__loaded = true;
+    var frame = doc.createElement("iframe");
+    frame.className = "fh-appendix-frame";
+    frame.id = "gcAppendixFrame";
+    frame.title = "观潮研究员底层数据与回测附录";
+    frame.src = targetSrc;
+    mount.appendChild(frame);
   }
 
   function bindEvents() {
@@ -241,6 +345,27 @@
       });
     }
 
+    var nav = $("fhMindNav");
+    if (nav) {
+      nav.addEventListener("click", function (e) {
+        var t = e.target && e.target.closest ? e.target.closest("button") : null;
+        if (!t) return;
+        var sid = t.getAttribute("data-scroll-to");
+        if (sid && $(sid) && $(sid).scrollIntoView) {
+          $(sid).scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
+        if (t.getAttribute("data-open-appendix")) {
+          var det = $("gcResearchAppendix");
+          if (det) {
+            det.open = true;
+            ensureAppendixFrame("");
+            if (det.scrollIntoView) det.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }
+      });
+    }
+
     var pinBtn = $("fhPinSubmit");
     if (pinBtn) {
       pinBtn.addEventListener("click", function () {
@@ -248,6 +373,18 @@
         if (inp && inp.value.trim()) {
           setPin(inp.value.trim());
           loadBrief();
+        }
+      });
+    }
+
+    var checkBtn = $("fhCheckBtn");
+    if (checkBtn) checkBtn.addEventListener("click", runThreeQuestionCheck);
+    var checkInp = $("fhCheckInput");
+    if (checkInp) {
+      checkInp.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          runThreeQuestionCheck();
         }
       });
     }
@@ -283,20 +420,23 @@
       });
     }
 
-    // 研究员附录：仅在用户点击展开时才首次按需懒加载重型终端，首屏零开销
     var appDetails = $("gcResearchAppendix");
     if (appDetails) {
       appDetails.addEventListener("toggle", function () {
         if (!appDetails.open) return;
-        var mount = $("gcAppendixMount");
-        if (!mount || mount.__loaded) return;
-        mount.__loaded = true;
-        var frame = doc.createElement("iframe");
-        frame.className = "fh-appendix-frame";
-        frame.id = "gcAppendixFrame";
-        frame.title = "观潮研究员底层数据与回测附录";
-        frame.src = "/index.html?appendix=1";
-        mount.appendChild(frame);
+        ensureAppendixFrame("");
+      });
+    }
+
+    var stationGrid = $("fhStationGrid");
+    if (stationGrid) {
+      stationGrid.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest("[data-app-view]") : null;
+        if (!btn) return;
+        var viewId = btn.getAttribute("data-app-view") || "";
+        var det = $("gcResearchAppendix");
+        if (det && !det.open) det.open = true;
+        ensureAppendixFrame(viewId);
       });
     }
   }

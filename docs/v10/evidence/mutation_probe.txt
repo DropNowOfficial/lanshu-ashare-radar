@@ -1,6 +1,3 @@
-防空真探针（node scripts/mutation_probe.js --report）
-每行：结果 · 负责拦截的套件 · 被改坏的规则
-
 KILLED    unit_auction_desk.js                     09:20 之后不可撤单
 KILLED    unit_auction_desk.js                     撤单陷阱：未匹配买量要掉一半以上
 KILLED    unit_auction_desk.js                     尾盘砸盘 / 抢筹的偏离阈值
