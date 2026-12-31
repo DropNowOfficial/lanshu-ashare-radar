@@ -13,6 +13,7 @@ const ROOT = path.resolve(__dirname, "..");
 require(path.join(ROOT, "assets/symbol_resolver.js"));
 require(path.join(ROOT, "assets/swing_quant_engine.js"));
 const K = require(path.join(ROOT, "assets/decision_kernel.js"));
+require(path.join(ROOT, "assets/family_kernel_ext.js"));
 require(path.join(ROOT, "assets/plan_cadence.js"));
 const V10 = require(path.join(ROOT, "assets/v10_controller.js"));
 const { synthBars } = require("./helpers/synth_bars.js");
@@ -59,6 +60,11 @@ function stripHtmlVisibleText(html) {
     ok(totalHtmlJs <= 45 * 1024, "first-screen synchronous HTML+JS <= 45KB (got " + totalHtmlJs + " bytes)");
     ok(totalAll <= 45 * 1024, "first-screen HTML+JS+CSS combined <= 45KB (got " + totalAll + " bytes)");
     ok(/<details\b[^>]*id="gcResearchAppendix"(?![^>]*\bopen\b)/.test(famHtml), "Researcher Appendix <details> is collapsed by default");
+    for (const stepId of ["fhMindNav", "fhStep1", "fhStep2", "fhStep3", "fhBallastBar", "fhCheckInput", "fhCheckBtn", "fhSteadyList", "fhTrendList", "fhBlacklist", "fhStationGrid"]) {
+      ok(new RegExp('id="' + stepId + '"').test(famHtml), "4-step mind-map DOM contains #" + stepId);
+    }
+    const stationCount = (famHtml.match(/data-app-view="view[A-Za-z0-9]+"/g) || []).length;
+    ok(stationCount === 6, "Researcher Appendix categorizes legacy modules into 6 sorted research stations (got " + stationCount + ")");
 
     const vis = stripHtmlVisibleText(famHtml);
     ok(!/\b(MA\d+|ATR\d*|SOX|VWAP|PE|PB|RSI\d*|MACD|KDJ|CYQ|dipCheck|Rule\s*[AB]|ETF)\b/i.test(vis), "family.html visible text carries 0 English quant abbreviations: " + vis);
@@ -136,6 +142,17 @@ function stripHtmlVisibleText(html) {
     // 大额解禁 + 上游商品暴跌 + 无 688 权限硬拦截
     const unlockHit = core.familyDecide({ code: "601888", name: "解禁样本", bars: stockSteady, marketBars: mktBull, flags: { unlockFreeze: true }, pe: 22, nowMs: NOW_CLOSE });
     ok(unlockHit.mineVeto === true && unlockHit.light === "RED", "Large unlock window 100% vetoed");
+    const noticeUnlock3Q = core.familyThreeQuestions({
+      code: "002439",
+      name: "网安解禁样本",
+      bars: stockSteady,
+      marketBars: mktBull,
+      pe: 32,
+      notices: [{ time: "2026-12-15 18:00:00", title: "关于部分限售股份上市流通的提示性公告" }],
+      nowMs: NOW_CLOSE
+    });
+    ok(noticeUnlock3Q.mineVeto === true && noticeUnlock3Q.light === "RED" && noticeUnlock3Q.questions.length === 3 && noticeUnlock3Q.questions[2].pass === false, "familyThreeQuestions catches 股份上市流通 announcement as Question 3 RED veto");
+    ok(!/[A-Za-z]/.test(JSON.stringify(noticeUnlock3Q.questions.map((q) => q.title + q.verdict + q.detail))), "familyThreeQuestions output carries 0 English abbreviations");
     const commHit = core.familyDecide({ code: "002714", name: "养殖周期样本", bars: stockSteady, marketBars: mktBull, commodityCrash: true, pe: 15, nowMs: NOW_CLOSE });
     ok(commHit.mineVeto === true && commHit.light === "RED", "Upstream commodity crash 100% vetoed");
     const starHit = core.familyDecide({ code: "688018", name: "科创芯片样本", bars: stockSteady, marketBars: mktBull, starPermitted: false, pe: 35, nowMs: NOW_CLOSE });
@@ -263,6 +280,10 @@ function stripHtmlVisibleText(html) {
       const rBrief = await handler.fetch(new Request("https://edge.test/api/family-brief?account=family-elder"), mockEnv);
       const jBrief = await rBrief.json();
       ok(rBrief.status === 200 && jBrief.ok === true && jBrief.brief && jBrief.brief.lines.length <= 8 && !/[A-Za-z]/.test(jBrief.brief.text), "/api/family-brief answers 200 with <=8 zero-jargon lines");
+      await kvMap.set("eod:sh600036", JSON.stringify({ asOf: "2026-12-18T08:00:00Z", adj: "qfq", bars: stockSteady }));
+      const rChk = await handler.fetch(new Request("https://edge.test/api/family-check?q=600036&account=family-elder"), mockEnv);
+      const jChk = await rChk.json();
+      ok(rChk.status === 200 && jChk.ok === true && jChk.check && jChk.check.questions.length === 3, "/api/family-check answers 200 with 3 plain-Chinese questions");
     } finally {
       global.fetch = prevFetch;
     }

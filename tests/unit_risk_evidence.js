@@ -112,6 +112,8 @@ const everyVerdictHasEvidence = (a) => a.dims.every((d) => d.state === "UNVERIFI
   ok(dim(st, "regulatory").state === "FAIL" && dim(st, "regulatory").severity === "danger" && st.level === "DANGER", "ST in the name → regulatory FAIL(danger) → DANGER");
   const red = core.riskAudit({ code: "600001", name: "某公司", nowMs: NOW, quote: Q("sz000034"), notices: [{ time: "2026-12-05 19:00:00", title: "某公司：关于控股股东减持股份计划的预披露公告" }, { time: "2026-11-01 19:00:00", title: "某公司：关于收到中国证监会立案告知书的公告" }], catalysts: [] });
   ok(dim(red, "unlock").state === "FAIL" && dim(red, "unlock").evidence[0].text.indexOf("减持股份计划") >= 0, "a reduction plan announcement → unlock FAIL with the title");
+  const shareCirc = core.riskAudit({ code: "002439", name: "网安样本", nowMs: NOW, quote: Q("sz000034"), notices: [{ time: "2026-12-28 19:00:00", title: "关于部分限售股份上市流通的提示性公告" }], catalysts: [] });
+  ok(dim(shareCirc, "unlock").state === "FAIL" && dim(shareCirc, "unlock").evidence[0].text.indexOf("股份上市流通") >= 0, "股份上市流通 announcement → unlock FAIL");
   ok(dim(red, "regulatory").state === "FAIL" && dim(red, "regulatory").severity === "danger" && dim(red, "regulatory").evidence[0].text.indexOf("立案告知书") >= 0, "an investigation notice → regulatory FAIL(danger)");
   const done = core.riskAudit({ code: "600001", name: "某公司", nowMs: NOW, quote: Q("sz000034"), notices: [{ time: "2026-12-05 19:00:00", title: "某公司：关于股东减持计划实施完毕的公告" }], catalysts: [] });
   ok(dim(done, "unlock").state === "PASS", "'reduction completed' is not an overhang");

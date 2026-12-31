@@ -679,8 +679,13 @@
     if (brand && brand.nextSibling !== nav) bar.insertBefore(nav, brand ? brand.nextSibling : bar.firstChild);
     if (root.MutationObserver) new root.MutationObserver(syncDest).observe(tabs, { attributes: true, subtree: true, attributeFilter: ["class"] });
     syncDest();
-    // 首页是今晚简报
-    if (activeView() === "viewChart" && !/#\/(elder|chart)/.test(String(root.location && root.location.hash))) goView("viewBrief");
+    // 首页是今晚简报；若附录传入 ?view=view... 则直达对应归类研究工作站
+    var qView = "";
+    try { qView = new URLSearchParams(String((root.location && root.location.search) || "")).get("view") || ""; } catch (_e) {}
+    if (qView && /^view[A-Za-z0-9]+$/.test(qView)) {
+      if (qView === "viewQuantLab" || qView === "viewBacktest" || qView === "viewScreener") setClass(html, "gc-lab-open", true);
+      goView(qView);
+    } else if (activeView() === "viewChart" && !/#\/(elder|chart)/.test(String(root.location && root.location.hash))) goView("viewBrief");
   }
 
   /* ---- 顶栏：搜索入口 + 工具菜单 ---- */
