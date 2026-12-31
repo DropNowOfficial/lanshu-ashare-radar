@@ -3,7 +3,7 @@
 
 /* ---------- 全局搜索（两种布局都可用） ---------- */
 .gc-search-btn{
-  display:inline-flex;align-items:center;gap:6px;flex:0 1 186px;min-width:132px;height:26px;padding:0 8px;
+  display:inline-flex;align-items:center;gap:6px;flex:0 1 142px;min-width:86px;height:26px;padding:0 8px;
   border:1px solid var(--rule-strong);border-radius:6px;background:var(--panel-alt);color:var(--ink-3);
   font-size:12px;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden
 }
@@ -38,7 +38,7 @@
 
 .topbar .ctrl-btn.elder-toggle,.topbar #btnBackFamilyHome,.topbar #btnChooseVersion,html.gc-simple .gc-menu-btn{white-space:nowrap;flex-shrink:0;text-decoration:none}
 /* ---------- 简洁布局 ---------- */
-html.gc-simple .topbar{position:relative}
+html.gc-simple .topbar{position:relative;gap:4px}
 html.gc-simple .top-controls{
   display:none;position:absolute;top:calc(100% + 4px);right:8px;z-index:80;flex-direction:column;align-items:stretch;gap:6px;
   min-width:196px;padding:10px;background:var(--panel);border:1px solid var(--rule-strong);border-radius:8px;box-shadow:0 14px 36px rgba(0,0,0,.2)
@@ -54,7 +54,7 @@ html.gc-simple .rail-head .add-row{display:none}
 
 /* 三个去处 + 当前去处的分区条 */
 .gc-dest{display:flex;align-items:center;gap:2px;flex-shrink:0;margin:0 4px}
-.gc-dest-btn{height:30px;padding:0 14px;border:none;background:none;border-radius:15px;font-family:var(--font-sans);font-size:13.5px;font-weight:600;color:var(--ink-3);cursor:pointer;white-space:nowrap;transition:background .16s ease,color .16s ease}
+.gc-dest-btn{height:30px;padding:0 10px;border:none;background:none;border-radius:15px;font-family:var(--font-sans);font-size:13.5px;font-weight:600;color:var(--ink-3);cursor:pointer;white-space:nowrap;transition:background .16s ease,color .16s ease}
 .gc-dest-btn:hover{color:var(--ink);background:var(--hover)}
 .gc-dest-btn.active{color:var(--panel);background:var(--ink)}
 .gc-dest-btn:focus-visible{outline:2px solid var(--indigo);outline-offset:2px}
