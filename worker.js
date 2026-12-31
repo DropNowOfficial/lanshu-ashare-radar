@@ -2186,19 +2186,58 @@ if (path === "/elder" || path === "/elder/") {
 return Response.redirect(`${url.origin}/#/elder`, 302);
 }
 if (env && env.ASSETS && typeof env.ASSETS.fetch === "function") {
-if (path === "/" && !url.searchParams.has("appendix") && !url.searchParams.has("pro")) {
-let famResp = await env.ASSETS.fetch(new Request(new URL("/family.html", url.origin), request));
-if (famResp && famResp.status >= 300 && famResp.status < 400) {
-famResp = await env.ASSETS.fetch(new Request(new URL("/family", url.origin), request));
+const withNoStore = (resp, varyCookie) => {
+if (!resp) return resp;
+const h = new Headers(resp.headers);
+h.set("Cache-Control", "no-store");
+if (varyCookie) h.set("Vary", "Cookie");
+return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers: h });
+};
+const readModeCookie = () => {
+const raw = request.headers.get("Cookie") || "";
+const m = raw.match(/(?:^|;\s*)gc_mode=(pro|family)(?:;|$)/);
+return m ? m[1] : "";
+};
+const fetchHtmlPage = async (primaryPath, fallbackPath, varyCookie) => {
+let r = await env.ASSETS.fetch(new Request(new URL(primaryPath, url.origin), request));
+if (r && r.status >= 300 && r.status < 400 && fallbackPath) {
+r = await env.ASSETS.fetch(new Request(new URL(fallbackPath, url.origin), request));
 }
-if (famResp && famResp.status === 200) return famResp;
+return (r && r.status === 200) ? withNoStore(r, varyCookie) : null;
+};
+
+if (path === "/pro" || path === "/pro/" || path === "/index.html") {
+const proResp = await fetchHtmlPage("/index.html", "/", false);
+if (proResp) return proResp;
 }
-if (path === "/index.html") {
-let idxResp = await env.ASSETS.fetch(request);
-if (idxResp && idxResp.status >= 300 && idxResp.status < 400) {
-idxResp = await env.ASSETS.fetch(new Request(new URL("/", url.origin), request));
+if (path === "/family" || path === "/family/" || path === "/family.html") {
+const famResp = await fetchHtmlPage("/family.html", "/family", false);
+if (famResp) return famResp;
 }
-if (idxResp && idxResp.status === 200) return idxResp;
+if (path === "/") {
+if (url.searchParams.has("choose")) {
+const entryResp = await fetchHtmlPage("/entry.html", "/entry", true);
+if (entryResp) return entryResp;
+const famFallback = await fetchHtmlPage("/family.html", "/family", true);
+if (famFallback) return famFallback;
+} else if (url.searchParams.has("appendix") || url.searchParams.has("pro")) {
+const proResp = await fetchHtmlPage("/index.html", "/", true);
+if (proResp) return proResp;
+} else {
+const mode = readModeCookie();
+if (mode === "pro") {
+const proResp = await fetchHtmlPage("/index.html", "/", true);
+if (proResp) return proResp;
+} else if (mode === "family") {
+const famResp = await fetchHtmlPage("/family.html", "/family", true);
+if (famResp) return famResp;
+} else {
+const entryResp = await fetchHtmlPage("/entry.html", "/entry", true);
+if (entryResp) return entryResp;
+const famFallback = await fetchHtmlPage("/family.html", "/family", true);
+if (famFallback) return famFallback;
+}
+}
 }
 const assetResp = await env.ASSETS.fetch(request);
 if (assetResp.status !== 404) return assetResp;
