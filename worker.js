@@ -1249,7 +1249,7 @@ return jsonResponse(Object.assign({ ok: true }, identity, { adj: rec.adj, bars, 
 }
 }
 try {
-const fetched = await eodFetchDaily(sym = inst.symbol, 120);
+const fetched = await eodFetchDaily(inst.symbol, 120);
 const asOf = new Date(Date.now()).toISOString();
 const settled = eodSettledBars(fetched.bars, asOf);
 const pendingToday = settled.length < fetched.bars.length;
