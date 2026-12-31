@@ -2,9 +2,9 @@
 "use strict";
 /* 同源同步器：
  * 1. 默认模式（仓库提交与 CI `node scripts/sync_worker.js --check`）：在生成区写入零重复的 Node 同构加载桩，
- *    使 worker.js 与 _worker.js 字节完全一致且体积保持在 ~108KB；
+ *    使 worker.js 与 _worker.js 字节完全一致且体积保持在 ~112KB；
  * 2. 边缘打包模式（Cloudflare Pages 构建命令 `node scripts/sync_worker.js --bundle-edge`）：
- *    在无打包器的边缘构建容器内把全部共用模块整份内联进 worker.js 与 _worker.js，实现纯单文件边缘直出。 */
+ *    在无打包器的边缘构建容器内把全部共用模块整份内联进 worker.js 与 _worker.js，并剥离 CommonJS 分支以适配纯 ESM 边缘直出。 */
 const fs = require("fs");
 const path = require("path");
 
@@ -26,8 +26,14 @@ function extractCore(source, file) {
   return source.slice(begin + "/* @core:begin */".length, end).replace(/^\n+/, "").replace(/\s+$/, "");
 }
 
+function stripCjsForEsmEdge(code) {
+  return code
+    .replace(/require\(["']\.\/decision_kernel\.js["']\)/g, "root.GuanChaoKernel")
+    .replace(/typeof\s+module\s*===\s*["']object["']\s*&&\s*module\.exports/g, "false");
+}
+
 function renderEdgeBlock(mod) {
-  const source = fs.readFileSync(path.join(ROOT, mod.file), "utf8");
+  const source = stripCjsForEsmEdge(fs.readFileSync(path.join(ROOT, mod.file), "utf8"));
   if (mod.whole) {
     return (
       "/* @generated:" + mod.name + ":begin — 由 scripts/sync_worker.js 从 " + mod.file + " 整份生成，勿在此处手改 */\n" +
