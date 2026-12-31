@@ -711,7 +711,9 @@
       closePopovers();
       setClass(html, "gc-topctl-open", open);
     });
-    var elder = $("btnElderMode");
+    var backFam = $("btnBackFamilyHome"), chooseVer = $("btnChooseVersion"), elder = $("btnElderMode");
+    if (backFam) bar.insertBefore(backFam, mb);
+    if (chooseVer) bar.insertBefore(chooseVer, mb);
     if (elder) bar.insertBefore(elder, mb);
   }
 
