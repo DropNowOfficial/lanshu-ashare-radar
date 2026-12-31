@@ -10,6 +10,8 @@
       "/",
       "/elder",
       "/elder/",
+      "/family",
+      "/family/",
       "/api/*"
     ]
   },
