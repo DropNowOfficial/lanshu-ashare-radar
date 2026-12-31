@@ -8,6 +8,8 @@
     "binding": "ASSETS",
     "run_worker_first": [
       "/",
+      "/pro",
+      "/pro/",
       "/elder",
       "/elder/",
       "/family",

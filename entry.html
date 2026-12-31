@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>观潮 · 请选择使用版本（专业版 / 老年版）</title>
+<script>
+(function(){try{var h=location.hash||"";if(h==="#/elder"||h==="#/pro"){location.replace("/pro"+h);return;}if(!/[?&]choose=1(?:&|$)/.test(location.search)&&!/(?:^|;\s*)gc_mode=(?:pro|family)(?:;|$)/.test(document.cookie)){var s=localStorage.getItem("gc_mode");if(s==="pro"||s==="family"){document.cookie="gc_mode="+s+"; path=/; max-age=31536000; SameSite=Lax";location.replace(s==="pro"?"/pro":"/family");}}}catch(_e){}})();
+</script>
+<style>
+:root{--bg:#f5f3ee;--sf:#fff;--sf2:#faf8f4;--ink:#16191f;--mut:#525b68;--ln:#dcd7cc;--pa:#111827;--pc:#111827;--pi:#fff;--fa:#155e42;--fc:#155e42;--fi:#fff;--g:#15803d;--y:#b45309;--r:#b91c1c;--sh:0 10px 28px rgba(17,24,39,.07)}
+@media(prefers-color-scheme:dark){:root{--bg:#101318;--sf:#181d25;--sf2:#1e242e;--ink:#f3f5f8;--mut:#a4aebd;--ln:#2d3644;--pa:#e5e7eb;--pc:#f3f5f8;--pi:#101318;--fa:#34d399;--fc:#10b981;--fi:#07241a;--g:#4ade80;--y:#fbbf24;--r:#f87171;--sh:0 12px 32px rgba(0,0,0,.35)}}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:980px;margin:0 auto;padding:28px 18px 36px;min-height:100vh;display:flex;flex-direction:column;justify-content:center;gap:22px}
+.hd{text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.kicker{font-size:13px;font-weight:700;letter-spacing:.12em;color:var(--mut)}
+h1{margin:0;font-size:clamp(26px,4vw,36px);line-height:1.22}
+.sub{margin:0;font-size:16px;line-height:1.5;color:var(--mut)}
+.badge{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid var(--ln);background:var(--sf);font-size:14px;font-weight:600;color:var(--mut);transition:opacity .2s}
+.badge[data-state="hidden"]{opacity:0;pointer-events:none}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mut);flex:none}
+.badge[data-light="GREEN"]{color:var(--g);border-color:color-mix(in srgb,var(--g) 38%,var(--ln))}
+.badge[data-light="GREEN"] .dot{background:var(--g)}
+.badge[data-light="YELLOW"]{color:var(--y);border-color:color-mix(in srgb,var(--y) 38%,var(--ln))}
+.badge[data-light="YELLOW"] .dot{background:var(--y)}
+.badge[data-light="RED"]{color:var(--r);border-color:color-mix(in srgb,var(--r) 38%,var(--ln))}
+.badge[data-light="RED"] .dot{background:var(--r)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:stretch}
+@media(max-width:720px){.grid{grid-template-columns:1fr;gap:16px}.wrap{padding:20px 14px 28px;justify-content:flex-start}}
+.card{background:var(--sf);border:2px solid var(--ln);border-radius:20px;padding:24px 22px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--sh);transition:transform .14s,border-color .14s}
+.card:hover{transform:translateY(-2px)}
+.card--pro{border-top:5px solid var(--pa)}
+.card--fam{border-top:5px solid var(--fa);background:var(--sf2)}
+.card.is-saved{border-color:var(--pa)}
+.card--fam.is-saved{border-color:var(--fa)}
+.tag-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;font-size:13px;font-weight:700;background:color-mix(in srgb,var(--pa) 10%,transparent);color:var(--pa)}
+.card--fam .pill{background:color-mix(in srgb,var(--fa) 14%,transparent);color:var(--fa);font-size:14px}
+.saved-flag{font-size:12px;font-weight:700;color:var(--mut)}
+.card h2{margin:0;font-size:23px;line-height:1.25}
+.card--fam h2{font-size:26px}
+.desc{margin:0;font-size:15px;line-height:1.6;color:var(--mut)}
+.card--fam .desc{font-size:18px;line-height:1.65;color:var(--ink)}
+.pts{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.5}
+.card--fam .pts{font-size:17px;gap:10px}
+.pts li{padding-left:18px;position:relative}
+.pts li::before{content:"";position:absolute;left:0;top:.58em;width:7px;height:7px;border-radius:50%;background:var(--pa)}
+.card--fam .pts li::before{background:var(--fa);width:8px;height:8px}
+.cta{margin-top:auto;display:flex;align-items:center;justify-content:center;gap:8px;min-height:58px;padding:12px 18px;border-radius:14px;text-decoration:none;font-size:17px;font-weight:700;cursor:pointer;transition:opacity .12s}
+.cta:hover,.cta:focus-visible{opacity:.9;outline:3px solid color-mix(in srgb,var(--ink) 30%,transparent);outline-offset:2px}
+.cta--pro{background:var(--pc);color:var(--pi)}
+.cta--fam{background:var(--fc);color:var(--fi);min-height:62px;font-size:20px}
+.pref{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px 18px;background:var(--sf);border:1px solid var(--ln);border-radius:16px;padding:10px 18px}
+.pref-label{display:inline-flex;align-items:center;gap:10px;min-height:56px;cursor:pointer;font-size:16px;font-weight:600;user-select:none}
+.pref-label input{width:22px;height:22px;accent-color:var(--fa);cursor:pointer;margin:0}
+.clear-btn{min-height:44px;padding:6px 14px;border-radius:10px;border:1px solid var(--ln);background:transparent;color:var(--mut);font-size:14px;font-weight:600;cursor:pointer}
+.clear-btn:hover{color:var(--ink);border-color:var(--ink)}
+.foot{text-align:center;font-size:13px;color:var(--mut);line-height:1.5}
+.foot code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;padding:1px 5px;border-radius:4px;background:color-mix(in srgb,var(--ink) 7%,transparent)}
+</style>
+</head>
+<body>
+<main class="wrap" id="gcEntryPortal">
+  <header class="hd">
+    <span class="kicker">观潮 · A股波段雷达</span>
+    <h1>选择适合你的使用版本</h1>
+    <p class="sub">两个版本共用同一套实时行情与风控内核，进入后顶部随时可一键互切。</p>
+    <div class="badge" id="entryMarketBadge" data-light="" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="entryMarketText">正在同步当日市场红绿灯…</span>
+    </div>
+  </header>
+  <section class="grid" aria-label="版本选择">
+    <article class="card card--pro" id="cardPro">
+      <div class="tag-row"><span class="pill">专业投研 · 完整工作台</span><span class="saved-flag" id="flagPro" hidden>上次已选</span></div>
+      <h2>专业版</h2>
+      <p class="desc">A股波段雷达与量化工作台，适合盘中盯盘、深度复盘与策略验证。</p>
+      <ul class="pts">
+        <li>日线 / 分时买卖点图层、持仓与排雷独立分台</li>
+        <li>24 细分板块热力、拥挤度监控与 7×24 实时电报</li>
+        <li>双舱对账、量化因子实验室与历史回测沙盒</li>
+      </ul>
+      <a class="cta cta--pro" id="btnEnterPro" href="/pro" data-mode="pro">进入专业版 →</a>
+    </article>
+    <article class="card card--fam" id="cardFamily">
+      <div class="tag-row"><span class="pill">适老大字 · 零术语免盯盘</span><span class="saved-flag" id="flagFamily" hidden>上次已选</span></div>
+      <h2>老年版</h2>
+      <p class="desc">大字免盯盘家庭简报，三点半收盘看一眼红黄绿灯，读完即可关机。</p>
+      <ul class="pts">
+        <li>全中文大白话结论，无英文指标与复杂图表干扰</li>
+        <li>手里持仓红黄绿排序，买前三问一键排查地雷股</li>
+        <li>支持特大字号、语音慢速播报与一键复制发微信</li>
+      </ul>
+      <a class="cta cta--fam" id="btnEnterFamily" href="/family" data-mode="family">进入老年版 →</a>
+    </article>
+  </section>
+  <section class="pref" aria-label="默认入口偏好">
+    <label class="pref-label" for="rememberChoice">
+      <input type="checkbox" id="rememberChoice" checked>
+      <span>记住本机选择（下次打开首页直接进入所选版本）</span>
+    </label>
+    <button type="button" class="clear-btn" id="btnClearPref" hidden>清除已记住的选择</button>
+  </section>
+  <footer class="foot">直达路径：<code>/pro</code> 专业版 · <code>/family</code> 老年版 · <code>/?choose=1</code> 随时返回本选择页</footer>
+</main>
+<script>
+(function(){
+  var rem=document.getElementById("rememberChoice"),clr=document.getElementById("btnClearPref"),
+      fP=document.getElementById("flagPro"),fF=document.getElementById("flagFamily"),
+      cP=document.getElementById("cardPro"),cF=document.getElementById("cardFamily");
+  function getSaved(){
+    var m=document.cookie.match(/(?:^|;\s*)gc_mode=(pro|family)(?:;|$)/);
+    if(m)return m[1];
+    try{var l=localStorage.getItem("gc_mode");if(l==="pro"||l==="family")return l;}catch(_e){}
+    return "";
+  }
+  function setMode(v){
+    if(v==="pro"||v==="family"){
+      document.cookie="gc_mode="+v+"; path=/; max-age=31536000; SameSite=Lax";
+      try{localStorage.setItem("gc_mode",v);}catch(_e){}
+    }else{
+      document.cookie="gc_mode=; path=/; max-age=0; SameSite=Lax";
+      try{localStorage.removeItem("gc_mode");}catch(_e){}
+    }
+  }
+  function sync(){
+    var s=getSaved();
+    fP.hidden=s!=="pro";fF.hidden=s!=="family";
+    cP.classList.toggle("is-saved",s==="pro");cF.classList.toggle("is-saved",s==="family");
+    clr.hidden=!s;
+  }
+  sync();
+  clr.addEventListener("click",function(){setMode("");sync();});
+  function onPick(){var m=this.getAttribute("data-mode");setMode(rem.checked?m:"");}
+  document.getElementById("btnEnterPro").addEventListener("click",onPick);
+  document.getElementById("btnEnterFamily").addEventListener("click",onPick);
+  var bg=document.getElementById("entryMarketBadge"),tx=document.getElementById("entryMarketText");
+  if(typeof fetch==="function"){
+    var ac=typeof AbortController==="function"?new AbortController():null;
+    var tm=ac?setTimeout(function(){ac.abort();},4000):null;
+    fetch("/api/family-brief",ac?{signal:ac.signal}:undefined).then(function(r){return r.ok?r.json():null;}).then(function(d){
+      if(tm)clearTimeout(tm);
+      var b=d&&(d.brief||d);
+      var lt=b&&b.marketLight||"";
+      if(lt==="GREEN"||lt==="YELLOW"||lt==="RED"){
+        bg.setAttribute("data-light",lt);
+        var mp={GREEN:"绿灯",YELLOW:"黄灯",RED:"红灯"};
+        var st=b.marketPlainState||b.marketLightText||"";
+        var dt=b.asOfDate?"（"+String(b.asOfDate).slice(0,10)+"）":"";
+        tx.textContent="当日市场"+(b.marketLightText||mp[lt])+(st&&st!==b.marketLightText?" · "+String(st).slice(0,18):"")+dt;
+      }else{bg.setAttribute("data-state","hidden");}
+    }).catch(function(){if(tm)clearTimeout(tm);bg.setAttribute("data-state","hidden");});
+  }else{bg.setAttribute("data-state","hidden");}
+})();
+</script>
+</body>
+</html>
