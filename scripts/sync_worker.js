@@ -26,12 +26,20 @@ function extractCore(source, file) {
   return source.slice(begin + "/* @core:begin */".length, end).replace(/^\n+/, "").replace(/\s+$/, "");
 }
 
+function stripCjsForEdgeEsm(source) {
+  return source
+    .replace(/^"use strict";\n/, "")
+    .replace(/\bif\s*\(\s*typeof\s+module\s*===\s*"object"\s*&&\s*module\.exports\s*\)\s*module\.exports\s*=\s*api\s*;/g, "/* edge-esm: cjs export stripped */")
+    .replace(/\bif\s*\(\s*typeof\s+module\s*===\s*"object"\s*&&\s*module\.exports\s*\)\s*\{\s*var\s+K\s*=\s*root\.GuanChaoKernel\s*\|\|\s*require\("\.\/decision_kernel\.js"\);\s*module\.exports\s*=\s*factory\(root,\s*K\);\s*\}\s*else\s*\{/g, "if (true) {")
+    .replace(/\s+$/, "");
+}
+
 function renderEdgeBlock(mod) {
   const source = fs.readFileSync(path.join(ROOT, mod.file), "utf8");
   if (mod.whole) {
     return (
       "/* @generated:" + mod.name + ":begin — 由 scripts/sync_worker.js 从 " + mod.file + " 整份生成，勿在此处手改 */\n" +
-      ";" + source.replace(/^"use strict";\n/, "").replace(/\s+$/, "") + "\n" +
+      ";" + stripCjsForEdgeEsm(source) + "\n" +
       "/* @generated:" + mod.name + ":end */"
     );
   }
