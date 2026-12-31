@@ -103,7 +103,7 @@ const pick = async (page, key) => {
   // ================= A. 开放服务器 =================
   {
     const { ctx, page, errors, puts } = await newPage(browser, OPEN);
-    await page.goto(OPEN + "/", { waitUntil: "domcontentloaded" });
+    await page.goto(OPEN + "/?appendix=1", { waitUntil: "domcontentloaded" });
     await settled(page, "lanshu-master", MASTER_CODES);
     await page.waitForFunction(() => window.GuanChaoVault.users().length >= 2);
     let st = await state(page);
@@ -197,7 +197,7 @@ const pick = async (page, key) => {
     const noPin = await fetch(LOCKED + "/api/portfolio?account=lanshu-master");
     const noPinUsers = await fetch(LOCKED + "/api/users");
     ok(noPin.status === 401 && noPinUsers.status === 401, "without the PIN the server refuses to read the ledger and the user list (401)");
-    await page.goto(LOCKED + "/", { waitUntil: "domcontentloaded" });
+    await page.goto(LOCKED + "/?appendix=1", { waitUntil: "domcontentloaded" });
     await page.waitForSelector("#gcVaultBanner:not([hidden]) [data-vault=unlock]", { timeout: 8000 });
     let st = await state(page);
     ok(st.codes.length === 0 && st.status === "LOCKED", "locked: no holdings on screen, a calm banner instead of a pop-up (" + st.status + ")");

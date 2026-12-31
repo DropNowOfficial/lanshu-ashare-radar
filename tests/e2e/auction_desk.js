@@ -49,7 +49,7 @@ async function open(browser, ctxOpts, hms, opt) {
       try { writes.push(JSON.parse(req.postData() || "{}")); } catch (e) {}
     }
   });
-  await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.LanShuApp && window.GuanChaoMarketDesk && window.LanShuApp.getState().cloudReadyFor);
   await page.evaluate(() => window.LanShuApp.switchView("viewMacroAuction"));
   await page.waitForSelector("#gcMarketDesk #gcAuctionTape");

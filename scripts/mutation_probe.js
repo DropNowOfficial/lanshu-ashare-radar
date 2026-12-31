@@ -86,6 +86,10 @@ const M = [
   ["scripts/resonance.js", "d.state === \"FAIL\"", "false", "unit_resonance.js", "六维排雷红线失败必须否决盘面共振"],
   // 个人持仓守卫
   ["_worker.js", "holdings: [],\nstars: [],\nelderMode: false", 'holdings: [{ code: "600000", shares: 100, cost: 10 }],\nstars: [],\nelderMode: false', "unit_no_personal_data.js", "默认账本模板必须是空持仓"],
+  // V11 · 免盯盘家庭双层风控、<=8行简报硬上限与无参拥挤度空态
+  ["assets/swing_quant_engine.js", "var COOLDOWN_BARS = 10;", "var COOLDOWN_BARS = 0;", "unit_v11_family_refactor.js", "退场后 10 个交易日冷静期防隔天反手打脸"],
+  [K, "lines = lines.slice(0, 8).map(familySanitizeZh);", "lines = lines.slice(0, 20);", "unit_v11_family_refactor.js", "家庭简报必须硬锁 <= 8 行且清洗全部英文缩写"],
+  ["_worker.js", 'mode: "summary",', 'mode: "broken",', "unit_v11_family_refactor.js", "/api/boards/crowding 无参返回 200 结构化名录空态"],
 ];
 const report = [];
 let survived = 0;

@@ -54,7 +54,7 @@ async function open(browser, ctxOpts, hms, opt) {
   });
   await page.route(/\/api\/catalyst\?/, (route) => json(route, M.catalyst(new URL(route.request().url()).searchParams.get("code"), now)));
   page.on("request", (req) => { if (/\/api\/portfolio/.test(req.url()) && req.method() !== "GET") hits.writes++; });
-  await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.LanShuApp && window.GuanChaoMarketDesk && window.LanShuApp.getState().cloudReadyFor);
   await page.evaluate(() => window.LanShuApp.switchView("viewThemes"));
   await page.waitForSelector("#gcThemes #gcThemeMain .gc-md-hd");
