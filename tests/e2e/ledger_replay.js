@@ -66,7 +66,7 @@ const PROBE = "000001"; // 临时加进自选再拿掉的代码
       if (r.request().method() !== "GET" && /\/api\/portfolio\?/.test(r.url())) puts.push({ account: new URL(r.url()).searchParams.get("account"), status: r.status() });
     });
     await page.route("**/*", (route) => (route.request().url().startsWith(BASE) || /^(data|blob|about):/.test(route.request().url()) ? route.continue() : route.abort()));
-    await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+    await page.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => window.LanShuApp && window.GuanChaoVault && window.LanShuApp.getState().cloudReadyFor, null, { timeout: 10000 });
     let idx = 0;
     for (const acct of Object.keys(originals)) {

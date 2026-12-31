@@ -17,7 +17,7 @@ const ok = (c, m) => { if (c) n++; else { fails.push(m); console.error("[FAIL] "
   const errors = [];
   require("./page_errors.js").watchErrors(page, errors);
   await installBriefScenario(page, { lead: "demo" });
-  await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.LanShuApp && window.GuanChaoTutorial && document.querySelector("#viewBrief .gb-brief"));
   await page.waitForTimeout(1500);
   const meta = await page.evaluate(() => ({ steps: window.GuanChaoTutorial.STEPS.map((s) => ({ id: s.id, view: s.view, target: s.target, stage: s.stage })), stages: window.GuanChaoTutorial.STAGES.length }));

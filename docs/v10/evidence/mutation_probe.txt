@@ -44,9 +44,26 @@ KILLED    run_all.js --only unit_statechart.js     断言数低于登记下限�
 KILLED    unit_paper_sim.js                        锁单晚于成交日 09:15 的委托必须作废（不补做事后成交）
 KILLED    unit_paper_sim.js                        T+1：当天买的当天不能卖
 KILLED    unit_paper_sim.js                        买卖各扣 0.15%（来回 0.30%）
+KILLED    unit_paper_sim.js                        开关打开时图表没亮买入，模拟盘不许买
+KILLED    unit_paper_sim.js                        右侧确认开关默认开启
+KILLED    unit_paper_sim.js                        没有开关字段的旧槽位保留原口径
 KILLED    unit_v103_fixes.js                       费城半导体 ≤ −2.5% 单独就触发高危档
 KILLED    unit_v103_fixes.js                       价位未核验的持仓按 7% 保守预留
 KILLED    unit_v103_fixes.js                       腾讯两个域名都没给前复权时，先用 KV 前复权归档，新浪排在它后面
+KILLED    unit_v104_kernel.js                      日线不足 50 根算不出 MA50，不许亮买入
+KILLED    unit_v104_kernel.js                      买入日必须缩量（不高于前 20 日均量）
+KILLED    unit_v104_kernel.js                      买入日必须收阳且不低于前收
+KILLED    unit_v104_kernel.js                      指数收在 20 日均线下方不许亮买入
+KILLED    unit_v104_kernel.js                      缺指数不能开仓
+KILLED    unit_decision_books.js                   清仓后不观察当日高低
+KILLED    unit_decision_books.js                   未平仓不进胜率
+KILLED    unit_decision_books.js                   展示层不能泄露被否决的买入带
+KILLED    unit_resonance.js                        板块研究的成交门槛
+KILLED    unit_resonance.js                        60日爆炒退潮反抽妖股必须阻断
+KILLED    unit_resonance.js                        六维排雷红线失败必须否决盘面共振
 KILLED    unit_no_personal_data.js                 默认账本模板必须是空持仓
+KILLED    unit_v11_family_refactor.js              退场后 10 个交易日冷静期防隔天反手打脸
+KILLED    unit_v11_family_refactor.js              家庭简报必须硬锁 <= 8 行且清洗全部英文缩写
+KILLED    unit_v11_family_refactor.js              /api/boards/crowding 无参返回 200 结构化名录空态
 
-47 / 47 个变异被对应套件拦下，0 个漏网
+64 / 64 个变异被对应套件拦下，0 个漏网

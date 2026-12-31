@@ -42,7 +42,7 @@ const FLASHES = {
     });
     // 000034 的日线取不到：它就接不进股票池，一直是「池外持仓」（线上就是这样出现的）
     if (opts.offPool) await p.route(/\/api\/kline\?[^#]*code=sz000034/, (route) => json(route, { ok: false, error: "upstream_http_502" }, 502));
-    await p.goto(BASE + (opts.hash || "/"), { waitUntil: "domcontentloaded" });
+    await p.goto(BASE + (opts.hash ? "/?appendix=1" + opts.hash.replace(/^\//, "") : "/?appendix=1"), { waitUntil: "domcontentloaded" });
     await p.waitForTimeout(5000);
     return { p, ctx, hits };
   };
@@ -144,6 +144,11 @@ const FLASHES = {
   ok(errs.length === 0, "no page errors: " + errs.slice(0, 3).join(" | "));
   await b.close();
   console.log(fails.length ? "\n" + fails.length + " FAILED of " + n : "\n=== V10.1.1 LIVE DEFECTS E2E PASSED: " + n + " / " + n + " ===");
+  if (!fails.length) {
+    const { spawnSync } = require("child_process");
+    const r = spawnSync(process.execPath, [require("path").join(__dirname, "v11_family_home.js")], { stdio: "inherit", env: process.env });
+    if (r.status !== 0) process.exit(r.status || 1);
+  }
   process.exit(fails.length ? 1 : 0);
 })().catch((e) => {
   console.error(e);
