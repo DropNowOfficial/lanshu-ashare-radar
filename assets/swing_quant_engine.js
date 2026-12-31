@@ -41,8 +41,8 @@
 
   function normInv(p) {
     var q = clip(p, 1e-9, 1 - 1e-9);
-    var a = [-3.969683028665376e+01, 2.209460984245205e+02, -275.9285104469687, 138.3577518672690, -30.66479806614716, 2.506628277459239];
-    var b = [-5.447609879822406e+01, 1.615858368580409e+02, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+    var a = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00];
+    var b = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01];
     var c = [-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00];
     var d = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00];
     var pLow = 0.02425, pHigh = 1 - pLow, r, x;
@@ -1343,7 +1343,7 @@
     var bias20Pct = ma20 > 0 ? ((lastClose / ma20) - 1) * 100 : 0;
 
     // 第一关：三句大白话六维排雷（一票否决高于任何图形与买点）
-    var pe = opts.pe !== undefined && opts.pe !== null && isFinite(Number(opts.pe)) ? Number(opts.pe) : (stock && stock.pe !== undefined && stock.pe !== null && isFinite(Number(stock.pe)) ? Number(stock.pe)) : null;
+    var pe = opts.pe !== undefined && opts.pe !== null && isFinite(Number(opts.pe)) ? Number(opts.pe) : (stock && stock.pe !== undefined && stock.pe !== null && isFinite(Number(stock.pe)) ? Number(stock.pe) : null);
     var divYield = opts.divYield !== undefined && opts.divYield !== null && isFinite(Number(opts.divYield)) ? Number(opts.divYield) : (stock && stock.divYield !== undefined && isFinite(Number(stock.divYield)) ? Number(stock.divYield) : null);
     var isSt = Boolean((stock && stock.isStStock) || /ST/i.test(name));
     var isInv = Boolean(stock && stock.isActiveInvestigation);
