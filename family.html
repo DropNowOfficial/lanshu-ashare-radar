@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>观潮 · 家庭免盯盘收盘简报</title>
+<link rel="stylesheet" href="assets/family_home.css">
+</head>
+<body>
+<main class="fh-root" id="gcFamilyHome">
+  <header class="fh-top">
+    <div class="fh-brand">
+      <span class="fh-title">观潮 · 家庭防雷慢波段助手</span>
+      <span class="fh-sub" id="fhPushBadge">下午三点半收盘后验算 · 平时静默免打扰</span>
+    </div>
+    <div class="fh-controls">
+      <select class="fh-select" id="fhAcctSelect" aria-label="切换家庭账本">
+        <option value="lanshu-master">主理人实战账本</option>
+        <option value="family-elder">家人关爱账本</option>
+      </select>
+      <button type="button" class="fh-btn" id="fhFontBtn">特大字号</button>
+      <button type="button" class="fh-btn" id="fhThemeBtn">夜间模式</button>
+    </div>
+  </header>
+
+  <section class="fh-pin-bar" id="fhPinBar" hidden>
+    <span>当前账本已开启金库口令保护，输入口令即可核对家庭持仓：</span>
+    <div class="fh-pin-row">
+      <input type="password" class="fh-input" id="fhPinInput" placeholder="输入访问口令" autocomplete="current-password">
+      <button type="button" class="fh-btn fh-btn--primary" id="fhPinSubmit">解锁账本</button>
+    </div>
+  </section>
+
+  <section class="fh-hero" id="fhHeroCard" aria-label="三秒动作结论与三个关键数字">
+    <div class="fh-light-row">
+      <span class="fh-pill fh-pill--yellow" id="fhMarketPill">正在读取收盘定调…</span>
+      <span class="fh-date" id="fhAsOfDate"></span>
+    </div>
+    <h1 class="fh-headline" id="fhHeadline">正在为您读取最新收盘结论，盘中无需盯盘。</h1>
+    <div class="fh-nums" id="fhCoreNums" aria-label="三个核心数字">
+      <div class="fh-num-card"><b id="fhNum0">3 成</b><span>建议股票总仓位上限</span></div>
+      <div class="fh-num-card"><b id="fhNum1">12%</b><span>收盘红灯真退场幅度</span></div>
+      <div class="fh-num-card"><b id="fhNum2">3 到 6 个月</b><span>单笔计划持有周期</span></div>
+    </div>
+  </section>
+
+  <section class="fh-card" aria-label="今日大白话收盘简报">
+    <div class="fh-card-hd">
+      <h2>今日大白话简报（八行以内 · 读完即可关机）</h2>
+      <div class="fh-actions">
+        <button type="button" class="fh-btn fh-btn--primary" id="fhSpeakBtn">慢速读给我听</button>
+        <button type="button" class="fh-btn" id="fhCopyBtn">复制发微信</button>
+      </div>
+    </div>
+    <pre class="fh-brief-lines" id="fhBriefLines">正在生成大白话收盘简报…</pre>
+    <p class="fh-toast" id="fhToast" hidden></p>
+  </section>
+
+  <section class="fh-grid" aria-label="三色灯持仓与排雷清单">
+    <div class="fh-card">
+      <h2>一、手里持仓（只看收盘红黄绿三盏灯）</h2>
+      <div class="fh-list" id="fhHoldingsList"><p class="fh-empty">正在读取持仓…</p></div>
+    </div>
+    <div class="fh-card">
+      <h2>二、稳健备选与弱市慢攒通道</h2>
+      <div class="fh-list" id="fhSteadyList"><p class="fh-empty">正在读取备选名单…</p></div>
+    </div>
+    <div class="fh-card">
+      <h2>三、一票否决防雷黑名单（涨停也不碰）</h2>
+      <div class="fh-list" id="fhBlacklist"><p class="fh-empty">当前关注名单内暂无触发红线标的。</p></div>
+    </div>
+  </section>
+
+  <details class="fh-appendix" id="gcResearchAppendix">
+    <summary id="gcAppendixToggle">研究员附录（展开底层走势图表、六维财报证据链、量化因子与回测沙盒）▾</summary>
+    <div class="fh-appendix-body">
+      <p class="fh-appendix-note">以下为研究与验尸专用沙盒，日常家庭执行无需打开。展开后才按需加载完整图表与回测模块。</p>
+      <p class="fh-appendix-actions">
+        <a class="fh-btn fh-btn--primary" id="fhFullAppendixLink" href="/index.html?appendix=1">全屏进入研究员工作台 →</a>
+      </p>
+      <div id="gcAppendixMount"></div>
+    </div>
+  </details>
+</main>
+<script src="assets/family_home.js"></script>
+</body>
+</html>
