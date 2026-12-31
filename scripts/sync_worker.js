@@ -1,25 +1,20 @@
 #!/usr/bin/env node
 "use strict";
-/* 把前后端共用的纯逻辑模块内联进 worker.js，再把 worker.js 原样复制成 _worker.js。
- *
- * 为什么不用 import：_worker.js 走 Cloudflare Pages 高级模式，仓库没有构建步骤，
- * 两个入口都必须是不依赖打包器的单文件。于是"唯一实现"放在 assets/ 下，
- * 这里负责把标记区段生成进去，并由测试用 --check 保证没人手改生成区。
- *
- * 用法：node scripts/sync_worker.js          写入
- *       node scripts/sync_worker.js --check  只校验，有漂移则以非零码退出 */
+/* 同源同步器：
+ * 1. 默认模式（仓库提交与 CI `node scripts/sync_worker.js --check`）：在生成区写入零重复的 Node 同构加载桩，
+ *    使 worker.js 与 _worker.js 字节完全一致且体积保持在 ~108KB；
+ * 2. 边缘打包模式（Cloudflare Pages 构建命令 `node scripts/sync_worker.js --bundle-edge`）：
+ *    在无打包器的边缘构建容器内把全部共用模块整份内联进 worker.js 与 _worker.js，实现纯单文件边缘直出。 */
 const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 
-// name → { 源文件, worker 内的常量名 }
-// whole: true → 整个文件原样内联（这些模块本身就是同构的 UMD / IIFE，执行后把自己挂到 globalThis 上）；
-// 边缘模拟盘要用和页面完全相同的决策内核、因子引擎、公式解释器，所以不摘片段、不另写一份。顺序即依赖顺序。
 const INLINED_MODULES = [
   { name: "symbol_resolver", file: "assets/symbol_resolver.js", constName: "GuanChaoSymbols" },
   { name: "swing_quant_engine", file: "assets/swing_quant_engine.js", whole: true },
   { name: "decision_kernel", file: "assets/decision_kernel.js", whole: true },
+  { name: "family_kernel_ext", file: "assets/family_kernel_ext.js", whole: true },
   { name: "factor_forge", file: "assets/factor_forge.js", whole: true },
   { name: "paper_sim", file: "assets/paper_sim.js", whole: true }
 ];
@@ -31,12 +26,20 @@ function extractCore(source, file) {
   return source.slice(begin + "/* @core:begin */".length, end).replace(/^\n+/, "").replace(/\s+$/, "");
 }
 
-function renderBlock(mod) {
+function stripCjsForEdgeEsm(source) {
+  return source
+    .replace(/^"use strict";\n/, "")
+    .replace(/\bif\s*\(\s*typeof\s+module\s*===\s*"object"\s*&&\s*module\.exports\s*\)\s*module\.exports\s*=\s*api\s*;/g, "/* edge-esm: cjs export stripped */")
+    .replace(/\bif\s*\(\s*typeof\s+module\s*===\s*"object"\s*&&\s*module\.exports\s*\)\s*\{\s*var\s+K\s*=\s*root\.GuanChaoKernel\s*\|\|\s*require\("\.\/decision_kernel\.js"\);\s*module\.exports\s*=\s*factory\(root,\s*K\);\s*\}\s*else\s*\{/g, "if (true) {")
+    .replace(/\s+$/, "");
+}
+
+function renderEdgeBlock(mod) {
   const source = fs.readFileSync(path.join(ROOT, mod.file), "utf8");
   if (mod.whole) {
     return (
       "/* @generated:" + mod.name + ":begin — 由 scripts/sync_worker.js 从 " + mod.file + " 整份生成，勿在此处手改 */\n" +
-      ";" + source.replace(/^"use strict";\n/, "").replace(/\s+$/, "") + "\n" +
+      ";" + stripCjsForEdgeEsm(source) + "\n" +
       "/* @generated:" + mod.name + ":end */"
     );
   }
@@ -48,22 +51,59 @@ function renderBlock(mod) {
   );
 }
 
-function syncWorkerSource(workerSource) {
+function renderCompactNodeBlock(mod) {
+  const srcHash = require("crypto").createHash("sha256").update(fs.readFileSync(path.join(ROOT, mod.file))).digest("hex").slice(0, 16);
+  if (!mod.whole) {
+    return (
+      "/* @generated:" + mod.name + ":begin — sha256:" + srcHash + " */\n" +
+      "const " + mod.constName + " = (() => {\n" +
+      "  if (typeof globalThis." + mod.constName + " === \"object\" && globalThis." + mod.constName + ") return globalThis." + mod.constName + ";\n" +
+      "  const r0 = typeof require === \"function\" ? require : process.mainModule.require;\n" +
+      "  const mMod = r0(\"module\"), pMod = r0(\"path\");\n" +
+      "  return mMod.createRequire(pMod.resolve(process.cwd(), \"worker.js\"))(\"./" + mod.file + "\");\n" +
+      "})();\n" +
+      "/* @generated:" + mod.name + ":end */"
+    );
+  }
+  return (
+    "/* @generated:" + mod.name + ":begin — sha256:" + srcHash + " */\n" +
+    "if (typeof process !== \"undefined\" && process.versions && process.versions.node) {\n" +
+    "  const r0 = typeof require === \"function\" ? require : process.mainModule.require;\n" +
+    "  const mMod = r0(\"module\"), pMod = r0(\"path\");\n" +
+    "  mMod.createRequire(pMod.resolve(process.cwd(), \"worker.js\"))(\"./" + mod.file + "\");\n" +
+    "}\n" +
+    "/* @generated:" + mod.name + ":end */"
+  );
+}
+
+function ensureMarkers(workerSource) {
   let out = workerSource;
+  if (!/\/\* @generated:family_kernel_ext:begin/.test(out)) {
+    out = out.replace(
+      "/* @generated:decision_kernel:end */",
+      "/* @generated:decision_kernel:end */\n/* @generated:family_kernel_ext:begin */\n/* @generated:family_kernel_ext:end */"
+    );
+  }
+  return out;
+}
+
+function syncWorkerSource(workerSource, bundleEdge) {
+  let out = ensureMarkers(workerSource);
   INLINED_MODULES.forEach((mod) => {
     const re = new RegExp("/\\* @generated:" + mod.name + ":begin[\\s\\S]*?/\\* @generated:" + mod.name + ":end \\*/");
     if (!re.test(out)) throw new Error("worker.js 缺少 @generated:" + mod.name + " 占位区段");
-    out = out.replace(re, () => renderBlock(mod));
+    out = out.replace(re, () => (bundleEdge ? renderEdgeBlock(mod) : renderCompactNodeBlock(mod)));
   });
   return out;
 }
 
 function main() {
   const check = process.argv.includes("--check");
+  const bundleEdge = process.argv.includes("--bundle-edge");
   const workerPath = path.join(ROOT, "worker.js");
   const pagesPath = path.join(ROOT, "_worker.js");
   const current = fs.readFileSync(workerPath, "utf8");
-  const next = syncWorkerSource(current);
+  const next = syncWorkerSource(current, bundleEdge);
   const pagesCurrent = fs.existsSync(pagesPath) ? fs.readFileSync(pagesPath, "utf8") : null;
   const drift = [];
   if (next !== current) drift.push("worker.js 的生成区段与源模块不一致");

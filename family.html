@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>观潮 · 免盯盘家庭慢波段决策网</title>
+<link rel="stylesheet" href="assets/family_home.css">
+</head>
+<body>
+<main class="fh-root" id="gcFamilyHome">
+  <header class="fh-top">
+    <div class="fh-brand">
+      <span class="fh-title">观潮 · 免盯盘家庭慢波段助手</span>
+      <span class="fh-sub" id="fhPushBadge">下午三点半收盘后单次验算 · 盘中静默免打扰</span>
+    </div>
+    <div class="fh-controls">
+      <select class="fh-select" id="fhAcctSelect" aria-label="切换家庭账本">
+        <option value="lanshu-master">主理人实战账本</option>
+        <option value="family-elder">家人关爱账本</option>
+      </select>
+      <button type="button" class="fh-btn" id="fhFontBtn">特大字号</button>
+      <button type="button" class="fh-btn" id="fhThemeBtn">夜间模式</button>
+    </div>
+  </header>
+
+  <nav class="fh-mind-nav" id="fhMindNav" aria-label="人类看股四步决策导图">
+    <button type="button" class="fh-btn fh-step-chip" data-scroll-to="fhStep1">第一步 · 今天管不管</button>
+    <button type="button" class="fh-btn fh-step-chip" data-scroll-to="fhStep2">第二步 · 手里安不安全</button>
+    <button type="button" class="fh-btn fh-step-chip" data-scroll-to="fhStep3">第三步 · 买前有没有雷</button>
+    <button type="button" class="fh-btn fh-step-chip" data-open-appendix="1">第四步 · 底层研究附录</button>
+  </nav>
+
+  <section class="fh-pin-bar" id="fhPinBar" hidden>
+    <span>当前账本已开启金库口令保护，输入口令即可核对家庭持仓：</span>
+    <div class="fh-pin-row">
+      <input type="password" class="fh-input" id="fhPinInput" placeholder="输入访问口令" autocomplete="current-password">
+      <button type="button" class="fh-btn fh-btn--primary" id="fhPinSubmit">解锁账本</button>
+    </div>
+  </section>
+
+  <section class="fh-step-group" id="fhStep1" aria-label="第一步：今天管不管">
+    <figure class="fh-vis-wrap"><img class="fh-illust" id="fhVisFlow" src="assets/fh_vis_flow.svg" width="896" height="504" alt="观潮四步看股直觉导图"></figure>
+    <div class="fh-hero" id="fhHeroCard">
+      <div class="fh-light-row">
+        <span class="fh-pill fh-pill--yellow" id="fhMarketPill">正在读取收盘定调…</span>
+        <span class="fh-date" id="fhAsOfDate"></span>
+      </div>
+      <h1 class="fh-headline" id="fhHeadline">正在为您读取最新收盘结论，盘中无需盯盘。</h1>
+      <div class="fh-nums" id="fhCoreNums" aria-label="三个核心数字">
+        <div class="fh-num-card"><b id="fhNum0">3 成</b><span>建议股票总仓位上限</span></div>
+        <div class="fh-num-card"><b id="fhNum1">12%</b><span>收盘红灯真退场幅度</span></div>
+        <div class="fh-num-card"><b id="fhNum2">3 到 6 个月</b><span>单笔计划持有周期</span></div>
+      </div>
+    </div>
+
+    <div class="fh-card" aria-label="今日大白话收盘简报">
+      <div class="fh-card-hd">
+        <h2>今日大白话简报（八行以内 · 读完即可关机）</h2>
+        <div class="fh-actions">
+          <button type="button" class="fh-btn fh-btn--primary" id="fhSpeakBtn">慢速读给我听</button>
+          <button type="button" class="fh-btn" id="fhCopyBtn">复制发微信</button>
+        </div>
+      </div>
+      <pre class="fh-brief-lines" id="fhBriefLines">正在生成大白话收盘简报…</pre>
+      <p class="fh-toast" id="fhToast" hidden></p>
+    </div>
+  </section>
+
+  <section class="fh-card" id="fhStep2" aria-label="第二步：手里持仓安不安全">
+    <div class="fh-card-hd">
+      <h2>第二步 · 手里持仓安不安全（按红黄绿紧急度排序）</h2>
+    </div>
+    <figure class="fh-vis-wrap fh-vis-wrap--inner"><img class="fh-illust" id="fhVisHold" src="assets/fh_vis_hold.svg" width="896" height="504" loading="lazy" alt="稳健压舱石底盘与红黄绿收盘三盏灯"></figure>
+    <p class="fh-ballast" id="fhBallastBar">防守底线：单只买进上限不超过总资金一成半 · 单次真退场最多伤总本金 2% · 卖出后锁定 10 个交易日冷静期</p>
+    <div class="fh-list" id="fhHoldingsList"><p class="fh-empty">正在读取持仓…</p></div>
+  </section>
+
+  <section class="fh-step-group" id="fhStep3" aria-label="第三步：想买的票有没有雷">
+    <div class="fh-card">
+      <h2>第三步 · 买前三问现场排雷（先查干净再谈买点）</h2>
+      <figure class="fh-vis-wrap fh-vis-wrap--inner"><img class="fh-illust" id="fhVisMine" src="assets/fh_vis_mine.svg" width="896" height="504" loading="lazy" alt="买前三问排雷与双轨慢攒分流图"></figure>
+      <p class="fh-item-meta">输入任意六位股票代码或中文简称，立即核查账目监管、泡沫退潮与限售股份上市流通风险：</p>
+      <div class="fh-check-row" id="fhCheckForm">
+        <input type="search" class="fh-input fh-check-input" id="fhCheckInput" placeholder="输入六位代码或简称，如 招商银行">
+        <button type="button" class="fh-btn fh-btn--primary" id="fhCheckBtn">一键三问排雷</button>
+      </div>
+      <div class="fh-check-result" id="fhCheckResult" hidden></div>
+    </div>
+
+    <div class="fh-grid" aria-label="双轨备选与防雷黑名单">
+      <div class="fh-card">
+        <h2>通道一 · 弱市慢攒稳健股（低估值高分红 · 弱市可小步攒）</h2>
+        <div class="fh-list" id="fhSteadyList"><p class="fh-empty">正在读取稳健慢攒名单…</p></div>
+      </div>
+      <div class="fh-card">
+        <h2>通道二 · 顺势波段候选股（已过排雷 · 等绿灯分批做）</h2>
+        <div class="fh-list" id="fhTrendList"><p class="fh-empty">当前大盘防守期暂无急需追买的波段股。</p></div>
+      </div>
+      <div class="fh-card">
+        <h2>一票否决防雷黑名单（亏损泡沫或解禁 · 涨停也不碰）</h2>
+        <div class="fh-list" id="fhBlacklist"><p class="fh-empty">当前关注名单内暂无触发红线标的。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <details class="fh-appendix" id="gcResearchAppendix">
+    <summary id="gcAppendixToggle">第四步 · 研究员底层数据附录（默认收起 · 点击按六大专题懒加载图表与回测）▾</summary>
+    <div class="fh-appendix-body">
+      <figure class="fh-vis-wrap fh-vis-wrap--inner"><img class="fh-illust" id="fhVisAppendix" src="assets/fh_vis_appendix.svg" width="896" height="504" loading="lazy" alt="底层研究六大专题导览图"></figure>
+      <p class="fh-appendix-note">已将原全站二十九个散落模块归并为以下六大研究工作站。日常家庭执行无需打开；点击任一专题才按需加载底层图表与回测沙盒：</p>
+      <div class="fh-station-grid" id="fhStationGrid">
+        <button type="button" class="fh-btn fh-station-btn" data-app-view="viewChart">一 · 走势与筹码图谱</button>
+        <button type="button" class="fh-btn fh-station-btn" data-app-view="viewRisk">二 · 六维财报与监管证据</button>
+        <button type="button" class="fh-btn fh-station-btn" data-app-view="viewThemes">三 · 板块主线与拥挤度</button>
+        <button type="button" class="fh-btn fh-station-btn" data-app-view="viewNews">四 · 精选快讯与外盘传导</button>
+        <button type="button" class="fh-btn fh-station-btn" data-app-view="viewV10">五 · 双舱对账与压力推演</button>
+        <button type="button" class="fh-btn fh-station-btn" data-app-view="viewBacktest">六 · 量化因子与历史回测</button>
+      </div>
+      <p class="fh-appendix-actions">
+        <a class="fh-btn fh-btn--primary" id="fhFullAppendixLink" href="/index.html?appendix=1">全屏进入研究员工作台 →</a>
+      </p>
+      <div id="gcAppendixMount"></div>
+    </div>
+  </details>
+</main>
+<script src="assets/family_home.js"></script>
+</body>
+</html>

@@ -20,5 +20,11 @@
       var after = SQ.getPlanProfile();
       if (before.riskPerTradeYuan !== after.riskPerTradeYuan || before.maxPositionYuan !== after.maxPositionYuan) rerender();
     },
+    // 免盯盘家庭口径：单票买进上限 <= 15% 总资金，单次真止损伤总本金 <= 2%
+    familyCapsFromCapital: function (capitalYuan) {
+      var cap = Number(capitalYuan);
+      if (!isFinite(cap) || !(cap > 0)) return { riskPerTradeYuan: null, maxPositionYuan: null, maxPosPct: 15, maxLossPct: 2 };
+      return { riskPerTradeYuan: Math.floor(cap * 0.02), maxPositionYuan: Math.floor(cap * 0.15), maxPosPct: 15, maxLossPct: 2 };
+    },
   };
 })(typeof window !== "undefined" ? window : globalThis);

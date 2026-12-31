@@ -109,7 +109,7 @@ const minFont = (page, sel) =>
     p.on("request", (r) => {
       if (/\/api\/factors/.test(r.url()) && r.method() === "PUT") hits.factorPut++;
     });
-    await p.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+    await p.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
     await p.waitForTimeout(4500);
     return { p, ctx, hits };
   };

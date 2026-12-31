@@ -77,7 +77,7 @@ function probe(min) {
       pg.on("request", (r) => { if (/workers\.dev|pages\.dev|github\.io/.test(r.url())) foreign.push(r.url()); });
       await pg.addInitScript((t) => { try { localStorage.setItem("guanchao_theme_v1", t); localStorage.setItem("lanshu_theme", t === "dark" ? "ink" : "paper"); } catch (e) {} }, theme);
       await require("./mock_market.js").installMarket(pg, { live: !process.argv.includes("--offline") });
-      await pg.goto(base + "/", { waitUntil: "domcontentloaded" });
+      await pg.goto(base + "/?appendix=1", { waitUntil: "domcontentloaded" });
       await pg.waitForTimeout(2600);
       if (theme === "dark") {
         await pg.evaluate(() => { if (!/ink|dark/.test(document.documentElement.getAttribute("data-theme") || "")) { const b = document.getElementById("btnTheme"); if (b) b.click(); } });

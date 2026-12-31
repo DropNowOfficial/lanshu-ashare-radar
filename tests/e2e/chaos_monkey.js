@@ -415,7 +415,7 @@ async function fontCheck(S, label) {
 
 async function runProfile(browser, profile, steps) {
   const S = await openProfile(browser, profile);
-  await S.page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  await S.page.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
   await S.page.waitForSelector("#gcVaultBanner:not([hidden]) [data-vault=unlock]", { timeout: 8000 });
   let s = await invariants(S, profile.name + " boot");
   ok(s.status === "LOCKED" && s.codes.length === 0, profile.name + ": starts locked with nothing on screen");

@@ -19,7 +19,7 @@ if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) { console.error(
   await page.addInitScript(() => { try { localStorage.setItem("guanchao_ui_mode_v1", "pro"); } catch (e) {} });
   // 页面会一直轮询，不等 networkidle；一切非本机请求直接掐掉（测试绝不出本机）
   await page.route("**/*", (route) => (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(route.request().url()) ? route.continue() : route.abort()));
-  await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.LanShuApp && window.LanShuApp.getSim().stocks.length > 0);
   const out = await page.evaluate(async ({ CODE, POLLS }) => {
     const app = window.LanShuApp, st = app.getState();

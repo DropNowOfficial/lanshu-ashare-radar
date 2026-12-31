@@ -27,7 +27,7 @@ async function open(browser, ctxOpts, scenario) {
   require("./page_errors.js").watchErrors(page, errors);
   // mock_market 接管所有非本机请求：行情用真实样本回放，其余一律掐掉（stats.foreign 记的就是被掐掉的）
   const stats = await installBriefScenario(page, scenario);
-  await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.LanShuApp && window.GuanChaoBrief && document.querySelector("#viewBrief .gb-brief"));
   await page.waitForFunction(() => document.querySelectorAll("#viewBrief .gb-art").length >= 2, null, { timeout: 15000 });
   return { ctx, page, errors, stats };

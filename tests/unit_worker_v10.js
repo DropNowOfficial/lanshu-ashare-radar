@@ -477,7 +477,8 @@ async function run() {
     r = await handler.fetch(req("/api/boards/crowding?name=" + encodeURIComponent("半导体")), env);
     ok(r.status === 200 && (await J(r)).ok === true, "a failed fetch is not cached: the next request after recovery succeeds");
     r = await handler.fetch(req("/api/boards/crowding"), env);
-    ok(r.status === 400, "neither code nor name → 400");
+    j = await J(r);
+    ok(r.status === 200 && j.ok === true && j.mode === "summary" && Array.isArray(j.proxies), "neither code nor name → 200 structured summary");
     Date.now = realNow;
   }
   // ---------- 10) 口令锁：设置了 ADMIN_PIN 才生效；V10.1 起读和写一起锁 ----------

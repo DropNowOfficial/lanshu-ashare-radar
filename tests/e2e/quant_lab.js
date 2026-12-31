@@ -26,7 +26,7 @@ async function open(browser, ctxOpts) {
   require("./page_errors.js").watchErrors(page, errors);
   await installBriefScenario(page, { now: NOW, market: { quotes: {} } });
   page.on("request", (req) => { if (/\/api\/portfolio/.test(req.url()) && req.method() !== "GET") writes++; });
-  await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.LanShuApp && window.GuanChaoQuantLab && window.LanShuApp.getState().cloudReadyFor);
   await page.evaluate(() => window.LanShuApp.switchView("viewQuantLab"));
   await page.waitForSelector("#gcLabLight .gc-lab-lamp");
