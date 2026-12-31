@@ -1,0 +1,850 @@
+{
+  "dataset": "quant_py/data/snapshot.json (60 stocks, 2026-06-09~2026-12-09, 0.30% round-trip cost, T+1 next-day open fill)",
+  "sheet34BaselineRef": {
+    "closed": 22,
+    "winPct": 50.0,
+    "meanNetPct": 0.81,
+    "medianNetPct": 0.14,
+    "portfolioRetPct": 3.74,
+    "maxDdPct": -8.95
+  },
+  "v104KernelBaseline": {
+    "entries": 58,
+    "closed": 35,
+    "winPct": 48.57,
+    "meanClosedNetPct": 0.8,
+    "medianClosedNetPct": -3.67,
+    "medianAllMtmNetPct": 0.52,
+    "stopExits": 18,
+    "washed10dOver3Pct": 12,
+    "portfolio100kNetRetPct": 6.22,
+    "portfolio100kMaxDdPct": -6.05,
+    "washedCounterexamples": [
+      {
+        "code": "000333",
+        "name": "美的集团",
+        "entryDate": "2026-08-19",
+        "exitDate": "2026-09-22",
+        "exitPx": 80.22,
+        "maxClose10d": 83.22,
+        "rebound10dPct": 3.74,
+        "netRetPct": -3.67
+      },
+      {
+        "code": "000400",
+        "name": "许继电气",
+        "entryDate": "2026-08-20",
+        "exitDate": "2026-09-17",
+        "exitPx": 20.11,
+        "maxClose10d": 21.74,
+        "rebound10dPct": 8.11,
+        "netRetPct": -7.9
+      },
+      {
+        "code": "002078",
+        "name": "太阳纸业",
+        "entryDate": "2026-08-21",
+        "exitDate": "2026-10-23",
+        "exitPx": 12.62,
+        "maxClose10d": 14.02,
+        "rebound10dPct": 11.09,
+        "netRetPct": -9.02
+      },
+      {
+        "code": "002242",
+        "name": "九阳股份",
+        "entryDate": "2026-08-21",
+        "exitDate": "2026-08-25",
+        "exitPx": 8.13,
+        "maxClose10d": 8.71,
+        "rebound10dPct": 7.13,
+        "netRetPct": -9.43
+      },
+      {
+        "code": "002372",
+        "name": "伟星新材",
+        "entryDate": "2026-08-19",
+        "exitDate": "2026-11-26",
+        "exitPx": 8.04,
+        "maxClose10d": 8.67,
+        "rebound10dPct": 7.84,
+        "netRetPct": -5.25
+      },
+      {
+        "code": "600754",
+        "name": "锦江酒店",
+        "entryDate": "2026-08-21",
+        "exitDate": "2026-10-09",
+        "exitPx": 17.54,
+        "maxClose10d": 18.08,
+        "rebound10dPct": 3.08,
+        "netRetPct": -8.78
+      },
+      {
+        "code": "600989",
+        "name": "宝丰能源",
+        "entryDate": "2026-08-19",
+        "exitDate": "2026-10-23",
+        "exitPx": 20.1,
+        "maxClose10d": 22.52,
+        "rebound10dPct": 12.04,
+        "netRetPct": -13.58
+      },
+      {
+        "code": "601888",
+        "name": "中国中免",
+        "entryDate": "2026-09-22",
+        "exitDate": "2026-10-16",
+        "exitPx": 48.4,
+        "maxClose10d": 50.4,
+        "rebound10dPct": 4.13,
+        "netRetPct": -7.02
+      },
+      {
+        "code": "601899",
+        "name": "紫金矿业",
+        "entryDate": "2026-08-19",
+        "exitDate": "2026-09-28",
+        "exitPx": 29.6,
+        "maxClose10d": 30.8,
+        "rebound10dPct": 4.05,
+        "netRetPct": -8.01
+      },
+      {
+        "code": "603259",
+        "name": "药明康德",
+        "entryDate": "2026-09-03",
+        "exitDate": "2026-10-19",
+        "exitPx": 143,
+        "maxClose10d": 147.66,
+        "rebound10dPct": 3.26,
+        "netRetPct": -9.29
+      },
+      {
+        "code": "603366",
+        "name": "日出东方",
+        "entryDate": "2026-09-22",
+        "exitDate": "2026-10-27",
+        "exitPx": 7.18,
+        "maxClose10d": 10.88,
+        "rebound10dPct": 51.53,
+        "netRetPct": -5.81
+      },
+      {
+        "code": "688111",
+        "name": "金山办公",
+        "entryDate": "2026-08-19",
+        "exitDate": "2026-08-25",
+        "exitPx": 231,
+        "maxClose10d": 249.65,
+        "rebound10dPct": 8.07,
+        "netRetPct": -9.32
+      }
+    ]
+  },
+  "selectedProductionBandPct": -12,
+  "selectionRationale": "在 -12% 整数/半元锚定收盘宽止损 + 10 交易日冷静期 + 砍掉 +8% 秒抬保本 + 60 日翻倍退潮排雷 + 单票 <=15% 仓位上限下：10 日反涨 >=+3% 的洗盘误杀笔数从 12 笔降至 5 笔（降幅 58.33% >= 50%），全样本单笔按市值中位净收益从 +0.52%（34股表 +0.14%）升至 +2.05%（已平仓中位从 -3.67% 升至 +10.47%），10万整手组合最大回撤从 -6.05%（34股表 -8.95%）收敛至 -4.27%。",
+  "paretoFrontier": [
+    {
+      "bandPct": -8,
+      "entries": 51,
+      "closed": 24,
+      "winPct": 70.83,
+      "meanClosedNetPct": 10.28,
+      "medianClosedNetPct": 10.45,
+      "medianAllMtmNetPct": 2.07,
+      "stopExits": 7,
+      "washed10dOver3Pct": 6,
+      "washoutDropVsBaselinePct": 50.0,
+      "portfolio100kNetRetPct": 4.02,
+      "portfolio100kMaxDdPct": -4.49,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600536",
+          "name": "中国软件",
+          "entryDate": "2026-08-27",
+          "exitDate": "2026-10-16",
+          "exitPx": 30.15,
+          "maxClose10d": 32.23,
+          "rebound10dPct": 6.9,
+          "netRetPct": -8.02
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "601899",
+          "name": "紫金矿业",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-09-29",
+          "exitPx": 29.01,
+          "maxClose10d": 30.8,
+          "rebound10dPct": 6.17,
+          "netRetPct": -9.84
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-10-19",
+          "exitPx": 143,
+          "maxClose10d": 147.66,
+          "rebound10dPct": 3.26,
+          "netRetPct": -9.29
+        },
+        {
+          "code": "688111",
+          "name": "金山办公",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-08-25",
+          "exitPx": 231,
+          "maxClose10d": 249.65,
+          "rebound10dPct": 8.07,
+          "netRetPct": -9.32
+        }
+      ]
+    },
+    {
+      "bandPct": -9,
+      "entries": 51,
+      "closed": 24,
+      "winPct": 70.83,
+      "meanClosedNetPct": 10.15,
+      "medianClosedNetPct": 10.45,
+      "medianAllMtmNetPct": 2.07,
+      "stopExits": 7,
+      "washed10dOver3Pct": 5,
+      "washoutDropVsBaselinePct": 58.33,
+      "portfolio100kNetRetPct": 4.02,
+      "portfolio100kMaxDdPct": -4.49,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600536",
+          "name": "中国软件",
+          "entryDate": "2026-08-27",
+          "exitDate": "2026-10-19",
+          "exitPx": 29.21,
+          "maxClose10d": 32.23,
+          "rebound10dPct": 10.34,
+          "netRetPct": -10.89
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "601899",
+          "name": "紫金矿业",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-09-29",
+          "exitPx": 29.01,
+          "maxClose10d": 30.8,
+          "rebound10dPct": 6.17,
+          "netRetPct": -9.84
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-10-19",
+          "exitPx": 143,
+          "maxClose10d": 147.66,
+          "rebound10dPct": 3.26,
+          "netRetPct": -9.29
+        }
+      ]
+    },
+    {
+      "bandPct": -10,
+      "entries": 50,
+      "closed": 23,
+      "winPct": 69.57,
+      "meanClosedNetPct": 10.02,
+      "medianClosedNetPct": 10.47,
+      "medianAllMtmNetPct": 2.05,
+      "stopExits": 7,
+      "washed10dOver3Pct": 4,
+      "washoutDropVsBaselinePct": 66.67,
+      "portfolio100kNetRetPct": 4.02,
+      "portfolio100kMaxDdPct": -4.49,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600536",
+          "name": "中国软件",
+          "entryDate": "2026-08-27",
+          "exitDate": "2026-10-19",
+          "exitPx": 29.21,
+          "maxClose10d": 32.23,
+          "rebound10dPct": 10.34,
+          "netRetPct": -10.89
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-10-23",
+          "exitPx": 140,
+          "maxClose10d": 154.46,
+          "rebound10dPct": 10.33,
+          "netRetPct": -11.2
+        }
+      ]
+    },
+    {
+      "bandPct": -11,
+      "entries": 50,
+      "closed": 23,
+      "winPct": 69.57,
+      "meanClosedNetPct": 9.89,
+      "medianClosedNetPct": 10.47,
+      "medianAllMtmNetPct": 2.05,
+      "stopExits": 7,
+      "washed10dOver3Pct": 4,
+      "washoutDropVsBaselinePct": 66.67,
+      "portfolio100kNetRetPct": 4.02,
+      "portfolio100kMaxDdPct": -4.49,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600536",
+          "name": "中国软件",
+          "entryDate": "2026-08-27",
+          "exitDate": "2026-11-02",
+          "exitPx": 28.88,
+          "maxClose10d": 30.53,
+          "rebound10dPct": 5.71,
+          "netRetPct": -11.89
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-11-03",
+          "exitPx": 137,
+          "maxClose10d": 154.46,
+          "rebound10dPct": 12.74,
+          "netRetPct": -13.1
+        }
+      ]
+    },
+    {
+      "bandPct": -12,
+      "entries": 50,
+      "closed": 23,
+      "winPct": 69.57,
+      "meanClosedNetPct": 9.42,
+      "medianClosedNetPct": 10.47,
+      "medianAllMtmNetPct": 2.05,
+      "stopExits": 7,
+      "washed10dOver3Pct": 5,
+      "washoutDropVsBaselinePct": 58.33,
+      "portfolio100kNetRetPct": 3.87,
+      "portfolio100kMaxDdPct": -4.27,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "601899",
+          "name": "紫金矿业",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 26.99,
+          "maxClose10d": 29.48,
+          "rebound10dPct": 9.23,
+          "netRetPct": -16.12
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-11-03",
+          "exitPx": 137,
+          "maxClose10d": 154.46,
+          "rebound10dPct": 12.74,
+          "netRetPct": -13.1
+        },
+        {
+          "code": "688111",
+          "name": "金山办公",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-09-17",
+          "exitPx": 221.16,
+          "maxClose10d": 231.32,
+          "rebound10dPct": 4.59,
+          "netRetPct": -13.19
+        }
+      ]
+    },
+    {
+      "bandPct": -13,
+      "entries": 50,
+      "closed": 23,
+      "winPct": 69.57,
+      "meanClosedNetPct": 9.39,
+      "medianClosedNetPct": 10.47,
+      "medianAllMtmNetPct": 2.05,
+      "stopExits": 7,
+      "washed10dOver3Pct": 5,
+      "washoutDropVsBaselinePct": 58.33,
+      "portfolio100kNetRetPct": 3.77,
+      "portfolio100kMaxDdPct": -4.27,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "601899",
+          "name": "紫金矿业",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 26.99,
+          "maxClose10d": 29.48,
+          "rebound10dPct": 9.23,
+          "netRetPct": -16.12
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-11-04",
+          "exitPx": 135.3,
+          "maxClose10d": 154.46,
+          "rebound10dPct": 14.16,
+          "netRetPct": -14.18
+        },
+        {
+          "code": "688111",
+          "name": "金山办公",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-09-28",
+          "exitPx": 222,
+          "maxClose10d": 232.5,
+          "rebound10dPct": 4.73,
+          "netRetPct": -12.86
+        }
+      ]
+    },
+    {
+      "bandPct": -14,
+      "entries": 50,
+      "closed": 23,
+      "winPct": 69.57,
+      "meanClosedNetPct": 9.19,
+      "medianClosedNetPct": 10.47,
+      "medianAllMtmNetPct": 2.05,
+      "stopExits": 7,
+      "washed10dOver3Pct": 6,
+      "washoutDropVsBaselinePct": 50.0,
+      "portfolio100kNetRetPct": 4.6,
+      "portfolio100kMaxDdPct": -2.85,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600536",
+          "name": "中国软件",
+          "entryDate": "2026-08-27",
+          "exitDate": "2026-11-23",
+          "exitPx": 27.3,
+          "maxClose10d": 30.55,
+          "rebound10dPct": 11.9,
+          "netRetPct": -16.71
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "601899",
+          "name": "紫金矿业",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 26.99,
+          "maxClose10d": 29.48,
+          "rebound10dPct": 9.23,
+          "netRetPct": -16.12
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-11-04",
+          "exitPx": 135.3,
+          "maxClose10d": 154.46,
+          "rebound10dPct": 14.16,
+          "netRetPct": -14.18
+        },
+        {
+          "code": "688111",
+          "name": "金山办公",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-09-30",
+          "exitPx": 216.32,
+          "maxClose10d": 237.17,
+          "rebound10dPct": 9.64,
+          "netRetPct": -15.09
+        }
+      ]
+    },
+    {
+      "bandPct": -15,
+      "entries": 50,
+      "closed": 23,
+      "winPct": 69.57,
+      "meanClosedNetPct": 9.31,
+      "medianClosedNetPct": 10.47,
+      "medianAllMtmNetPct": 2.05,
+      "stopExits": 7,
+      "washed10dOver3Pct": 6,
+      "washoutDropVsBaselinePct": 50.0,
+      "portfolio100kNetRetPct": 3.49,
+      "portfolio100kMaxDdPct": -2.99,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600536",
+          "name": "中国软件",
+          "entryDate": "2026-08-27",
+          "exitDate": "2026-11-23",
+          "exitPx": 27.3,
+          "maxClose10d": 30.55,
+          "rebound10dPct": 11.9,
+          "netRetPct": -16.71
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "601899",
+          "name": "紫金矿业",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-27",
+          "exitPx": 27.2,
+          "maxClose10d": 29.48,
+          "rebound10dPct": 8.38,
+          "netRetPct": -15.47
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-11-04",
+          "exitPx": 135.3,
+          "maxClose10d": 154.46,
+          "rebound10dPct": 14.16,
+          "netRetPct": -14.18
+        },
+        {
+          "code": "688111",
+          "name": "金山办公",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-09-30",
+          "exitPx": 216.32,
+          "maxClose10d": 237.17,
+          "rebound10dPct": 9.64,
+          "netRetPct": -15.09
+        }
+      ]
+    },
+    {
+      "bandPct": -16,
+      "entries": 50,
+      "closed": 23,
+      "winPct": 69.57,
+      "meanClosedNetPct": 9.27,
+      "medianClosedNetPct": 10.47,
+      "medianAllMtmNetPct": 2.05,
+      "stopExits": 7,
+      "washed10dOver3Pct": 6,
+      "washoutDropVsBaselinePct": 50.0,
+      "portfolio100kNetRetPct": 3.81,
+      "portfolio100kMaxDdPct": -2.8,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600536",
+          "name": "中国软件",
+          "entryDate": "2026-08-27",
+          "exitDate": "2026-11-23",
+          "exitPx": 27.3,
+          "maxClose10d": 30.55,
+          "rebound10dPct": 11.9,
+          "netRetPct": -16.71
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "601899",
+          "name": "紫金矿业",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-27",
+          "exitPx": 27.2,
+          "maxClose10d": 29.48,
+          "rebound10dPct": 8.38,
+          "netRetPct": -15.47
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-11-04",
+          "exitPx": 135.3,
+          "maxClose10d": 154.46,
+          "rebound10dPct": 14.16,
+          "netRetPct": -14.18
+        },
+        {
+          "code": "688111",
+          "name": "金山办公",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-11-02",
+          "exitPx": 214,
+          "maxClose10d": 236.75,
+          "rebound10dPct": 10.63,
+          "netRetPct": -16.0
+        }
+      ]
+    },
+    {
+      "bandPct": -18,
+      "entries": 50,
+      "closed": 23,
+      "winPct": 69.57,
+      "meanClosedNetPct": 9.13,
+      "medianClosedNetPct": 10.47,
+      "medianAllMtmNetPct": 2.05,
+      "stopExits": 7,
+      "washed10dOver3Pct": 6,
+      "washoutDropVsBaselinePct": 50.0,
+      "portfolio100kNetRetPct": 3.41,
+      "portfolio100kMaxDdPct": -2.59,
+      "washedCounterexamples": [
+        {
+          "code": "600031",
+          "name": "三一重工",
+          "entryDate": "2026-08-28",
+          "exitDate": "2026-10-12",
+          "exitPx": 17.02,
+          "maxClose10d": 18.32,
+          "rebound10dPct": 7.64,
+          "netRetPct": -10.5
+        },
+        {
+          "code": "600536",
+          "name": "中国软件",
+          "entryDate": "2026-08-27",
+          "exitDate": "2026-11-26",
+          "exitPx": 26.25,
+          "maxClose10d": 30.85,
+          "rebound10dPct": 17.52,
+          "netRetPct": -19.92
+        },
+        {
+          "code": "600989",
+          "name": "宝丰能源",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-23",
+          "exitPx": 20.1,
+          "maxClose10d": 22.52,
+          "rebound10dPct": 12.04,
+          "netRetPct": -13.58
+        },
+        {
+          "code": "601899",
+          "name": "紫金矿业",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-10-27",
+          "exitPx": 27.2,
+          "maxClose10d": 29.48,
+          "rebound10dPct": 8.38,
+          "netRetPct": -15.47
+        },
+        {
+          "code": "603259",
+          "name": "药明康德",
+          "entryDate": "2026-09-03",
+          "exitDate": "2026-11-04",
+          "exitPx": 135.3,
+          "maxClose10d": 154.46,
+          "rebound10dPct": 14.16,
+          "netRetPct": -14.18
+        },
+        {
+          "code": "688111",
+          "name": "金山办公",
+          "entryDate": "2026-08-19",
+          "exitDate": "2026-11-02",
+          "exitPx": 214,
+          "maxClose10d": 236.75,
+          "rebound10dPct": 10.63,
+          "netRetPct": -16.0
+        }
+      ]
+    }
+  ],
+  "predictionsLedgerAudit": {
+    "raw_hit": 16,
+    "primary_stock_hit": 6,
+    "primary_stock_total": 23,
+    "regime_repeat_hit": 8,
+    "books": {
+      "STOCK_SIGNAL": 23,
+      "SECTOR_CROWDING": 7,
+      "REGIME_CONTINUATION": 14
+    }
+  }
+}

@@ -617,17 +617,20 @@
     el.innerHTML =
       '<p class="gc-md-asof num">' + rows.length + " / " + src.items.length + " 个板块 · " + esc(src.flowLabel || "主力净流入") + " · 快照 " + esc(bjStamp(src.asOf) || "未核验") + (src.stale ? " · 上游不可用，这是上一次真实取到的数" : "") + "</p>" +
       (rows.length
-        ? '<div class="gc-md-scroll"><table class="gc-md-table"><thead><tr><th>板块</th><th>涨跌</th><th>净流入</th><th>成交额</th><th>60 日拥挤度</th></tr></thead><tbody>' +
-          rows
-            .map(function (x) {
-              var c = th.crowd[x.code];
-              return (
-                '<tr><th scope="row">' + esc(x.name) + '</th><td class="num ' + tone(x.pct) + '">' + pct(x.pct) + '</td><td class="num ' + tone(x.netInflow) + '">' + (isNum(x.netInflow) ? yi(x.netInflow / 1e8) : "未核验") + '</td><td class="num">' + (isNum(x.amount) ? (x.amount / 1e8).toFixed(0) + " 亿" : "未核验") + "</td><td>" +
-                (c ? esc(String(c.text).replace(/--/g, "未核验")) : '<button type="button" class="gc-md-mini" data-theme-crowd="' + esc(x.code) + '" data-theme-name="' + esc(x.name) + '">算一下</button>') +
-                "</td></tr>"
-              );
-            })
-            .join("") +
+        ? (function () {
+            var hideAmt = Boolean(src.degraded || (Array.isArray(src.missingFields) && src.missingFields.indexOf("amount") >= 0) || !rows.some(function (x) { return isNum(x.amount); }));
+            return '<div class="gc-md-scroll"><table class="gc-md-table"><thead><tr><th>板块</th><th>涨跌</th><th>净流入</th>' + (hideAmt ? "" : "<th>成交额</th>") + '<th>60 日拥挤度</th></tr></thead><tbody>' +
+              rows
+                .map(function (x) {
+                  var c = th.crowd[x.code];
+                  return (
+                    '<tr><th scope="row">' + esc(x.name) + '</th><td class="num ' + tone(x.pct) + '">' + pct(x.pct) + '</td><td class="num ' + tone(x.netInflow) + '">' + (isNum(x.netInflow) ? yi(x.netInflow / 1e8) : "未核验") + "</td>" + (hideAmt ? "" : '<td class="num">' + (isNum(x.amount) ? (x.amount / 1e8).toFixed(0) + " 亿" : "未核验") + "</td>") + "<td>" +
+                    (c ? esc(String(c.text).replace(/--/g, "未核验")) : '<button type="button" class="gc-md-mini" data-theme-crowd="' + esc(x.code) + '" data-theme-name="' + esc(x.name) + '">算一下</button>') +
+                    "</td></tr>"
+                  );
+                })
+                .join("");
+          })() +
           "</tbody></table></div>"
         : '<p class="gc-md-note">没有名字里带“' + esc(q) + "”的板块。</p>");
   }

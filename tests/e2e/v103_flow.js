@@ -44,7 +44,7 @@ async function open(browser, ctxOpts, extra) {
   require("./page_errors.js").watchErrors(page, errors);
   await installBriefScenario(page, { account: ACCOUNT });
   if (extra) await extra(page);
-  await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/?appendix=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.LanShuApp && window.GuanChaoBrief && document.querySelector("#viewBrief .gb-brief"));
   return { ctx, page, errors };
 }
