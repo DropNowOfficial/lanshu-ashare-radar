@@ -101,7 +101,17 @@ function main() {
   const workerPath = path.join(ROOT, "worker.js");
   const pagesPath = path.join(ROOT, "_worker.js");
   const current = fs.readFileSync(workerPath, "utf8");
-  const next = syncWorkerSource(current, bundleEdge);
+  let next = syncWorkerSource(current, bundleEdge);
+  // Cloudflare Pages 的构建容器（CF_PAGES=1）出的是公开版：打开开关，并把不该挂到网上的目录从本次上传里删掉
+  const pagesBuild = bundleEdge && process.env.CF_PAGES === "1";
+  if (pagesBuild) {
+    const flag = "const PUBLIC_BUILD = false;";
+    if (!next.includes(flag)) throw new Error("找不到 PUBLIC_BUILD 开关，拒绝构建（否则公开站会读到真实账本）");
+    next = next.replace(flag, "const PUBLIC_BUILD = true;");
+    for (const p of ["docs", "tests", "quant_py", "dist", ".github", "CHANGELOG.md", "CLAUDE.md"]) {
+      fs.rmSync(path.join(ROOT, p), { recursive: true, force: true });
+    }
+  }
   const pagesCurrent = fs.existsSync(pagesPath) ? fs.readFileSync(pagesPath, "utf8") : null;
   const drift = [];
   if (next !== current) drift.push("worker.js 的生成区段与源模块不一致");

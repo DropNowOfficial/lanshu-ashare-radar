@@ -11,6 +11,9 @@
 - `worker.js` 与 `_worker.js`：由 `scripts/sync_worker.js` 生成，必须逐字节相同，不手改。
 - `quant_py/`：Python 研究目录，只读 `quant_py/data/snapshot.json`；说明在 `quant_py/GUIDE.md`。
 
+## 公开版（生产 Pages 项目）
+Cloudflare Pages 构建时 `sync_worker.js` 把 `PUBLIC_BUILD` 打开：只读 `worker.js` 里的虚构示例账本，拿不到真实账本 KV 和口令，写入不落库，`docs/`、`tests/`、`quant_py/` 等不上传。别删这个开关；账户截图和真实持仓一律不进仓库。
+
 ## 买点三个条件（V10.4）
 已收盘日线满 50 根；当天是缩量阳线（量不高于前 20 日均量、收盘高于开盘且不低于昨收）；大盘指数不在自己的 20 日均线下方。
 落在买入区但没凑齐 → `DIP_WATCH`，只观察不买。指数缺失或末日不同步也只观察。止损只看收盘价。

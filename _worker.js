@@ -22,7 +22,7 @@ const GuanChaoSymbols = (() => {
   return mMod.createRequire(pMod.resolve(process.cwd(), "worker.js"))("./assets/symbol_resolver.js");
 })();
 /* @generated:symbol_resolver:end */
-/* @generated:swing_quant_engine:begin — sha256:8f88d7041ac38de4 */
+/* @generated:swing_quant_engine:begin — sha256:d2414b4bebc41c68 */
 if (typeof process !== "undefined" && process.versions && process.versions.node) {
   const r0 = typeof require === "function" ? require : process.mainModule.require;
   const mMod = r0("module"), pMod = r0("path");
@@ -36,7 +36,7 @@ if (typeof process !== "undefined" && process.versions && process.versions.node)
   mMod.createRequire(pMod.resolve(process.cwd(), "worker.js"))("./assets/decision_kernel.js");
 }
 /* @generated:decision_kernel:end */
-/* @generated:family_kernel_ext:begin — sha256:635c5c938ebc5c2f */
+/* @generated:family_kernel_ext:begin — sha256:04434d75992686a1 */
 if (typeof process !== "undefined" && process.versions && process.versions.node) {
   const r0 = typeof require === "function" ? require : process.mainModule.require;
   const mMod = r0("module"), pMod = r0("path");
@@ -74,6 +74,63 @@ function normalizePod(v) {
 return v === POD_VALUE ? POD_VALUE : POD_SWING;
 }
 const LEDGER_LABELS = { "lanshu-master": "主理人实战账本", "family-elder": "外婆/家人关爱账本" };
+/* ── 公开版（无账户体验）──
+ * 仓库里恒为 false；Cloudflare Pages 构建时由 scripts/sync_worker.js 改成 true。
+ * 公开版整个换掉 env：真实账本 KV 和口令一律拿不到，只剩下面这份虚构示例，且不落任何写入。 */
+const PUBLIC_BUILD = false;
+function isPublicDemo(env) {
+return PUBLIC_BUILD || Boolean(env && env.PUBLIC_DEMO === "1");
+}
+const DEMO_LEDGERS = [
+{ key: "lanshu-master", label: "示例 · 稳健蓝筹", capital: 200000, star: false, elder: false,
+holdings: [["600036", "招商银行", 200, 43.2], ["000333", "美的集团", 200, 101.5], ["600900", "长江电力", 500, 30.1]], stars: ["600519", "601318", "600276"] },
+{ key: "demo-growth", label: "示例 · 科技成长", capital: 300000, star: true, elder: false,
+holdings: [["300750", "宁德时代", 100, 205], ["002475", "立讯精密", 300, 44], ["688981", "中芯国际", 200, 121]], stars: ["002594", "601899"] },
+{ key: "family-elder", label: "示例 · 长辈账本", capital: 100000, star: false, elder: true,
+holdings: [["601088", "中国神华", 200, 50], ["601318", "中国平安", 200, 60]], stars: ["600900", "600519"] }
+];
+const DEMO_STAMP = "2026-12-31T07:00:00.000Z";
+function demoStore() {
+const store = new Map();
+const users = DEMO_LEDGERS.map((d) => ({ key: d.key, label: d.label, capitalYuan: d.capital, star688: d.star, elderMode: d.elder, archived: false, createdAt: DEMO_STAMP }));
+store.set("acct:__registry", JSON.stringify({ v: 1, rev: 1, updatedAt: DEMO_STAMP, users }));
+for (const d of DEMO_LEDGERS) {
+const holdings = d.holdings.map(([code, name, shares, cost]) => ({
+code, name, pod: "SWING", shares, totalShares: shares, availableShares: shares, lockedBuyShares: 0, cost, bareAvgYuan: cost,
+mwaCostPoolCents: Math.round(shares * cost * 100), buyCostPoolCents: Math.round(shares * cost * 100), note: "虚构示例持仓", lots: []
+}));
+store.set("acct:" + d.key, JSON.stringify({
+schemaVersion: VERSION, account: d.key, label: d.label, rev: 1, updatedAt: DEMO_STAMP, costBasis: "diluted",
+feeConfig: { commRate: 0.00025, waiveMin5: false }, holdings, stars: d.stars, elderMode: d.elder,
+accountProfile: { accountId: d.key, label: d.label, mode: "full_access", principalCents: d.capital * 100, floorCents: null, permissions: { STAR: d.star } }
+}));
+}
+return store;
+}
+let demoKv = null;
+/* 公开版提示条：只由服务端写进公开版返回的页面，仓库里的 HTML 不动。 */
+const DEMO_NOTICE = '<div id="gcDemoNotice" role="note" style="position:fixed;left:12px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:900;display:flex;gap:10px;align-items:center;max-width:calc(100vw - 24px);padding:6px 12px;border-radius:999px;background:rgba(20,20,20,.88);color:#fff;font-size:13px;line-height:1.4"><span>公开演示 · 账本为虚构示例，行情为真实数据</span><button type="button" aria-label="关闭提示" onclick="this.parentNode.remove()" style="border:0;background:none;color:inherit;font-size:18px;cursor:pointer;min-width:32px;min-height:32px">×</button></div><script>document.documentElement.dataset.publicDemo="1"</script>';
+async function withDemoNotice(response) {
+if (!response || response.status !== 200 || !String(response.headers.get("Content-Type") || "").includes("text/html")) return response;
+const html = await response.text();
+const at = html.lastIndexOf("</body>");
+const headers = new Headers(response.headers);
+headers.delete("Content-Length");
+headers.delete("ETag");
+return new Response(at < 0 ? html : html.slice(0, at) + DEMO_NOTICE + html.slice(at), { status: 200, headers });
+}
+function publicDemoEnv(env) {
+if (!demoKv) {
+const store = demoStore();
+demoKv = {
+get: async (k) => (store.has(k) ? store.get(k) : null),
+put: async () => {},
+delete: async () => {},
+list: async (opts) => ({ keys: Array.from(store.keys()).filter((k) => k.startsWith((opts && opts.prefix) || "")).map((name) => ({ name })), list_complete: true })
+};
+}
+return { ASSETS: env && env.ASSETS, PUBLIC_DEMO: "1", PORTFOLIO_KV: demoKv };
+}
 function defaultPortfolioPayload(account) {
 return {
 schemaVersion: VERSION,
@@ -185,6 +242,7 @@ reg = await loadRegistry(kv);
 return jsonResponse({ ok: false, error: String(e.message || e) }, e.status || 500);
 }
 if (request.method === "GET") return jsonResponse(registryView(reg, env));
+if (isPublicDemo(env)) return jsonResponse({ ok: false, error: "demo_readonly" }, 403);
 if (request.method !== "POST" && request.method !== "PUT") return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
 let body = null;
 try {
@@ -286,7 +344,7 @@ feeConfig: feeCfg,
 holdings,
 stars: Array.isArray(body && body.stars) ? body.stars.map((s) => String(s).trim()).filter((s) => /^\d{6}$/.test(s)).slice(0, 120) : [],
 elderMode: Boolean(body && body.elderMode),
-label: LEDGER_LABELS[account] || String((body && body.label) || "").slice(0, 32),
+label: (!PUBLIC_BUILD && LEDGER_LABELS[account]) || String((body && body.label) || "").slice(0, 32),
 accountProfile: isSmallJson(body && body.accountProfile, 8000) ? body.accountProfile : null,
 valueContracts: Array.isArray(body && body.valueContracts) && isSmallJson(body.valueContracts, 60000) ? body.valueContracts : [],
 floorHoldings: Array.isArray(body && body.floorHoldings) && isSmallJson(body.floorHoldings, 8000) ? body.floorHoldings : []
@@ -2121,6 +2179,7 @@ return jsonResponse({ ok: true, check }, 200, { "Cache-Control": "no-store" });
 
 export default {
 async scheduled(event, env, ctx) {
+if (isPublicDemo(env)) return;
 // 先归档当天日线，再结算模拟盘（它只读刚落库的归档）。模拟盘出错不影响日线归档的结果。
 const job = runEodPipeline(env, event && event.cron, event && event.scheduledTime).then(async (eod) => {
 let paper = null;
@@ -2141,6 +2200,10 @@ if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(job);
 return job;
 },
 async fetch(request, env, ctx) {
+if (!isPublicDemo(env)) return this.route(request, env, ctx);
+return withDemoNotice(await this.route(request, publicDemoEnv(env), ctx));
+},
+async route(request, env, ctx) {
 if (request.method === "OPTIONS") {
 return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -2155,6 +2218,7 @@ brand: "观潮 · A股波段雷达",
 version: VERSION,
 refreshDefaultMs: 1000,
 defaultPollMs: 1000,
+publicDemo: isPublicDemo(env),
 kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
 writeLock: vaultLockOn(env),
 vaultLock: vaultLockOn(env),
@@ -2186,19 +2250,58 @@ if (path === "/elder" || path === "/elder/") {
 return Response.redirect(`${url.origin}/#/elder`, 302);
 }
 if (env && env.ASSETS && typeof env.ASSETS.fetch === "function") {
-if (path === "/" && !url.searchParams.has("appendix") && !url.searchParams.has("pro")) {
-let famResp = await env.ASSETS.fetch(new Request(new URL("/family.html", url.origin), request));
-if (famResp && famResp.status >= 300 && famResp.status < 400) {
-famResp = await env.ASSETS.fetch(new Request(new URL("/family", url.origin), request));
+const withNoStore = (resp, varyCookie) => {
+if (!resp) return resp;
+const h = new Headers(resp.headers);
+h.set("Cache-Control", "no-store");
+if (varyCookie) h.set("Vary", "Cookie");
+return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers: h });
+};
+const readModeCookie = () => {
+const raw = request.headers.get("Cookie") || "";
+const m = raw.match(/(?:^|;\s*)gc_mode=(pro|family)(?:;|$)/);
+return m ? m[1] : "";
+};
+const fetchHtmlPage = async (primaryPath, fallbackPath, varyCookie) => {
+let r = await env.ASSETS.fetch(new Request(new URL(primaryPath, url.origin), request));
+if (r && r.status >= 300 && r.status < 400 && fallbackPath) {
+r = await env.ASSETS.fetch(new Request(new URL(fallbackPath, url.origin), request));
 }
-if (famResp && famResp.status === 200) return famResp;
+return (r && r.status === 200) ? withNoStore(r, varyCookie) : null;
+};
+
+if (path === "/pro" || path === "/pro/" || path === "/index.html") {
+const proResp = await fetchHtmlPage("/index.html", "/", false);
+if (proResp) return proResp;
 }
-if (path === "/index.html") {
-let idxResp = await env.ASSETS.fetch(request);
-if (idxResp && idxResp.status >= 300 && idxResp.status < 400) {
-idxResp = await env.ASSETS.fetch(new Request(new URL("/", url.origin), request));
+if (path === "/family" || path === "/family/" || path === "/family.html") {
+const famResp = await fetchHtmlPage("/family.html", "/family", false);
+if (famResp) return famResp;
 }
-if (idxResp && idxResp.status === 200) return idxResp;
+if (path === "/") {
+if (url.searchParams.has("choose")) {
+const entryResp = await fetchHtmlPage("/entry.html", "/entry", true);
+if (entryResp) return entryResp;
+const famFallback = await fetchHtmlPage("/family.html", "/family", true);
+if (famFallback) return famFallback;
+} else if (url.searchParams.has("appendix") || url.searchParams.has("pro")) {
+const proResp = await fetchHtmlPage("/index.html", "/", true);
+if (proResp) return proResp;
+} else {
+const mode = readModeCookie();
+if (mode === "pro") {
+const proResp = await fetchHtmlPage("/index.html", "/", true);
+if (proResp) return proResp;
+} else if (mode === "family") {
+const famResp = await fetchHtmlPage("/family.html", "/family", true);
+if (famResp) return famResp;
+} else {
+const entryResp = await fetchHtmlPage("/entry.html", "/entry", true);
+if (entryResp) return entryResp;
+const famFallback = await fetchHtmlPage("/family.html", "/family", true);
+if (famFallback) return famFallback;
+}
+}
 }
 const assetResp = await env.ASSETS.fetch(request);
 if (assetResp.status !== 404) return assetResp;

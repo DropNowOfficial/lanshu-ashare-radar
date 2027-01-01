@@ -24,8 +24,10 @@
     if (typeof u.capitalYuan === "number") out.push("基准 " + (u.capitalYuan >= 10000 ? +(u.capitalYuan / 10000).toFixed(1) + " 万" : u.capitalYuan + " 元"));
     return out.join(" · ");
   }
+  const isDemo = () => document.documentElement.dataset.publicDemo === "1";
   function lockLine() {
     const st = V.status();
+    if (isDemo()) return '<p class="gc-user-hint">公开演示：以上都是虚构示例账本，改动刷新后复原。</p>';
     if (!V.vaultLock()) return '<p class="gc-user-hint">这个部署没有开口令锁，知道网址的人都能读到账本。</p>';
     if (st === "LOCKED" || !V.hasPin()) return '<button type="button" class="gc-user-act" data-vault="unlock">输入口令解锁</button>';
     return '<button type="button" class="gc-user-act" data-vault="lock">锁定这台设备（清掉本机口令和缓存）</button>';
@@ -51,9 +53,11 @@
         )
         .join("") +
       '<div class="gc-user-sep"></div>' +
-      '<button type="button" class="gc-user-act" data-vault="new">＋ 新建用户</button>' +
-      '<button type="button" class="gc-user-act" data-vault="edit">修改当前用户</button>' +
-      (V.users().length > 2 || V.users().some((u) => u.archived) ? '<button type="button" class="gc-user-act" data-vault="tidy">整理用户列表</button>' : "") +
+      (isDemo()
+        ? ""
+        : '<button type="button" class="gc-user-act" data-vault="new">＋ 新建用户</button>' +
+          '<button type="button" class="gc-user-act" data-vault="edit">修改当前用户</button>' +
+          (V.users().length > 2 || V.users().some((u) => u.archived) ? '<button type="button" class="gc-user-act" data-vault="tidy">整理用户列表</button>' : "")) +
       lockLine() +
       "</div>"
     );
