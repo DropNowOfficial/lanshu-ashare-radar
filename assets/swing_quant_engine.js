@@ -1352,25 +1352,37 @@
     var commodityCrash = Boolean(opts.commodityCrash);
     var starBlocked = /^68[89]/.test(code) && opts.starPermitted === false;
     var riskFailReasons = Array.isArray(opts.riskFailReasons) ? opts.riskFailReasons : [];
+    var holdingDangerReasons = Array.isArray(opts.holdingDangerReasons) ? opts.holdingDangerReasons : [];
 
-    var mineReasons = [];
-    if (isSt || isInv || advDanger || (pe !== null && pe < 0)) {
-      mineReasons.push('这家公司主业亏钱或存在立案警示风险，不碰');
-    }
-    if ((pe !== null && pe > 180) || bubbleFade60 || surgeTooFast || (!hasHolding && bias20Pct >= 22)) {
-      mineReasons.push('前期炒得太疯或估值虚高正在退潮，哪怕涨停也不追');
+    // 区分「持仓硬否决（ST/立案/解禁冻结/商品崩盘，与专业版 VETO_TRAP 完全一致）」与「新开仓排雷（PE<0/PE>180/60日爆炒退潮/高乖离，仅拦新买，不误杀未破位持仓）」
+    var hardHoldingReasons = [];
+    if (isSt || isInv || advDanger) {
+      hardHoldingReasons.push('这家公司存在风险警示或立案利空，不留');
     }
     if (isFreeze || commodityCrash) {
-      mineReasons.push(commodityCrash ? '上游原材料价格正在大跌，避开不抄底' : '近期有大额解禁或股东减持抛压，先避开');
+      hardHoldingReasons.push(commodityCrash ? '上游原材料价格正在大跌，避开不抄底' : '近期有大额解禁或股东减持抛压，先避开');
+    }
+    holdingDangerReasons.forEach(function (r) {
+      if (r && hardHoldingReasons.indexOf(r) < 0) hardHoldingReasons.push(r);
+    });
+
+    var entryOnlyReasons = [];
+    if (pe !== null && pe < 0) {
+      entryOnlyReasons.push('这家公司主业亏钱或存在立案警示风险，不碰');
+    }
+    if ((pe !== null && pe > 180) || bubbleFade60 || surgeTooFast || bias20Pct >= 20) {
+      entryOnlyReasons.push('前期炒得太疯或估值虚高正在退潮，哪怕涨停也不追');
     }
     riskFailReasons.forEach(function (r) {
-      if (r && mineReasons.indexOf(r) < 0) mineReasons.push(r);
+      if (r && hardHoldingReasons.indexOf(r) < 0 && entryOnlyReasons.indexOf(r) < 0) entryOnlyReasons.push(r);
     });
+
+    var mineReasons = hasHolding ? hardHoldingReasons.slice() : hardHoldingReasons.concat(entryOnlyReasons);
     var hardMineVeto = mineReasons.length > 0;
     if (!hasHolding && starBlocked) {
       mineReasons.push('当前账户未开通科创板权限，这只只看不下单');
     }
-    var entryVeto = mineReasons.length > 0;
+    var entryVeto = hardMineVeto || entryOnlyReasons.length > 0 || (!hasHolding && starBlocked);
 
     // 大盘周/月趋势门控（只看已收盘指数日线）
     var market = 'UNKNOWN', marketClose = null, marketMa20 = null, marketMa50 = null, marketDate = '';
@@ -1396,31 +1408,35 @@
       }
     }
 
-    // 第二关：免盯盘双层收盘风控（周五黄灯观察线 + -12%~-15% 整数/半元红灯真退场线）
-    var bandPct = clip(Number(opts.stopBandPct) > 0 ? Number(opts.stopBandPct) : 0.12, 0.12, 0.15);
+    // 第二关：与专业版 computeUnifiedSwingPlan 100% 同源对齐的精确止损/止盈/买入区间（保留 0.01 元精度，禁止半元四舍五入截断）
+    var dp = isEtf ? 3 : 2;
+    var roundExact = function (v) {
+      var x = Number(v);
+      if (!isFinite(x) || !(x > 0)) return 0;
+      var m = dp === 3 ? 1000 : 100;
+      return Math.round(x * m) / m;
+    };
+    var fmtExact = function (v) {
+      var x = Number(v);
+      return isFinite(x) && x > 0 ? x.toFixed(dp) : '--';
+    };
+    var bandPct = clip(Number(opts.stopBandPct) > 0 ? Number(opts.stopBandPct) : 0.12, 0.07, 0.15);
     var anchorRef = hasHolding && holdCost > 0 ? holdCost : (lastClose > 0 ? lastClose : ma20);
-    var atrSpan = clip(3.5 * atr, 0.08 * ma20, 0.15 * ma20);
-    var rawStop = hasHolding && holdCost > 0
-      ? holdCost * (1 - bandPct)
-      : Math.max(anchorRef * 0.85, Math.min(anchorRef * (1 - bandPct), ma20 - atrSpan));
-    var hardStop = roundHalfYuan(rawStop, isEtf);
-    var stopBasis = 'family_wide';
-    var trimStage = hasHolding ? countProfitTrims(holding, holdCost) : 0;
-    // 砍掉 +8% 秒抬保本：只有浮盈满 +18% 且已分批锁利后，才按十周线慢抬保护位
-    if (hasHolding && holdCost > 0 && trimStage >= 1 && lastClose >= holdCost * 1.18) {
-      var slowLift = roundHalfYuan(Math.min(holdCost, ma50 * 0.97), isEtf);
-      if (slowLift > hardStop) {
-        hardStop = slowLift;
-        stopBasis = 'weekly_lift';
-      }
+    var sw = hasBars ? computeUnifiedSwingPlan(stock, bars, holding, advisoryItem, {
+      mode: 'SWING',
+      closedBarsOnly: true,
+      priceDecimals: dp,
+      marketBars: opts.marketBars
+    }) : null;
+    var hardStop = sw ? sw.hardStop : (hasHolding && holding && Number(holding.hardStop) > 0 ? roundExact(holding.hardStop) : roundExact(anchorRef * (1 - bandPct)));
+    var stopBasis = (sw && sw.cadence && sw.cadence.stopBasis) || (hasHolding && holding && Number(holding.hardStop) > 0 ? 'holding' : 'swing_ssot');
+    if (hasHolding && Number(opts.runnerTrailLine) > hardStop) {
+      hardStop = roundExact(opts.runnerTrailLine);
+      stopBasis = 'runner_trail';
     }
-    if (hasHolding && holding && Number(holding.hardStop) > 0 && isFinite(Number(holding.hardStop))) {
-      hardStop = roundHalfYuan(Number(holding.hardStop), isEtf);
-      stopBasis = 'holding';
-    }
-    if (!(hardStop > 0) && anchorRef > 0) hardStop = roundHalfYuan(anchorRef * (1 - bandPct), isEtf);
+    if (!(hardStop > 0) && anchorRef > 0) hardStop = roundExact(anchorRef * 0.93);
 
-    var weeklyObserveLine = roundHalfYuan(ma50 > 0 ? ma50 : ma20, isEtf);
+    var weeklyObserveLine = roundExact(ma50 > 0 ? ma50 : ma20);
     var isWeekClose = opts.isWeekClose === true || isWeekCloseBar(bars, bars.length - 1);
     var weekObserveTriggered = isWeekClose && lastClose < weeklyObserveLine && lastClose >= hardStop;
 
@@ -1437,9 +1453,10 @@
     var rail = isValueDividend ? 'VALUE_DIVIDEND' : 'TREND_ELASTIC';
     var railLabel = isValueDividend ? '低估值高分红稳健股' : '趋势波段股';
 
-    var buyLow = roundHalfYuan(Math.max(hardStop + 0.5, ma20 - 0.9 * atr), isEtf);
-    var buyHigh = roundHalfYuan(Math.max(buyLow + (isEtf ? 0.02 : 0.5), (isValueDividend ? ma50 * 1.04 : ma20 + 0.5 * atr)), isEtf);
-    var t1TrimLow = roundHalfYuan(anchorRef * 1.18, isEtf);
+    var buyLow = sw ? sw.buyLow : roundExact(Math.max(hardStop + 0.02, ma20 - 0.8 * atr));
+    var buyHigh = sw ? sw.buyHigh : roundExact(Math.max(buyLow + 0.02, ma20 + 0.5 * atr));
+    var t1TrimLow = sw ? sw.t1TrimLow : roundExact(anchorRef * 1.08);
+    var t1TrimHigh = sw ? sw.t1TrimHigh : roundExact(t1TrimLow + 0.5 * atr);
 
     // 仓位上限联动：单票 <= 15% 总资金，单次真止损伤总本金 <= 2%
     var minBuyLot = /^68[89]/.test(code) ? 200 : 100;
@@ -1473,33 +1490,34 @@
       state = 'MINE_VETO';
       actionWord = hasHolding ? '次日退出' : '拉黑不碰';
       plainReason = mineReasons[0];
-    } else if (lastClose < hardStop) {
+    } else if (lastClose < hardStop || (sw && sw.state === 'STOP_BREACH')) {
       light = 'RED';
       state = 'STOP_BREACH';
       actionWord = hasHolding ? '收盘破底线，次日卖出' : '破位不买';
       plainReason = hasHolding
-        ? '今日收盘价已跌破 ' + fmtHalfYuan(hardStop, isEtf) + ' 元红灯底线，明天从容卖出避险'
+        ? '今日收盘价 ' + fmtExact(lastClose) + ' 元已跌破 ' + fmtExact(hardStop) + ' 元红灯止损线，明天从容卖出避险'
         : '股价还在防守底线下方，先不接飞刀';
     } else if (hasHolding) {
-      if (lastClose >= t1TrimLow) {
+      var hitTrim = sw ? (sw.state === 'UPPER_TRIM' || lastClose >= t1TrimLow) : (lastClose >= t1TrimLow);
+      if (hitTrim) {
         light = 'GREEN';
         state = 'PROFIT_HARVEST';
         actionWord = holdShares >= 2 * minBuyLot ? '可落袋一半' : '继续拿着';
         plainReason = holdShares >= 2 * minBuyLot
-          ? '账面已赚超一成八，可卖出一半落袋为安，剩下继续慢拿'
-          : '走势健康但只有一手不用拆，收盘不破 ' + fmtHalfYuan(hardStop, isEtf) + ' 元就安心拿着';
-      } else if (weekObserveTriggered || lastClose < ma20 * 0.98) {
+          ? '股价已到减仓位 ' + fmtExact(t1TrimLow) + ' 元上方，可卖出一半落袋为安，剩下把保护线抬到成本继续拿'
+          : '已过减仓位 ' + fmtExact(t1TrimLow) + ' 元但只有一手不用拆，收盘不破 ' + fmtExact(hardStop) + ' 元就继续拿着';
+      } else if (weekObserveTriggered || lastClose < ma20 * 0.98 || (sw && sw.state === 'MID_DOWNTREND')) {
         light = 'YELLOW';
         state = 'WEEKLY_OBSERVE';
         actionWord = '拿着观察，别补仓';
         plainReason = weekObserveTriggered
-          ? '周五收盘落在 ' + fmtHalfYuan(weeklyObserveLine, isEtf) + ' 元观察线下方，只停买不割肉，未破 ' + fmtHalfYuan(hardStop, isEtf) + ' 元底线不用跑'
-          : '这两天走得偏软但公司没坏，只要收盘不跌破 ' + fmtHalfYuan(hardStop, isEtf) + ' 元就安心拿着、别急着补仓';
+          ? '周五收盘落在 ' + fmtExact(weeklyObserveLine) + ' 元观察线下方，只停买不割肉，未破 ' + fmtExact(hardStop) + ' 元底线不用跑'
+          : '这两天走得偏软但未破止损，只要收盘不跌破 ' + fmtExact(hardStop) + ' 元就持有观察、不补仓';
       } else {
         light = 'GREEN';
         state = 'STEADY_HOLD';
         actionWord = '安心拿着';
-        plainReason = '走势平稳，盘中上下晃动不用管，记住收盘跌破 ' + fmtHalfYuan(hardStop, isEtf) + ' 元再退场';
+        plainReason = '在持有等待区内，盘中上下晃动不用管，收盘跌破 ' + fmtExact(hardStop) + ' 元再退场';
       }
     } else {
       // 未持仓
@@ -1507,7 +1525,7 @@
         light = 'RED';
         state = 'ENTRY_VETO';
         actionWord = '不买';
-        plainReason = mineReasons[0];
+        plainReason = mineReasons[0] || entryOnlyReasons[0] || '未过买前排雷，不开新仓';
       } else if (cooldownLeft > 0) {
         light = 'YELLOW';
         state = 'COOLDOWN_LOCK';
@@ -1526,12 +1544,12 @@
         state = 'WAIT_GREEN_MARKET';
         actionWord = '暂不买，等绿灯';
         plainReason = '公司底子干净，但大盘还没走稳转暖，先记在本子上等绿灯再买';
-      } else if (bars.length >= 50 && ma20 >= 0.98 * ma50 && lastClose >= buyLow && lastClose <= buyHigh) {
+      } else if (sw ? (sw.state === 'DIP_BUY' && market === 'OK') : (bars.length >= 50 && ma20 >= 0.98 * ma50 && lastClose >= buyLow && lastClose <= buyHigh)) {
         light = 'GREEN';
         state = 'FAMILY_BUY_ZONE';
         entryAllowed = addLots >= minBuyLot;
         actionWord = entryAllowed ? '可分批买进' : '额度不足暂不买';
-        plainReason = '大盘亮绿灯且股价回到舒服区间，可分批买进，买后按三到六个月慢拿';
+        plainReason = '大盘亮绿灯且缩量企稳进入买入区 ' + fmtExact(buyLow) + ' 到 ' + fmtExact(buyHigh) + ' 元，可分批买进';
       } else {
         light = 'YELLOW';
         state = 'WATCH_ONLY';
@@ -1558,9 +1576,10 @@
       mineReasons: mineReasons,
       entryAllowed: entryAllowed,
       hardStop: hardStop,
-      hardStopText: fmtHalfYuan(hardStop, isEtf),
+      hardStopText: fmtExact(hardStop),
       weeklyObserveLine: weeklyObserveLine,
-      weeklyObserveText: fmtHalfYuan(weeklyObserveLine, isEtf),
+      weeklyObserveText: fmtExact(weeklyObserveLine),
+      t1TrimHigh: t1TrimHigh,
       weekObserveTriggered: weekObserveTriggered,
       stopBandPct: Math.round(bandPct * 100),
       stopBasis: stopBasis,
