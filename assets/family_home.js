@@ -47,7 +47,7 @@
   }
   function getPin() {
     try {
-      return (root.sessionStorage && root.sessionStorage.getItem(PIN_KEY)) || getStore("guanchao_vault_pin_v1") || "";
+      return (root.sessionStorage && root.sessionStorage.getItem(PIN_KEY)) || getStore("guanchao_admin_pin_v1") || getStore("guanchao_vault_pin_v1") || "";
     } catch (_e) {
       return "";
     }
@@ -55,7 +55,14 @@
   function setPin(p) {
     var clean = String(p || "").trim();
     try {
-      if (root.sessionStorage) root.sessionStorage.setItem(PIN_KEY, clean);
+      if (root.sessionStorage) {
+        if (clean) root.sessionStorage.setItem(PIN_KEY, clean);
+        else root.sessionStorage.removeItem(PIN_KEY);
+      }
+      if (root.localStorage) {
+        if (clean) root.localStorage.setItem("guanchao_admin_pin_v1", clean);
+        else root.localStorage.removeItem("guanchao_admin_pin_v1");
+      }
     } catch (_e) {}
   }
 
@@ -196,10 +203,11 @@
 
   function activeAccount() {
     var sel = $("fhAcctSelect");
-    return (sel && sel.value) || getStore(ACCT_KEY) || "lanshu-master";
+    var v = sel && sel.value && sel.value !== "demo" ? sel.value : "";
+    return v || getStore(ACCT_KEY) || "lanshu-master";
   }
 
-  function loadBrief() {
+  function loadBrief(fromPinAttempt) {
     var sel = $("fhAcctSelect");
     var acct = activeAccount();
     var headers = { Accept: "application/json" };
@@ -211,9 +219,18 @@
       })
       .then(function (j) {
         if (!j || !j.ok) throw new Error("brief_failed");
-        if (Array.isArray(j.users) && sel && !sel.__populated) {
+        if (j.vaultLocked) {
+          if (pin) {
+            setPin("");
+            if (fromPinAttempt) showToast("口令不正确，请重新输入");
+          }
+          if (sel) {
+            sel.__populated = false;
+            sel.innerHTML = '<option value="demo">公开演示账本（解锁后切换实盘）</option>';
+          }
+        } else if (Array.isArray(j.users) && j.users.length && sel && !sel.__populated) {
           sel.__populated = true;
-          var cur = acct;
+          var cur = getStore(ACCT_KEY) || acct;
           sel.innerHTML = j.users
             .filter(function (u) { return u && !u.archived; })
             .map(function (u) {
@@ -221,6 +238,7 @@
             })
             .join("");
           if (j.users.some(function (u) { return u.key === cur; })) sel.value = cur;
+          if (fromPinAttempt) showToast("家庭账本已解锁");
         }
         renderBriefPayload(j);
       })
@@ -367,15 +385,16 @@
     }
 
     var pinBtn = $("fhPinSubmit");
-    if (pinBtn) {
-      pinBtn.addEventListener("click", function () {
-        var inp = $("fhPinInput");
-        if (inp && inp.value.trim()) {
-          setPin(inp.value.trim());
-          loadBrief();
-        }
-      });
+    var pinInp = $("fhPinInput");
+    function submitFamilyPin() {
+      if (pinInp && pinInp.value.trim()) {
+        setPin(pinInp.value.trim());
+        pinInp.value = "";
+        loadBrief(true);
+      }
     }
+    if (pinBtn) pinBtn.addEventListener("click", submitFamilyPin);
+    if (pinInp) pinInp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); submitFamilyPin(); } });
 
     var checkBtn = $("fhCheckBtn");
     if (checkBtn) checkBtn.addEventListener("click", runThreeQuestionCheck);

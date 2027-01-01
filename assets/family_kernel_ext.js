@@ -60,6 +60,125 @@
     };
   }
 
+  // 双版本共享新开仓排雷锁（PE<0 / PE>180 / 60日翻倍爆炒退潮）：仅拦截新开仓与加仓，绝不误杀已持仓且未破止损位的老仓
+  var origCoreDecide = core.decide;
+  if (typeof origCoreDecide === "function") {
+    core.decide = function (input, dep) {
+      var d = origCoreDecide(input, dep);
+      if (!d || d.status !== "OK" || d.buyLock || d.kind === "ETF" || !d.plan) return d;
+      var inp = input || {};
+      var decPe = inp.pe !== undefined && num(inp.pe) !== null ? num(inp.pe)
+        : (inp.tape && num(inp.tape.pe) !== null ? num(inp.tape.pe)
+        : (inp.quote && num(inp.quote.pe) !== null ? num(inp.quote.pe) : null));
+      var closedB = closedBars(inp.bars, num(inp.nowMs) !== null ? num(inp.nowMs) : Date.now(), inp.barsCapturedMs);
+      var tradB = closedB.filter(function (b) { return Number(b.v) > 0; });
+      var lastC = tradB.length ? Number(tradB[tradB.length - 1].c) : (d.px || 0);
+      var win60 = tradB.length >= 60 ? tradB.slice(-60) : tradB;
+      var hi60 = win60.length ? Math.max.apply(null, win60.map(function (b) { return Number(b.h); })) : lastC;
+      var lo60 = win60.length ? Math.min.apply(null, win60.map(function (b) { return Number(b.l); })) : lastC;
+      var ratio60 = lo60 > 0 ? hi60 / lo60 : 1;
+      var bubble60 = !d.plan.hasHolding && win60.length >= 20 && ((ratio60 >= 1.85 && lastC <= hi60 * 0.85) || ratio60 >= 2.0);
+      if (!((decPe !== null && (decPe < 0 || decPe > 180)) || bubble60)) return d;
+      var bWhy = decPe !== null && decPe < 0
+        ? "滚动市盈率为负（主业亏损无盈利垫底），禁开新仓。"
+        : decPe !== null && decPe > 180
+          ? "滚动市盈率超 180 倍估值虚高，禁开新仓与加仓。"
+          : "近 60 日翻倍爆炒后正在退潮，哪怕涨停也不追买。";
+      var lock = deepFreeze({
+        kind: "BUBBLE_FADE",
+        short: decPe !== null && decPe < 0 ? "亏损排雷" : "泡沫退潮",
+        zoneLabel: (decPe !== null && decPe < 0 ? "亏损排雷" : "估值虚高/爆炒退潮") + " · 不买",
+        reason: bWhy
+      });
+      var holder = !!d.plan.hasHolding;
+      var nextPlan = Object.assign({}, d.plan, {
+        buyLock: lock,
+        entryAllowed: false,
+        addRuleText: (holder ? "加仓：" : "买入：") + lock.reason
+      });
+      delete nextPlan.addLots;
+      delete nextPlan.buyLow;
+      delete nextPlan.buyHigh;
+      var nextZone = d.zone;
+      var nextZoneLabel = d.zoneLabel;
+      var nextTone = d.tone;
+      if (d.plan.state === "DIP_BUY" || d.plan.state === "DIP_WATCH") {
+        nextPlan.state = "BUY_LOCKED";
+        nextPlan.stateLabel = lock.zoneLabel;
+        nextPlan.badgeTone = "danger";
+        nextPlan.actionHeadline = lock.reason + (holder ? "止损与减仓规则照旧。" : "");
+        nextZone = "BUY_LOCKED";
+        nextZoneLabel = lock.zoneLabel;
+        nextTone = "danger";
+      }
+      var nextLevels = d.levels;
+      if (nextLevels && (nextLevels.buyLow !== undefined || nextLevels.buyHigh !== undefined)) {
+        nextLevels = Object.assign({}, nextLevels);
+        delete nextLevels.buyLow;
+        delete nextLevels.buyHigh;
+        deepFreeze(nextLevels);
+      }
+      return deepFreeze(Object.assign({}, d, {
+        buyLock: lock,
+        zone: nextZone,
+        zoneLabel: nextZoneLabel,
+        tone: nextTone,
+        levels: nextLevels,
+        plan: deepFreeze(nextPlan)
+      }));
+    };
+  }
+
+  var origDecisionFor = K.decisionFor;
+  if (typeof origDecisionFor === "function") {
+    K.decisionFor = function (stock, holding, advisory) {
+      var d = origDecisionFor(stock, holding, advisory);
+      if (!d || d.status !== "OK" || d.buyLock || d.kind === "ETF" || !stock) return d;
+      var stPe = num(stock.pe);
+      if (stPe === null || !(stPe < 0 || stPe > 180)) return d;
+      var lock = deepFreeze({
+        kind: "BUBBLE_FADE",
+        short: stPe < 0 ? "亏损排雷" : "泡沫退潮",
+        zoneLabel: (stPe < 0 ? "亏损排雷" : "估值虚高(>180x)") + " · 不买",
+        reason: stPe < 0 ? "滚动市盈率为负（主业亏损无盈利垫底），禁开新仓。" : "滚动市盈率超 180 倍估值虚高，禁开新仓与加仓。"
+      });
+      var holder = !!(d.plan && d.plan.hasHolding);
+      var nextPlan = Object.assign({}, d.plan, {
+        buyLock: lock,
+        entryAllowed: false,
+        addRuleText: (holder ? "加仓：" : "买入：") + lock.reason
+      });
+      delete nextPlan.addLots;
+      delete nextPlan.buyLow;
+      delete nextPlan.buyHigh;
+      var nextZone = d.zone, nextZoneLabel = d.zoneLabel, nextTone = d.tone;
+      if (d.plan && (d.plan.state === "DIP_BUY" || d.plan.state === "DIP_WATCH")) {
+        nextPlan.state = "BUY_LOCKED";
+        nextPlan.stateLabel = lock.zoneLabel;
+        nextPlan.badgeTone = "danger";
+        nextPlan.actionHeadline = lock.reason + (holder ? "止损与减仓规则照旧。" : "");
+        nextZone = "BUY_LOCKED";
+        nextZoneLabel = lock.zoneLabel;
+        nextTone = "danger";
+      }
+      var nextLevels = d.levels;
+      if (nextLevels && (nextLevels.buyLow !== undefined || nextLevels.buyHigh !== undefined)) {
+        nextLevels = Object.assign({}, nextLevels);
+        delete nextLevels.buyLow;
+        delete nextLevels.buyHigh;
+        deepFreeze(nextLevels);
+      }
+      return deepFreeze(Object.assign({}, d, {
+        buyLock: lock,
+        zone: nextZone,
+        zoneLabel: nextZoneLabel,
+        tone: nextTone,
+        levels: nextLevels,
+        plan: deepFreeze(nextPlan)
+      }));
+    };
+  }
+
   var FAMILY_EXTRA_ZH = [
     [/\*ST|ST/gi, "风险警示"],
     [/dipCheck/gi, "回踩检查"],
@@ -121,7 +240,24 @@
       nowMs: nowMs
     });
     var failReasons = familyRiskReasonsFromAudit(audit);
-    var lastClose = tradable.length ? Number(tradable[tradable.length - 1].c) : (num(input.quote && input.quote.px) || 0);
+    var holdingDangerReasons = [];
+    if (audit && Array.isArray(audit.dims)) {
+      audit.dims.forEach(function (d) {
+        if (d && d.state === "FAIL" && d.key === "regulatory" && d.severity === "danger") {
+          holdingDangerReasons.push("这家公司被挂了风险警示或正在立案调查，坚决不留");
+        }
+      });
+    }
+    var runnerTrailLine = null;
+    if (input.holding && typeof core.lifecycle === "function") {
+      var life = core.lifecycle(input.holding);
+      if (life && life.state === "RUNNER" && tradable.length >= 10) {
+        var ma10Val = sma(tradable, 10);
+        if (ma10Val !== null) runnerTrailLine = ma10Val;
+      }
+    }
+    var livePxIn = num(input.px) !== null ? num(input.px) : num(input.quote && input.quote.px);
+    var lastClose = livePxIn !== null && livePxIn > 0 ? livePxIn : (tradable.length ? Number(tradable[tradable.length - 1].c) : 0);
     var stock = {
       code: code,
       name: name,
@@ -146,7 +282,9 @@
       isValueDividend: input.isValueDividend,
       isWeekClose: input.isWeekClose,
       barsSinceStopExit: input.barsSinceStopExit,
-      riskFailReasons: failReasons
+      riskFailReasons: failReasons,
+      holdingDangerReasons: holdingDangerReasons,
+      runnerTrailLine: runnerTrailLine
     });
     return deepFreeze(Object.assign({}, plan, {
       status: plan.state === "UNVERIFIED" ? "UNVERIFIED" : "OK",
@@ -165,15 +303,22 @@
     }
     var last = closed[closed.length - 1];
     var c = Number(last.c);
+    var ma5 = sma(closed, 5);
+    var ma10 = sma(closed, 10);
     var ma20 = sma(closed, 20);
-    var ma50 = closed.length >= 50 ? sma(closed, 50) : ma20;
+    var prev20 = closed.length >= 21 ? closed.slice(-21, -1) : closed.slice(0, -1);
+    var low20 = prev20.length ? Math.min.apply(null, prev20.map(function (b) { return Number(b.l); })) : 0;
+    var high20 = prev20.length ? Math.max.apply(null, prev20.map(function (b) { return Number(b.h); })) : Infinity;
+    if ((low20 > 0 && c < low20) || (c < ma20 && !(ma10 !== null && c >= ma10 && (ma5 === null || ma5 >= ma10)))) {
+      return { status: "OK", light: "RED", lightText: "红灯", targetCheng: 3, lastDate: last.d, plainState: "大盘跌破均线防守位，处在休息防守期" };
+    }
     if (c < ma20) {
-      return { status: "OK", light: "RED", lightText: "红灯", targetCheng: 3, lastDate: last.d, plainState: "大盘整体偏弱，处在休息防守期" };
+      return { status: "OK", light: "YELLOW", lightText: "黄灯", targetCheng: 3, lastDate: last.d, plainState: "大盘还在二十日均线下方修复，只宜轻仓观察" };
     }
-    if (ma50 !== null && c < ma50) {
-      return { status: "OK", light: "YELLOW", lightText: "黄灯", targetCheng: 5, lastDate: last.d, plainState: "大盘初步企稳但还没全面走强，只宜小步慢做" };
+    if (prev20.length >= 20 && c >= high20) {
+      return { status: "OK", light: "GREEN", lightText: "绿灯", targetCheng: 7, lastDate: last.d, plainState: "大盘突破近二十日高点走强，可按计划分批布局" };
     }
-    return { status: "OK", light: "GREEN", lightText: "绿灯", targetCheng: 7, lastDate: last.d, plainState: "大盘大趋势稳健向上，可按计划分批布局" };
+    return { status: "OK", light: "GREEN", lightText: "绿灯", targetCheng: 5, lastDate: last.d, plainState: "大盘站稳二十日均线上方，总仓位不超过五成按计划做" };
   }
   function familyPushGate(input) {
     input = input || {};
@@ -285,7 +430,7 @@
     } else {
       lines.push("· 手里持仓：当前账户空仓防守中，没有需要操心割肉的持仓。");
     }
-    lines.push("· 跌到哪真要跑：只要收盘没比买进价跌满 " + stopBandPct + "%（且公司没爆亏钱雷），盘中晃动全当没看见；真破了次日再卖。");
+    lines.push("· 跌到哪真要跑：每只持仓与专业版共用同一条精确到分的收盘止损线，盘中晃动不用管，只有收盘跌破止损线才在次日卖出。");
     lines.push("· 打算拿多久：咱做的是慢波段，买进后按 " + holdHorizon + " 的账期拿，不天天折腾交手续费。");
     if (blacklist.length > 0) {
       var bNames = blacklist.slice(0, 3).map(function (c) { return c.name; }).join("、");
@@ -303,7 +448,7 @@
 
     var coreNumbers = [
       { value: mkt.targetCheng + " 成", label: "建议股票总仓位上限" },
-      { value: stopBandPct + "%", label: "收盘红灯真退场幅度" },
+      { value: "精确到分", label: "双版同源收盘止损" },
       { value: holdHorizon, label: "单笔计划持有周期" }
     ];
 
