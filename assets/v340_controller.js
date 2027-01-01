@@ -137,7 +137,7 @@
           key: "t1_trim",
           price: t.t1TrimLow,
           bandLow: t.t1TrimLow,
-          bandHigh: t.trimHigh,
+          bandHigh: t.t1TrimHigh,
           label: "▼ 获利" + o + " " + t.t1TrimLow.toFixed(2),
           title: "获利" + o,
           shortLabel: "T1获利减仓",
