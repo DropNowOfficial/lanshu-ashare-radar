@@ -101,6 +101,7 @@
     return String(html || "")
       .replace(/<br\s*\/?>/gi, " ")
       .replace(/<[^>]+>/g, "")
+      .replace("&nbsp;", " ")
       .replace(/&nbsp;/g, " ")
       .replace(/&amp;/g, "&")
       .replace(/&lt;/g, "<")
@@ -238,7 +239,7 @@
       const r = await fetch(window.location.origin + "/api/flashes?_=" + Date.now());
       if (!r.ok) return [];
       const j = await r.json();
-      return (j && j.ok && Array.isArray(j.items)) ? j.items.filter((x) => x && x.content) : [];
+      return (j && j.ok && Array.isArray(j.items)) ? j.items.filter((x) => x && x.content).map((x) => Object.assign({ source: j.source || "新浪7×24电报" }, x, { source: x.source || j.source || "新浪7×24电报" })) : [];
     };
     const results = await Promise.allSettled([fetchJin10Live(), fetchSina7x24(), fetchEdgeCls()]);
     if (results[2] && results[2].status === "fulfilled" && results[2].value.length) {

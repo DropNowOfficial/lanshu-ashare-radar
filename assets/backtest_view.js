@@ -171,8 +171,8 @@
       : -1;
     var defs = [
       { key: "rule_a", label: "箱体低吸（内核在用的规则）", color: cssVar("--celadon", "#2e7d6b"), width: 2.2 },
-      { key: "rule_b", label: "旧版 B · 下跌硬接（对照）", color: cssVar("--ochre", "#b7791f"), width: 1.3 },
-      { key: "rule_c", label: "对照：追高", color: cssVar("--cinnabar", "#c0392b"), width: 1.3 },
+      { key: "rule_b", label: "旧版 B · 下跌硬接（反面纪律对照）", color: cssVar("--ochre", "#b7791f"), width: 1.3 },
+      { key: "rule_c", label: "反面纪律对照：追高", color: cssVar("--cinnabar", "#c0392b"), width: 1.3 },
       { key: "sse", label: "上证综指（什么都不做）", color: cssVar("--ink", "#222"), width: 1.3, dash: [4, 3] },
     ];
     var series = defs

@@ -32,13 +32,13 @@
       if (c.event) {
         out.push("<li>" + e(c.event.detail) + "</li>");
         (c.event.evidence || []).forEach(function (x) {
-          out.push("<li>" + e(x.source) + "：" + e(x.text) + '<span class="gb-asof num">' + e(x.asOf || "") + "</span></li>");
+          out.push("<li>" + e(x.source || "市场快讯") + "：" + e(x.text) + '<span class="gb-asof num">' + e(x.asOf || "") + "</span></li>");
         });
       }
       if (c.news) {
         out.push("<li>消息与盘面：" + e(c.news.label ? c.news.label + "。" : "") + e(c.news.detail) + "</li>");
         (c.news.evidence || []).forEach(function (x) {
-          out.push("<li>" + e(x.source) + "：" + e(x.text) + '<span class="gb-asof num">' + e(x.asOf || "") + "</span></li>");
+          out.push("<li>" + e(x.source || "市场快讯") + "：" + e(x.text) + '<span class="gb-asof num">' + e(x.asOf || "") + "</span></li>");
         });
       }
       return out.join("");
