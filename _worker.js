@@ -205,7 +205,8 @@ await kv.put(REGISTRY_KEY, JSON.stringify(reg));
 return reg;
 }
 function registryView(reg, env, extra) {
-return Object.assign({ ok: true, rev: reg.rev, updatedAt: reg.updatedAt, vaultLock: vaultLockOn(env), users: reg.users }, extra || {});
+const cleanUsers = Array.isArray(reg.users) ? reg.users.filter((u) => u && u.key !== "e2e-ci-probe") : [];
+return Object.assign({ ok: true, rev: reg.rev, updatedAt: reg.updatedAt, vaultLock: vaultLockOn(env), users: cleanUsers }, extra || {});
 }
 function newUserKey(users) {
 for (let i = 0; i < 8; i++) {
@@ -1924,6 +1925,7 @@ time: bjt.toISOString().slice(11, 19),
 title: x.title || (x.brief ? x.brief.slice(0, 48) : ""),
 content: x.brief || x.content || x.title || "",
 brief: x.brief || x.content || "",
+source: "财联社电报",
 level: x.level || "C",
 url: x.id ? `https://www.cls.cn/detail/${x.id}` : "https://www.cls.cn/telegraph"
 };
@@ -1952,6 +1954,7 @@ time: ct.slice(11, 19) || new Date(Date.now() + 8 * 3600000).toISOString().slice
 title: mTitle ? mTitle[1] : rawTxt.slice(0, 48),
 content: rawTxt,
 brief: rawTxt,
+source: "新浪7×24电报",
 level: (x.Important || Number(x.top_value) > 0) ? "A" : "B",
 url: x.docurl || "https://finance.sina.com.cn/7x24/"
 };
@@ -2018,15 +2021,15 @@ if (kv && unlocked) {
 if (!kvOnly) {
 try {
 const reg = await loadRegistry(kv);
-users = Array.isArray(reg.users) ? reg.users : [];
+users = Array.isArray(reg.users) ? reg.users.filter((u) => u && u.key !== "e2e-ci-probe") : [];
 } catch (_e) {}
 }
 rec = await eodReadJson(kv, "acct:" + account, null);
 }
-const rawHoldings = rec && Array.isArray(rec.holdings) ? rec.holdings.filter((h) => h && h.code && Number(h.shares) > 0) : [];
+const rawHoldings = unlocked && rec && Array.isArray(rec.holdings) ? rec.holdings.filter((h) => h && h.code && Number(h.shares) > 0) : [];
 const heldSet = new Set(rawHoldings.map((h) => String(h.code)));
-const rawStars = rec && Array.isArray(rec.stars) ? rec.stars.filter((c) => /^\d{6}$/.test(String(c)) && !heldSet.has(String(c))).slice(0, 8) : [];
-const watchExtra = kv ? await eodReadJson(kv, "eod:watch", []) : [];
+const rawStars = unlocked && rec && Array.isArray(rec.stars) ? rec.stars.filter((c) => /^\d{6}$/.test(String(c)) && !heldSet.has(String(c))).slice(0, 8) : [];
+const watchExtra = (kv && unlocked) ? await eodReadJson(kv, "eod:watch", []) : ["600036", "600900", "510300"];
 const extraCodes = Array.isArray(watchExtra)
 ? watchExtra.map((s) => String(s || "").replace(/^[a-z]{2}/i, "")).filter((c) => /^\d{6}$/.test(c) && !heldSet.has(c) && !rawStars.includes(c)).slice(0, Math.max(0, 8 - rawStars.length))
 : [];
@@ -2056,18 +2059,18 @@ sym ? loadBarsForBrief(kv, sym, nowMs, kvOnly) : Promise.resolve([]),
 const q = quotes[code] || {};
 return { code, name: q.name || code, bars, notices, pe: q.pe !== undefined ? q.pe : null, holding: null };
 }));
-const prevSnap = kv ? await eodReadJson(kv, "eod:family_brief:" + account, null) : null;
+const prevSnap = (kv && unlocked) ? await eodReadJson(kv, "eod:family_brief:" + account, null) : null;
 const prevLight = prevSnap && prevSnap.marketLight ? prevSnap.marketLight : null;
 const brief = K.familyBrief({
 nowMs,
 marketBars: sseBars,
 holdings: holdingsInput,
 candidates: candidatesInput,
-capitalYuan: capYuan,
-starPermitted,
+capitalYuan: unlocked ? capYuan : null,
+starPermitted: unlocked ? starPermitted : true,
 prevMarketLight: prevLight
 });
-return { ok: true, account, vaultLocked: !unlocked, users, brief };
+return { ok: true, account: unlocked ? account : "demo", demoMode: !unlocked, vaultLocked: !unlocked, users, brief };
 }
 async function runFamilyBriefPipeline(env, scheduledTime) {
 const kv = eodKv(env);
