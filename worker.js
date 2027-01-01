@@ -74,63 +74,6 @@ function normalizePod(v) {
 return v === POD_VALUE ? POD_VALUE : POD_SWING;
 }
 const LEDGER_LABELS = { "lanshu-master": "主理人实战账本", "family-elder": "外婆/家人关爱账本" };
-/* ── 公开版（无账户体验）──
- * 仓库里恒为 false；Cloudflare Pages 构建时由 scripts/sync_worker.js 改成 true。
- * 公开版整个换掉 env：真实账本 KV 和口令一律拿不到，只剩下面这份虚构示例，且不落任何写入。 */
-const PUBLIC_BUILD = false;
-function isPublicDemo(env) {
-return PUBLIC_BUILD || Boolean(env && env.PUBLIC_DEMO === "1");
-}
-const DEMO_LEDGERS = [
-{ key: "lanshu-master", label: "示例 · 稳健蓝筹", capital: 200000, star: false, elder: false,
-holdings: [["600036", "招商银行", 200, 43.2], ["000333", "美的集团", 200, 101.5], ["600900", "长江电力", 500, 30.1]], stars: ["600519", "601318", "600276"] },
-{ key: "demo-growth", label: "示例 · 科技成长", capital: 300000, star: true, elder: false,
-holdings: [["300750", "宁德时代", 100, 205], ["002475", "立讯精密", 300, 44], ["688981", "中芯国际", 200, 121]], stars: ["002594", "601899"] },
-{ key: "family-elder", label: "示例 · 长辈账本", capital: 100000, star: false, elder: true,
-holdings: [["601088", "中国神华", 200, 50], ["601318", "中国平安", 200, 60]], stars: ["600900", "600519"] }
-];
-const DEMO_STAMP = "2026-12-31T07:00:00.000Z";
-function demoStore() {
-const store = new Map();
-const users = DEMO_LEDGERS.map((d) => ({ key: d.key, label: d.label, capitalYuan: d.capital, star688: d.star, elderMode: d.elder, archived: false, createdAt: DEMO_STAMP }));
-store.set("acct:__registry", JSON.stringify({ v: 1, rev: 1, updatedAt: DEMO_STAMP, users }));
-for (const d of DEMO_LEDGERS) {
-const holdings = d.holdings.map(([code, name, shares, cost]) => ({
-code, name, pod: "SWING", shares, totalShares: shares, availableShares: shares, lockedBuyShares: 0, cost, bareAvgYuan: cost,
-mwaCostPoolCents: Math.round(shares * cost * 100), buyCostPoolCents: Math.round(shares * cost * 100), note: "虚构示例持仓", lots: []
-}));
-store.set("acct:" + d.key, JSON.stringify({
-schemaVersion: VERSION, account: d.key, label: d.label, rev: 1, updatedAt: DEMO_STAMP, costBasis: "diluted",
-feeConfig: { commRate: 0.00025, waiveMin5: false }, holdings, stars: d.stars, elderMode: d.elder,
-accountProfile: { accountId: d.key, label: d.label, mode: "full_access", principalCents: d.capital * 100, floorCents: null, permissions: { STAR: d.star } }
-}));
-}
-return store;
-}
-let demoKv = null;
-/* 公开版提示条：只由服务端写进公开版返回的页面，仓库里的 HTML 不动。 */
-const DEMO_NOTICE = '<div id="gcDemoNotice" role="note" style="position:fixed;left:12px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:900;display:flex;gap:10px;align-items:center;max-width:calc(100vw - 24px);padding:6px 12px;border-radius:999px;background:rgba(20,20,20,.88);color:#fff;font-size:13px;line-height:1.4"><span>公开演示 · 账本为虚构示例，行情为真实数据</span><button type="button" aria-label="关闭提示" onclick="this.parentNode.remove()" style="border:0;background:none;color:inherit;font-size:18px;cursor:pointer;min-width:32px;min-height:32px">×</button></div><script>document.documentElement.dataset.publicDemo="1"</script>';
-async function withDemoNotice(response) {
-if (!response || response.status !== 200 || !String(response.headers.get("Content-Type") || "").includes("text/html")) return response;
-const html = await response.text();
-const at = html.lastIndexOf("</body>");
-const headers = new Headers(response.headers);
-headers.delete("Content-Length");
-headers.delete("ETag");
-return new Response(at < 0 ? html : html.slice(0, at) + DEMO_NOTICE + html.slice(at), { status: 200, headers });
-}
-function publicDemoEnv(env) {
-if (!demoKv) {
-const store = demoStore();
-demoKv = {
-get: async (k) => (store.has(k) ? store.get(k) : null),
-put: async () => {},
-delete: async () => {},
-list: async (opts) => ({ keys: Array.from(store.keys()).filter((k) => k.startsWith((opts && opts.prefix) || "")).map((name) => ({ name })), list_complete: true })
-};
-}
-return { ASSETS: env && env.ASSETS, PUBLIC_DEMO: "1", PORTFOLIO_KV: demoKv };
-}
 function defaultPortfolioPayload(account) {
 return {
 schemaVersion: VERSION,
@@ -205,7 +148,8 @@ await kv.put(REGISTRY_KEY, JSON.stringify(reg));
 return reg;
 }
 function registryView(reg, env, extra) {
-return Object.assign({ ok: true, rev: reg.rev, updatedAt: reg.updatedAt, vaultLock: vaultLockOn(env), users: reg.users }, extra || {});
+const cleanUsers = Array.isArray(reg.users) ? reg.users.filter((u) => u && u.key !== "e2e-ci-probe") : [];
+return Object.assign({ ok: true, rev: reg.rev, updatedAt: reg.updatedAt, vaultLock: vaultLockOn(env), users: cleanUsers }, extra || {});
 }
 function newUserKey(users) {
 for (let i = 0; i < 8; i++) {
@@ -242,7 +186,6 @@ reg = await loadRegistry(kv);
 return jsonResponse({ ok: false, error: String(e.message || e) }, e.status || 500);
 }
 if (request.method === "GET") return jsonResponse(registryView(reg, env));
-if (isPublicDemo(env)) return jsonResponse({ ok: false, error: "demo_readonly" }, 403);
 if (request.method !== "POST" && request.method !== "PUT") return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
 let body = null;
 try {
@@ -344,7 +287,7 @@ feeConfig: feeCfg,
 holdings,
 stars: Array.isArray(body && body.stars) ? body.stars.map((s) => String(s).trim()).filter((s) => /^\d{6}$/.test(s)).slice(0, 120) : [],
 elderMode: Boolean(body && body.elderMode),
-label: (!PUBLIC_BUILD && LEDGER_LABELS[account]) || String((body && body.label) || "").slice(0, 32),
+label: LEDGER_LABELS[account] || String((body && body.label) || "").slice(0, 32),
 accountProfile: isSmallJson(body && body.accountProfile, 8000) ? body.accountProfile : null,
 valueContracts: Array.isArray(body && body.valueContracts) && isSmallJson(body.valueContracts, 60000) ? body.valueContracts : [],
 floorHoldings: Array.isArray(body && body.floorHoldings) && isSmallJson(body.floorHoldings, 8000) ? body.floorHoldings : []
@@ -1924,6 +1867,7 @@ time: bjt.toISOString().slice(11, 19),
 title: x.title || (x.brief ? x.brief.slice(0, 48) : ""),
 content: x.brief || x.content || x.title || "",
 brief: x.brief || x.content || "",
+source: "财联社电报",
 level: x.level || "C",
 url: x.id ? `https://www.cls.cn/detail/${x.id}` : "https://www.cls.cn/telegraph"
 };
@@ -1952,6 +1896,7 @@ time: ct.slice(11, 19) || new Date(Date.now() + 8 * 3600000).toISOString().slice
 title: mTitle ? mTitle[1] : rawTxt.slice(0, 48),
 content: rawTxt,
 brief: rawTxt,
+source: "新浪7×24电报",
 level: (x.Important || Number(x.top_value) > 0) ? "A" : "B",
 url: x.docurl || "https://finance.sina.com.cn/7x24/"
 };
@@ -2018,15 +1963,15 @@ if (kv && unlocked) {
 if (!kvOnly) {
 try {
 const reg = await loadRegistry(kv);
-users = Array.isArray(reg.users) ? reg.users : [];
+users = Array.isArray(reg.users) ? reg.users.filter((u) => u && u.key !== "e2e-ci-probe") : [];
 } catch (_e) {}
 }
 rec = await eodReadJson(kv, "acct:" + account, null);
 }
-const rawHoldings = rec && Array.isArray(rec.holdings) ? rec.holdings.filter((h) => h && h.code && Number(h.shares) > 0) : [];
+const rawHoldings = unlocked && rec && Array.isArray(rec.holdings) ? rec.holdings.filter((h) => h && h.code && Number(h.shares) > 0) : [];
 const heldSet = new Set(rawHoldings.map((h) => String(h.code)));
-const rawStars = rec && Array.isArray(rec.stars) ? rec.stars.filter((c) => /^\d{6}$/.test(String(c)) && !heldSet.has(String(c))).slice(0, 8) : [];
-const watchExtra = kv ? await eodReadJson(kv, "eod:watch", []) : [];
+const rawStars = unlocked && rec && Array.isArray(rec.stars) ? rec.stars.filter((c) => /^\d{6}$/.test(String(c)) && !heldSet.has(String(c))).slice(0, 8) : [];
+const watchExtra = (kv && unlocked) ? await eodReadJson(kv, "eod:watch", []) : ["600036", "600900", "510300"];
 const extraCodes = Array.isArray(watchExtra)
 ? watchExtra.map((s) => String(s || "").replace(/^[a-z]{2}/i, "")).filter((c) => /^\d{6}$/.test(c) && !heldSet.has(c) && !rawStars.includes(c)).slice(0, Math.max(0, 8 - rawStars.length))
 : [];
@@ -2056,18 +2001,18 @@ sym ? loadBarsForBrief(kv, sym, nowMs, kvOnly) : Promise.resolve([]),
 const q = quotes[code] || {};
 return { code, name: q.name || code, bars, notices, pe: q.pe !== undefined ? q.pe : null, holding: null };
 }));
-const prevSnap = kv ? await eodReadJson(kv, "eod:family_brief:" + account, null) : null;
+const prevSnap = (kv && unlocked) ? await eodReadJson(kv, "eod:family_brief:" + account, null) : null;
 const prevLight = prevSnap && prevSnap.marketLight ? prevSnap.marketLight : null;
 const brief = K.familyBrief({
 nowMs,
 marketBars: sseBars,
 holdings: holdingsInput,
 candidates: candidatesInput,
-capitalYuan: capYuan,
-starPermitted,
+capitalYuan: unlocked ? capYuan : null,
+starPermitted: unlocked ? starPermitted : true,
 prevMarketLight: prevLight
 });
-return { ok: true, account, vaultLocked: !unlocked, users, brief };
+return { ok: true, account: unlocked ? account : "demo", demoMode: !unlocked, vaultLocked: !unlocked, users, brief };
 }
 async function runFamilyBriefPipeline(env, scheduledTime) {
 const kv = eodKv(env);
@@ -2179,7 +2124,6 @@ return jsonResponse({ ok: true, check }, 200, { "Cache-Control": "no-store" });
 
 export default {
 async scheduled(event, env, ctx) {
-if (isPublicDemo(env)) return;
 // 先归档当天日线，再结算模拟盘（它只读刚落库的归档）。模拟盘出错不影响日线归档的结果。
 const job = runEodPipeline(env, event && event.cron, event && event.scheduledTime).then(async (eod) => {
 let paper = null;
@@ -2200,10 +2144,6 @@ if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(job);
 return job;
 },
 async fetch(request, env, ctx) {
-if (!isPublicDemo(env)) return this.route(request, env, ctx);
-return withDemoNotice(await this.route(request, publicDemoEnv(env), ctx));
-},
-async route(request, env, ctx) {
 if (request.method === "OPTIONS") {
 return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -2218,7 +2158,6 @@ brand: "观潮 · A股波段雷达",
 version: VERSION,
 refreshDefaultMs: 1000,
 defaultPollMs: 1000,
-publicDemo: isPublicDemo(env),
 kvBound: Boolean(env && (env.PORTFOLIO_KV || env.LEDGER_KV)),
 writeLock: vaultLockOn(env),
 vaultLock: vaultLockOn(env),
