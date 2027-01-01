@@ -104,7 +104,7 @@
       k = K();
     if (!el || !k) return;
     var t = k.temperatureNow();
-    var scored = t.score !== null;
+    var scored = t.status === "OK" && t.score !== null;
     el.innerHTML =
       '<div class="gc-md-hd"><h3>盘面温度</h3><span class="gc-md-sub">全站只有这一个温度：6 个宽基指数的日内位置 + 封板与炸板的比例</span></div>' +
       '<div class="gc-md-temp"><div class="gc-md-temp-score ' + esc(TONE[t.tone] || "neutral") + '"><b class="num">' + (scored ? t.score : "未核验") + "</b><span>" + (scored ? esc(t.label) : "不出数") + "</span></div>" +
@@ -466,9 +466,10 @@
       k = K();
     if (!el || !k) return;
     var t = k.temperatureNow();
-    el.textContent = t.score === null ? "盘面温度 未核验" : "盘面温度 " + t.score + " · " + t.label;
-    el.setAttribute("data-tone", t.score === null ? "unverified" : t.tone);
-    el.title = t.score === null ? t.note : "指数行情截至 " + (t.asOf || "未核验") + "。点开“外盘与情绪”看算法。";
+    var okTemp = t.status === "OK" && t.score !== null;
+    el.textContent = okTemp ? "盘面温度 " + t.score + " · " + t.label : "盘面温度 未核验";
+    el.setAttribute("data-tone", okTemp ? t.tone : "unverified");
+    el.title = okTemp ? "指数行情截至 " + (t.asOf || "未核验") + "。点开“外盘与情绪”看算法。" : (t.note || "涨停炸板或指数未完整核验，不出盘面温度总分。");
   }
 
   function renderElder() {
@@ -482,7 +483,7 @@
     var chip = tr.chains[0];
     box.innerHTML =
       '<div class="elder-antitrap-grid">' +
-      '<div class="elder-at-card"><div class="elder-at-title">1. 今天大盘冷还是热</div><div class="elder-at-val">' + (t.score === null ? "<b>未核验</b>（" + esc(t.note) + "）" : "<b>" + t.score + " 分 · " + esc(t.label) + "</b>（满分 100，越高越热）") + '</div><div class="elder-at-note">' + esc(t.shapeText || (t.score !== null && t.score >= 75 ? "过热的日子不买新的，只管好手里的。" : t.score !== null && t.score < 25 ? "冰点的日子不急着卖在最低，也不抄底，按底线办。" : "按每只票自己的底线办。")) + "</div></div>" +
+      '<div class="elder-at-card"><div class="elder-at-title">1. 今天大盘冷还是热</div><div class="elder-at-val">' + (t.status !== "OK" || t.score === null ? "<b>未核验</b>（" + esc(t.note || "涨停炸板家数未核验") + "）" : "<b>" + t.score + " 分 · " + esc(t.label) + "</b>（满分 100，越高越热）") + '</div><div class="elder-at-note">' + esc(t.shapeText || (t.status === "OK" && t.score !== null && t.score >= 75 ? "过热的日子不买新的，只管好手里的。" : t.status === "OK" && t.score !== null && t.score < 25 ? "冰点的日子不急着卖在最低，也不抄底，按底线办。" : "按每只票自己的底线办。")) + "</div></div>" +
       '<div class="elder-at-card"><div class="elder-at-title">2. 外面的芯片行情</div><div class="elder-at-val">' + esc(k.core.plainZh(chip.text || "未核验")) + '</div><div class="elder-at-note">韩国和美国芯片大跌的早上，我们的芯片股容易低开，不要开盘就抢。</div></div>' +
       '<div class="elder-at-card"><div class="elder-at-title">3. 昨天涨停的票，今天赚不赚钱</div><div class="elder-at-val">' + (pm.zt.premiumPct === null ? "<b>未核验</b>（" + esc(pm.zt.note || "名单没有取到") + "）" : "平均 <b>" + pct(pm.zt.premiumPct) + "</b>；昨天冲高回落的票里 <b>" + (pm.zb.killRatePct === null ? "未核验" : pm.zb.killRatePct + "%") + "</b> 今天大跌") + '</div><div class="elder-at-note">手机视频里喊的小盘连板股一律不碰。</div></div>' +
       "</div>";

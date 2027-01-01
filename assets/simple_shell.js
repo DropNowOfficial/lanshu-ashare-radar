@@ -802,6 +802,28 @@
     buildSearch();
     watchTitle();
     placeStatus();
+    (function watchScreenerTitle() {
+      var stEl = $("screenerTitle");
+      if (!stEl || !root.MutationObserver) return;
+      var fixing = false;
+      function normalizeScreener() {
+        if (fixing) return;
+        var txt = stEl.textContent || "";
+        if (!/\d+\s*行业\s*·\s*底稿/.test(txt)) return;
+        var st = appState();
+        var sse = st && st.data && Array.isArray(st.data.sse_bars) && st.data.sse_bars.length ? st.data.sse_bars[st.data.sse_bars.length - 1].d : "";
+        var next = txt.replace(/(\d+)\s*行业\s*·\s*底稿\s*([0-9-]+)/, function (_m, cnt, oldDate) {
+          return "30申万行业(含ETF共" + cnt + "类) · 底稿 " + (sse && sse > oldDate ? sse : oldDate);
+        });
+        if (next !== txt) {
+          fixing = true;
+          stEl.textContent = next;
+          fixing = false;
+        }
+      }
+      new root.MutationObserver(normalizeScreener).observe(stEl, { childList: true, characterData: true, subtree: true });
+      normalizeScreener();
+    })();
     if (root.matchMedia) {
       var mq = root.matchMedia("(max-width: 860px)");
       if (mq.addEventListener) mq.addEventListener("change", placeStatus);

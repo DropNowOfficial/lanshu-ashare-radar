@@ -78,26 +78,28 @@ function stripHtmlVisibleText(html) {
   const NOW_CLOSE = Date.parse("2026-12-18T16:00:00+08:00");
 
   {
-    // 2a. holding.hardStop 跨模块对齐（swing_quant_engine.js 与 v10_controller.js 不再割裂）
-    const hCustom = { code: "000400", name: "许继样本", shares: 1000, availableShares: 1000, cost: 27.0, hardStop: 23.5 };
-    const swPlan = SQ.computeUnifiedSwingPlan({ code: "000400", name: "许继样本", px: 25.6 }, stockSteady, hCustom, null, { mode: "SWING", closedBarsOnly: true });
-    const famPlan = SQ.computeFamilyPlan({ code: "000400", name: "许继样本", px: 25.6 }, stockSteady, hCustom, null, { marketBars: mktBear });
-    ok(swPlan.hardStop === 23.5 && swPlan.cadence.stopBasis === "holding", "SWING mode honors explicit holding.hardStop (got " + swPlan.hardStop + ")");
-    ok(famPlan.hardStop === 23.5 && famPlan.stopBasis === "holding", "FAMILY mode honors explicit holding.hardStop rounded to half-yuan (got " + famPlan.hardStop + ")");
+    // 2a. holding.hardStop 跨模块精确到分对齐（金螳螂 4.08 绝不截成 4 元）
+    const hCustom = { code: "002081", name: "金螳螂样本", shares: 2000, availableShares: 2000, cost: 4.48, hardStop: 4.08 };
+    const bars407 = stockSteady.map((b, idx) => Object.assign({}, b, idx === stockSteady.length - 1 ? { o: 4.12, h: 4.15, l: 4.05, c: 4.07 } : { o: 4.35, h: 4.42, l: 4.28, c: 4.34 }));
+    const swPlan = SQ.computeUnifiedSwingPlan({ code: "002081", name: "金螳螂样本", px: 4.07 }, bars407, hCustom, null, { mode: "SWING", closedBarsOnly: true });
+    const famPlan = SQ.computeFamilyPlan({ code: "002081", name: "金螳螂样本", px: 4.07 }, bars407, hCustom, null, { marketBars: mktBear });
+    ok(swPlan.hardStop === 4.08 && swPlan.state === "STOP_BREACH", "SWING mode honors exact 4.08 hardStop and triggers STOP_BREACH at 4.07");
+    ok(famPlan.hardStop === 4.08 && famPlan.hardStopText === "4.08" && famPlan.light === "RED" && famPlan.state === "STOP_BREACH", "FAMILY mode matches SWING 4.08 to the cent (0.01) and triggers RED STOP_BREACH at 4.07");
 
-    // 2b. 0 分厘位退场价（整数或 0.5 元关口，消除 25.599 / 42.25 一分钱算命）
+    // 2b. 精确到 0.01 元双版同源（保留 roundHalfYuan 工具兼容，同时验证 familyDecide 与 decide 止损 0 误差）
     for (const raw of [25.599, 42.25, 17.83, 137.49, 8.91]) {
       const r = SQ.roundHalfYuan(raw, false);
-      ok(Math.abs(r * 2 - Math.round(r * 2)) < 1e-9, "roundHalfYuan(" + raw + ") produces integer or .5 yuan (got " + r + ")");
+      ok(Math.abs(r * 2 - Math.round(r * 2)) < 1e-9, "roundHalfYuan utility kept for backward compat (" + r + ")");
     }
-    const autoPlan = core.familyDecide({ code: "600019", name: "宝钢样本", bars: stockSteady, marketBars: mktBear, holding: { shares: 1000, availableShares: 1000, cost: 27.33 }, nowMs: NOW_CLOSE });
-    ok(Math.abs(autoPlan.hardStop * 2 - Math.round(autoPlan.hardStop * 2)) < 1e-9, "kernel familyDecide hardStop is integer/half-yuan: " + autoPlan.hardStop);
-    ok(!/\.\d{2}/.test(autoPlan.hardStopText), "hardStopText never prints 2-decimal cent precision on stocks: " + autoPlan.hardStopText);
-    // 成本 27.33，-7% 旧规则在 25.42 就砍仓；新版 -12% 半元底线 <= 24.0，现价 ~26.x 稳稳持有不误杀
-    ok(autoPlan.hardStop <= 24.0 && autoPlan.light !== "RED", "no -7% tight cost cap: normal oscillation stays held without stop breach (" + autoPlan.light + ", stop=" + autoPlan.hardStop + ")");
+    const holdSample = { shares: 1000, availableShares: 1000, cost: 27.33 };
+    const autoPlan = core.familyDecide({ code: "600019", name: "宝钢样本", bars: stockSteady, marketBars: mktBear, holding: holdSample, nowMs: NOW_CLOSE });
+    const proPlan = core.decide({ code: "600019", name: "宝钢样本", bars: stockSteady, marketBars: mktBear, holding: holdSample, quote: { px: stockSteady[stockSteady.length - 1].c, pct: 0, live: true }, nowMs: NOW_CLOSE });
+    ok(autoPlan.hardStop === proPlan.levels.stop, "familyDecide hardStop equals Pro decide levels.stop to the cent (" + autoPlan.hardStop + " === " + proPlan.levels.stop + ")");
+    ok(/^\d+\.\d{2}$/.test(autoPlan.hardStopText), "hardStopText prints exact 2-decimal cent precision: " + autoPlan.hardStopText);
+    ok(autoPlan.light !== "RED" && proPlan.plan.state !== "STOP_BREACH", "both views agree normal oscillation above stop stays held (" + autoPlan.light + ", stop=" + autoPlan.hardStop + ")");
 
     // 2c. 盘中刺破不算，只看已收盘日线；周五破十周线只亮黄灯不砍仓
-    const softFri = stockSteady.slice(0, -1).concat([Object.assign({}, stockSteady[stockSteady.length - 1], { d: "2026-12-18", l: 21.0, c: 25.2 })]);
+    const softFri = stockSteady.slice(0, -1).concat([Object.assign({}, stockSteady[stockSteady.length - 1], { d: "2026-12-18", l: 21.0, c: 25.6 })]);
     const friDec = core.familyDecide({ code: "002050", name: "三花样本", bars: softFri, marketBars: mktBear, holding: { shares: 600, availableShares: 600, cost: 27.0 }, isWeekClose: true, nowMs: NOW_CLOSE });
     ok(friDec.light === "YELLOW" && friDec.state === "WEEKLY_OBSERVE", "Friday close below 10-week line with deep intraday wick triggers YELLOW observe, not RED panic cut: " + friDec.state);
 
@@ -222,6 +224,7 @@ function stripHtmlVisibleText(html) {
       ASSETS: {
         fetch: async (r) => {
           const u = new URL(r.url);
+          if (u.pathname === "/entry.html") return new Response(read("entry.html"), { status: 200 });
           if (u.pathname === "/family.html") return new Response(read("family.html"), { status: 200 });
           if (u.pathname === "/index.html") return new Response("INDEX_APPENDIX", { status: 200 });
           return new Response("NOT_FOUND", { status: 404 });
@@ -251,9 +254,11 @@ function stripHtmlVisibleText(html) {
     };
 
     try {
-      // 5a. 默认 / 返回免盯盘 family.html，/?appendix=1 返回研究员工作台 index.html
+      // 5a. 默认 / 返回双版本门户 entry.html，/family 返回免盯盘 family.html，/?appendix=1 返回研究员工作台 index.html
       const rHome = await handler.fetch(new Request("https://edge.test/"), mockEnv);
-      ok(rHome.status === 200 && (await rHome.text()).includes('id="gcFamilyHome"'), "GET / serves lightweight family.html");
+      ok(rHome.status === 200 && (await rHome.text()).includes('id="gcEntryPortal"'), "GET / serves dual-version entry portal entry.html");
+      const rFam = await handler.fetch(new Request("https://edge.test/family"), mockEnv);
+      ok(rFam.status === 200 && (await rFam.text()).includes('id="gcFamilyHome"'), "GET /family serves lightweight family.html");
       const rApp = await handler.fetch(new Request("https://edge.test/?appendix=1"), mockEnv);
       ok(rApp.status === 200 && (await rApp.text()) === "INDEX_APPENDIX", "GET /?appendix=1 serves full researcher index.html");
 
