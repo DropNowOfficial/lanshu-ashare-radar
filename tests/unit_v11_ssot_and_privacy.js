@@ -198,6 +198,13 @@ function ok(cond, msg) {
     const prevFetch = global.fetch;
     global.fetch = async (u) => {
       const s = String(u);
+      if (/fqkline\/get\?param=sh000001/.test(s)) {
+        return new Response("Not Implemented", { status: 501 });
+      }
+      if (/kline\/kline\?param=sh000001/.test(s)) {
+        const rows = mktBars.slice(-60).map((b) => [b.d, String(b.o), String(b.c), String(b.h), String(b.l), String(b.v)]);
+        return new Response(JSON.stringify({ code: 0, data: { sh000001: { day: rows } } }), { status: 200 });
+      }
       if (/zhibo\.sina\.com\.cn/.test(s)) {
         return new Response(JSON.stringify({
           result: { data: { feed: { list: [{ id: 99, rich_text: "【央行开展逆回购操作】央行今日开展1000亿元逆回购操作，维护A股跨年流动性平稳。", create_time: "2026-12-31 15:10:00", docurl: "https://finance.sina.com.cn/7x24/" }] } } }
@@ -239,6 +246,12 @@ function ok(cond, msg) {
       ok(rFl.status === 200 && jFl.items.length === 1 && typeof jFl.items[0].source === "string" && jFl.items[0].source.length > 0 && jFl.items[0].source !== "undefined", "/api/flashes Sina item carries valid source: " + (jFl.items[0] && jFl.items[0].source));
 
       ok(kv.get("acct:lanshu-master") === rawMasterBefore && kv.get("acct:__registry") === rawRegBefore, "PORTFOLIO_KV records remain byte-for-byte untouched");
+
+      // 公开演示模式（PUBLIC_DEMO=1，无预置 eod:sh000001）：遇腾讯 fqkline 501 自动回退 kline/kline，大盘红绿灯与专业版一致（不误退未核验黄灯）
+      const demoRes = await handler.fetch(new Request("https://edge.test/api/family-brief?account=lanshu-master"), { PUBLIC_DEMO: "1", ASSETS: env.ASSETS });
+      const demoJson = await demoRes.json();
+      const expectedDemoLight = core.familyMarketRegime(mktBars, Date.now()).light;
+      ok(demoRes.status === 200 && demoJson.brief && demoJson.brief.asOfDate === mktBars[mktBars.length - 1].d && demoJson.brief.marketLight === expectedDemoLight, "PUBLIC_DEMO /api/family-brief resolves live sh000001 bars on fqkline 501 (" + (demoJson.brief && demoJson.brief.marketLight) + ")");
     } finally {
       global.fetch = prevFetch;
     }

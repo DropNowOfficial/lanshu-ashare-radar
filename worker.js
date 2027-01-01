@@ -124,7 +124,7 @@ if (!demoKv) {
 const store = demoStore();
 demoKv = {
 get: async (k) => (store.has(k) ? store.get(k) : null),
-put: async () => {},
+put: async (k, v) => { if (String(k).startsWith("eod:")) store.set(String(k), String(v)); },
 delete: async () => {},
 list: async (opts) => ({ keys: Array.from(store.keys()).filter((k) => k.startsWith((opts && opts.prefix) || "")).map((name) => ({ name })), list_complete: true })
 };
@@ -1145,7 +1145,17 @@ answered = true;
 lastErr = e;
 }
 }
-if (!answered) throw lastErr || new Error("empty_bars");
+if (!answered && adj === "none") {
+try {
+const j2 = await tencentKlineJson(`https://ifzq.gtimg.cn/appstock/app/kline/kline?param=${sym},day,,,${count}`);
+const node2 = j2 && j2.data && j2.data[sym];
+bars = parseTencentKlineRows((node2 && node2.day) || []).filter((b) => b && isIsoDate(b.d) && b.c > 0);
+if (bars.length) answered = true;
+} catch (e2) {
+lastErr = e2;
+}
+}
+if (!answered && adj !== "none") throw lastErr || new Error("empty_bars");
 if (bars.length === 0 || (bars.length < 5 && /^bj899/.test(sym))) {
 try {
 const sb = await fetchSinaDailyBars(sym, count);
@@ -2242,7 +2252,7 @@ if (path === "/api/factors") return handleFactorsApi(request, url, env);
 if (path === "/api/paper") return handlePaperApi(request, url, env);
 if (path === "/api/eod" || path === "/api/eod/status") return handleEod(request, url, env);
 if (path === "/api/boards/crowding") return handleBoardCrowding(url);
-if (path === "/api/catalyst") return handleCatalyst(request, url);
+if (path === "/api/catalyst") return handleCatalyst(url.pathname ? request : request, url);
 if (path === "/api/boards") return handleBoards(url, env);
 if (path === "/api/market-pulse") return handleMarketPulse(env);
 if (path === "/api/deals") return handleDeals(url);
